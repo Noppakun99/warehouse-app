@@ -8,7 +8,7 @@ import {
   Activity, ShoppingCart, ClipboardList, Users, BarChart3, Layers,
   FileText, ClipboardCheck, Send, ScanLine, ListChecks, Building2,
   Undo2, CalendarClock, Trash2, HandCoins, ScrollText, ArrowLeftRight, CalendarDays, Thermometer,
-  MessageSquare, Settings2, Clock, Droplet, Pill, Hourglass, BookOpen,
+  MessageSquare, Settings2, Clock, Droplet, Pill, Hourglass, BookOpen, SmilePlus,
 } from 'lucide-react';
 
 // โครงสร้างเมนู — รองรับ 3 แบบใน group.items / children:
@@ -97,6 +97,8 @@ export const NAV_GROUPS = [
     label: 'ช่วยเหลือ', dot: 'bg-sky-500',
     items: [
       { page: 'manual', icon: BookOpen, title: 'คู่มือและตารางงาน', c: 'sky', roles: ['requester', 'staff', 'admin'] },
+      // แบบประเมินความพึงพอใจการเบิกยา — SatisfactionSurveyApp.jsx (30/11/2569 · หลักฐาน HA27)
+      { page: 'survey', icon: SmilePlus, title: 'ประเมินความพึงพอใจ', c: 'sky', roles: ['requester', 'staff', 'admin'] },
     ],
   },
 ];

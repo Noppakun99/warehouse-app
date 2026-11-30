@@ -7,6 +7,7 @@ import { flattenInventory, backfillDrugUnit } from './excelSync.js'
 import { overlayMoves, planMove, reconcileMoves, buildMainLogMap } from './locationMove.js'
 import { SLIP_KIND, nextLoanNumber, validateOutForm, buildOutJob, buildReturnJob, openReturnByLoanId, reconcileSlips } from './loanSlip.js'
 import { NEW_DRUG_DAYS, validateFormularyEntry, normalizeFormularyEntry } from './formularyChange.js'
+import { SURVEY_REQ_STATUSES } from './satisfactionSurvey.js'
 import { isUsageRow, localYmd } from '../../supabase/functions/_shared/usageRow.js'
 import {
   parseUnitFactor, parseExpDate as _parseExpDate, waitDaysSince, isBelowSafetyStock, isPurchaseReceipt,
@@ -5644,4 +5645,95 @@ export async function findTemperatureSameRound(reading_date, reading_time, locat
     const h = Number(String(r.reading_time || '00:00').slice(0, 2))
     return (h < 12 ? 'am' : 'pm') === half
   })
+}
+
+// --- แบบประเมินความพึงพอใจการเบิกยา (satisfaction_survey) — หน้า "ประเมินความพึงพอใจ" ---
+// ถ้อยคำ/สรุปผลอยู่ src/lib/satisfactionSurvey.js (pure) · migration: satisfaction_survey_migration.sql
+// 1 ใบเบิก (req_number) = 1 ใบประเมิน · app = ผู้ใช้หน่วยงานตอบเอง · paper = เจ้าหน้าที่คีย์จากใบกระดาษ username ว่าง
+// audit details ห้ามใส่คะแนน/ข้อเสนอแนะ — audit_logs มีชื่อผู้ใช้ ถ้าใส่ = รู้ว่าใครตอบอะไร (สัญญากับผู้ตอบว่าไม่แสดงชื่อ)
+const SURVEY_Q_IDS = ['q1', 'q2', 'q3', 'q4', 'q5']
+
+function surveyPayload(form) {
+  const p = {
+    uses: Array.isArray(form.uses) ? form.uses : [],
+    use_other: String(form.use_other || '').trim() || null,
+    comment: String(form.comment || '').trim() || null,
+    updated_at: new Date().toISOString(),
+  }
+  for (const q of SURVEY_Q_IDS) p[q] = Number(form[q]) || null
+  if (form.eval_date) p.eval_date = form.eval_date
+  return p
+}
+
+async function fetchAllPages(build) {
+  const PAGE = 1000
+  const all = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await build().range(from, from + PAGE - 1)
+    if (error) throw error
+    all.push(...(data || []))
+    if (!data || data.length < PAGE) break
+  }
+  return all
+}
+
+/** ใบเบิกที่จ่ายแล้วของหน่วยงานที่ระบุ + เลขใบเบิกที่ประเมินแล้ว (ทุกรอบ) — ใช้ unsurveyedRequisitions() กรองต่อ */
+export async function fetchSurveyRequisitions(departments = []) {
+  if (!supabase || !departments.length) return { reqs: [], surveyed: [] }
+  const reqs = await fetchAllPages(() => supabase.from('requisitions')
+    .select('id, req_number, receipt_no, department, req_type, status, created_at, dispensed_at, requisition_items(id)')
+    .in('department', departments).in('status', SURVEY_REQ_STATUSES).order('id'))
+  const done = await fetchAllPages(() => supabase.from('satisfaction_survey').select('req_number').order('id'))
+  return {
+    reqs: reqs.map(({ requisition_items, ...r }) => ({ ...r, item_count: (requisition_items || []).length })),
+    surveyed: done.map(r => r.req_number),
+  }
+}
+
+/** บันทึกใบประเมินของใบเบิก 1 ใบ — source 'app' (ผู้ใช้ตอบเอง) | 'paper' (คีย์จากใบกระดาษ) · ใบเบิกที่ประเมินแล้ว = error */
+export async function insertSurveyResponse(round, req, form, auth = {}, source = 'app') {
+  if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
+  if (!req?.req_number) throw new Error('กรุณาเลือกใบเบิกที่จะประเมิน')
+  if (source === 'app' && !auth?.username) throw new Error('ไม่พบบัญชีผู้ใช้ กรุณาเข้าสู่ระบบใหม่')
+  const dup = 'ใบเบิกนี้ประเมินแล้ว (1 ใบเบิกประเมินได้ครั้งเดียว) — โหลดหน้าใหม่เพื่อดูรายการล่าสุด'
+  const { data: before, error: selErr } = await supabase.from('satisfaction_survey')
+    .select('id').eq('req_number', req.req_number).maybeSingle()
+  if (selErr) throw selErr
+  if (before) throw new Error(dup)
+  const payload = {
+    ...surveyPayload(form), round, source, req_number: req.req_number, department: req.department,
+    username: source === 'app' ? auth.username : null,
+    role: source === 'app' ? (auth.role || null) : null,
+    entered_by: source === 'app' ? auth.username : resolveAuditUserName(auth),
+  }
+  const { data, error } = await supabase.from('satisfaction_survey').insert([payload]).select().single()
+  if (error) throw (error.code === '23505' ? new Error(dup) : error)
+  await insertAuditLog({
+    action: 'add_satisfaction_survey', table_name: 'satisfaction_survey',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+    record_count: 1,
+    details: { id: data.id, round, source, req_number: data.req_number, department: data.department },
+  })
+  return data
+}
+
+/** ลบเฉพาะแถวที่คีย์จากใบกระดาษ (คีย์ซ้ำ/คีย์ผิด) — คำตอบที่ผู้ใช้ตอบเองลบจากหน้านี้ไม่ได้ */
+export async function deletePaperSurveyResponse(id, auth = {}) {
+  if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
+  const { data: before } = await supabase.from('satisfaction_survey').select('*').eq('id', id).eq('source', 'paper').maybeSingle()
+  if (!before) throw new Error('ไม่พบใบกระดาษที่จะลบ')
+  const { error } = await supabase.from('satisfaction_survey').delete().eq('id', id).eq('source', 'paper')
+  if (error) throw error
+  await insertAuditLog({
+    action: 'delete_satisfaction_survey', table_name: 'satisfaction_survey',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+    record_count: 1,
+    details: { id, round: before.round, source: 'paper', req_number: before.req_number, department: before.department, eval_date: before.eval_date },
+  })
+}
+
+/** ทุกคำตอบของรอบ (หน้าสรุป staff) — paginate กันเพดาน 1000 แถว (Critical Rule #2) */
+export async function fetchSurveyResponses(round) {
+  if (!supabase) return []
+  return fetchAllPages(() => supabase.from('satisfaction_survey').select('*').eq('round', round).order('id'))
 }

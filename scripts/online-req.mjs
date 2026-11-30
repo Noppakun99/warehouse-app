@@ -13,6 +13,8 @@
 //        → ใบที่ลงชีทแล้วแต่ในแอปยังไม่ติ๊กจ่ายออก (อ่านอย่างเดียว) — check-complete.py ข้อ 15 เทียบคิวพิมพ์
 //   node scripts/online-req.mjs --mark-picked|--mark-dispensed --req REQ-…,REQ-… [--name <ชื่อ>] [--commit]
 //        → ติ๊ก "จัดเสร็จ" / "ตรวจแล้ว จ่ายออก" แทนกดในแอป (ใบที่ลงชีทแล้ว · จัดตาม lot ในชีท) — user ยืนยันว่าจัด/จ่ายจริงแล้วเท่านั้น
+//   node scripts/online-req.mjs --dispensed --dept "ห้องยา 1,ห้องยา G" [--json]
+//        → ใบที่จ่ายแล้ว (dispensed/received) ของหน่วยงานที่ระบุ — check-complete.py ข้อ 16 เทียบทะเบียนแบบประเมินความพึงพอใจ
 //   node scripts/online-req.mjs --pending [--json]
 //        → ใบเบิกในแอปที่ยังไม่ลงชีท (ทุกหน่วยงาน · ไม่เขียนอะไร) — check-complete.py ข้อ 14 เรียกทุกครั้ง
 //   node scripts/online-req.mjs --backtest --file <สำเนา xlsm> --rows 9068-9077,9079-9145
@@ -116,6 +118,22 @@ if (A.has('--undispensed')) {
     for (const r of out) log(`${r.req} · ${r.dept} · ${r.receipt || '-'} · ${r.status} · ${r.items} รายการ`)
     if (!out.length) log('ไม่มีใบที่ลงชีทแล้วค้างจัด/จ่ายในแอป')
   }
+}
+
+// ── --dispensed --dept <หน่วยงาน,…> [--json] ── ใบที่จ่ายแล้ว (dispensed/received) — check-complete.py ข้อ 16
+// เทียบทะเบียนแบบประเมินความพึงพอใจ (1 ใบเบิก = 1 ใบประเมิน · user สั่ง 30/11/2569)
+if (A.has('--dispensed')) {
+  const depts = txt(A.valueOf('--dept')).split(',').map(txt).filter(Boolean)
+  if (!depts.length) die('--dispensed ต้องมี --dept <หน่วยงาน,…>')
+  const { supabase } = await import('../src/lib/supabase.js')
+  const { data, error } = await supabase.from('requisitions')
+    .select('req_number, department, req_type, status, receipt_no, created_at, dispensed_at, requisition_items(id)')
+    .in('department', depts).in('status', ['dispensed', 'received']).order('created_at')
+  if (error) die(error.message)
+  const out = data.map(r => ({ req: r.req_number, dept: r.department, type: r.req_type, status: r.status, receipt: r.receipt_no,
+    createdAt: r.created_at, dispensedAt: r.dispensed_at, items: r.requisition_items.length }))
+  if (A.has('--json')) console.log(JSON.stringify(out))
+  else for (const r of out) log(`${r.req} · ${r.dept} · ${r.receipt || '-'} · ${r.status} · ${r.items} รายการ · จ่าย ${r.dispensedAt || '-'}`)
 }
 
 // ── --backtest ──
@@ -344,4 +362,4 @@ if (A.has('--mark-picked') || A.has('--mark-dispensed')) {
   }
 }
 
-if (!['--pending', '--undispensed', '--mark-picked', '--mark-dispensed'].some(f => A.has(f))) log('ใช้: --pending | --plan | --writeback | --mark-entered | --mark-picked | --mark-dispensed | --backtest (ดูหัวไฟล์)')
+if (!['--pending', '--undispensed', '--dispensed', '--mark-picked', '--mark-dispensed'].some(f => A.has(f))) log('ใช้: --pending | --dispensed --dept … | --plan | --writeback | --mark-entered | --mark-picked | --mark-dispensed | --backtest (ดูหัวไฟล์)')

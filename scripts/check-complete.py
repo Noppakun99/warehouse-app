@@ -1,7 +1,7 @@
 # เช็คครบ — งานเอกสารคลังที่ทำค้างไว้ครบหรือยัง (อ่านอย่างเดียว ไม่เขียนไฟล์ใด)
 # ใช้: python scripts/check-complete.py          (ย่อ: ตัดบรรทัด >160 ตัวอักษร · ข้อที่ผ่านหมดรวมบรรทัดเดียว)
 #      python scripts/check-complete.py --full   (เต็มแบบเดิม — ใช้ตอนจะลงมือแก้เรื่องที่ถูกตัด เช่น นัดเตือน)
-# ตรวจ 15 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
+# ตรวจ 16 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
 #            · รูปบิลมีแถวดัชนี / แถวดัชนีมีไฟล์จริง · รูปตรวจรับรอถ่ายซ้ำ · แถวรับยามีแถว Master · บิลซื้อยังไม่ส่งจัดซื้อ
 #            · รายการตรวจรับที่มีรูปอยู่ในเอกสารสรุปตรวจรับ (ตร.) + ผู้ตรวจรับเซ็นภายใน 7 วัน
 #            · บิลซื้อลง "ยามาส่ง" ในระบบติดตามการสั่งซื้อของจัดซื้อแล้ว (อ่านระบบผ่านเน็ต — scripts/po_match.py)
@@ -12,6 +12,7 @@
 #            · ยาต้องแพ็ค: ของแบบกล่องหมดใน 14 วันแล้วต่อด้วยกระปุก / มีของบริษัทที่ไม่อยู่ในทะเบียน
 #            · ใบเบิกที่หน่วยงานส่งในแอปยังไม่ลงชีทเบิก (online-req.mjs --pending)
 #            · ใบที่ลงชีท+พิมพ์แล้วแต่ในแอปยังไม่ติ๊กจัด/จ่าย → ถาม user (online-req.mjs --undispensed)
+#            · ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้วมีใบประเมินความพึงพอใจ (online-req.mjs --dispensed)
 import csv, datetime, glob, os, re, sys, warnings
 
 import openpyxl
@@ -677,5 +678,33 @@ else:
             print(f'  … {label} · ไม่พบ PDF ในทะเบียนใบเบิก')
     if not undisp:
         ok('ไม่มีใบที่ลงชีทแล้วค้างจัด/จ่ายในแอป')
+
+# 16) ใบเบิกในแอปของห้องยา 1/ห้องยา G ที่จ่ายแล้ว ต้องมีใบประเมินความพึงพอใจ (1 ใบเบิก = 1 ใบประเมิน · user สั่ง 30/11/2569 — หลักฐาน HA27)
+#     ไม่อยู่ใน _ทะเบียนแบบประเมิน.csv = ยังไม่ทำใบกระดาษ → สร้างด้วย _สร้างแบบประเมิน.py (reqs.json) → PDF → คิวพิมพ์ → เพิ่มแถวทะเบียน
+#     ใบในทะเบียนที่ยังไม่ได้ใบคืน แสดงเป็น … (ไม่นับปัญหา — รอหน่วยงานส่งคืน)
+head('ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้ว ↔ ใบประเมินความพึงพอใจ')
+SURVEY_REG = os.path.join(HOME, r'Desktop\ยอดคงคลัง\HA_Forum27\แบบประเมินความพึงพอใจ\_ทะเบียนแบบประเมิน.csv')
+try:
+    out = subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'online-req.mjs'),
+                          '--dispensed', '--dept', 'ห้องยา 1,ห้องยา G', '--json'],
+                         capture_output=True, text=True, encoding='utf-8', timeout=120)
+    disp = json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 and out.stdout.strip() else None
+except Exception:
+    disp = None
+if disp is None:
+    bad('อ่านใบเบิกจากแอปไม่ได้ (เน็ต/Supabase) — ตรวจข้อนี้ไม่ได้')
+elif not os.path.exists(SURVEY_REG):
+    bad(f'ไม่พบทะเบียนแบบประเมิน {SURVEY_REG}')
+else:
+    reg = {r['เลขใบเบิก'].strip(): r for r in read_csv(SURVEY_REG)}
+    missing = [r for r in disp if r['req'] not in reg]
+    for r in missing:
+        bad(f"{r['req']} {r['dept']} {r['receipt'] or '-'} · {r['items']} รายการ · จ่ายแล้ว แต่ยังไม่ทำใบประเมินกระดาษ"
+            ' — _สร้างแบบประเมิน.py → PDF → คิวพิมพ์ → แถวทะเบียน')
+    waiting = [k for k, v in reg.items() if not v.get('วันที่ได้ใบคืน', '').strip()]
+    if waiting:
+        print(f'  … รอใบประเมินคืนจากหน่วยงาน {len(waiting)} ใบ')
+    if not missing:
+        ok(f'ใบเบิกที่จ่ายแล้ว {len(disp)} ใบ มีใบประเมินครบ')
 
 print(f'\n{"ครบทุกข้อ" if problems == 0 else f"ไม่ครบ {problems} จุด"}')

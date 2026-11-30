@@ -28,6 +28,8 @@ def copies(rel):
         return 1
     if 'เอกสารตรวจรับ' in rel:        # สรุปตรวจรับ ตร.xx — ผู้ตรวจรับเซ็นแล้วคืนคลัง 1 ฉบับ (scripts/inspection_ack.py)
         return 1
+    if 'แบบประเมินความพึงพอใจ' in rel:  # ใบประเมินตามใบเบิก 1 หน้า = 1 ใบเบิก (HA_Forum27 · user สั่ง 30/11/2569)
+        return 1
     return 3 if top.startswith('ห้องยา') else 2
 
 

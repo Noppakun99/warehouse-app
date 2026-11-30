@@ -28,6 +28,7 @@ OUT_DIR = os.path.join(HOME, r'Desktop\ยอดคงคลัง\บันท�
 EXTRA = os.path.join(OUT_DIR, '_บันทึกเพิ่ม.csv')
 EXTRA_HEAD = ['วันที่', 'หัวข้อ', 'รายละเอียด', 'แจ้งหัวหน้า']
 ERRORS = os.path.join(OUT_DIR, '_บันทึกผิดพลาด.csv')
+SURVEY = os.path.join(HOME, r'Desktop\ยอดคงคลัง\HA_Forum27\แบบประเมินความพึงพอใจ\_ทะเบียนแบบประเมิน.csv')
 ERR_VAL = 'มูลค่าคลาดเคลื่อน (บาท)'
 OURS = 'รพ.ประชาธิปัตย์'
 TH_MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
@@ -180,6 +181,25 @@ for (d, no), (bs, val, insp) in ack.items():
     detail[d].append(('เอกสารสรุปตรวจรับ', no, 'ผู้ตรวจรับ', f'ตรวจรับวันที่ {insp} · ' + ', '.join(sorted(bs)), len(bs), round(val, 2), ''))
     summary[d].append(f'ออกเอกสารสรุปตรวจรับ {no} (ตรวจรับ {insp} · {len(bs)} บิล {money(val)} บาท)')
 
+# ---- แบบประเมินความพึงพอใจตามใบเบิก (HA27 · user สั่ง 30/11/2569: ประเมินทุกครั้งที่เบิกผ่านแอป) ----
+sv_print, sv_done = defaultdict(list), defaultdict(list)
+for r in read_csv(SURVEY):
+    d = parse_be(r['วันที่พิมพ์ใบประเมิน'])
+    if in_month(d):
+        sv_print[d].append(r)
+    d = parse_be(r['วันที่บันทึกผล'])
+    if in_month(d):
+        sv_done[d].append(r)
+for d, rs in sv_print.items():
+    for r in rs:
+        detail[d].append(('พิมพ์แบบประเมิน', r['เลขใบเบิก'], r['หน่วยงาน'], f"ใบเบิก {r['เลขรับ']} ({r['ประเภท']})", None, None, ''))
+    summary[d].append(f"พิมพ์แบบประเมินความพึงพอใจตามใบเบิก {len(rs)} ใบ ({count_by(r['หน่วยงาน'] for r in rs)})")
+for d, rs in sv_done.items():
+    for r in rs:
+        score = '-'.join(r[f'ข้อ{i}'] or '-' for i in range(1, 6))
+        detail[d].append(('บันทึกผลแบบประเมิน', r['เลขใบเบิก'], r['หน่วยงาน'], f'คะแนน {score}', None, None, r.get('ข้อเสนอแนะ', '')))
+    summary[d].append(f"บันทึกผลแบบประเมินความพึงพอใจ {len(rs)} ใบ ({count_by(r['หน่วยงาน'] for r in rs)})")
+
 # ---- ข้อสังเกต (ความผิดปกติที่เจอตอนลงข้อมูล) ----
 for r in read_csv(OBS):
     d = parse_be(r['วันที่ตรวจ'])
@@ -194,7 +214,8 @@ files = defaultdict(OrderedDict)   # day -> {path: ประเภท}
 
 def pdf_kind(p):
     for key, kind in (('ส่งบิลให้พี่โก้', 'PDF ใบส่งบิลจัดซื้อ'), ('เอกสารตรวจรับ', 'PDF สรุปตรวจรับ'),
-                      ('ยืม-คืนยา', 'PDF ใบยืม/ใบคืนยา'), ('เปลี่ยน', 'PDF เปลี่ยน/คืนบริษัท')):
+                      ('ยืม-คืนยา', 'PDF ใบยืม/ใบคืนยา'), ('เปลี่ยน', 'PDF เปลี่ยน/คืนบริษัท'),
+                      ('แบบประเมินความพึงพอใจ', 'PDF แบบประเมินความพึงพอใจ')):
         if key in p:
             return kind
     return 'PDF ใบเบิก'
