@@ -1,61 +1,52 @@
-# Handoff — HA27 เช็ค font ร่าง 5 + แบบประเมินความพึงพอใจ (ต่อใบเบิก เสร็จ รอ commit) + LINE OA (30/11/2569 · อัปเดตบ่าย)
+# Handoff — HA27 font ร่าง 5 (แก้แล้ว รอตัดสิน) + แบบประเมิน 2 ชุด + ยืม Neotica ลาดหลุมแก้ว (30/11/2569 · ฉบับเย็น)
 
-ต่อจากฉบับเช้าของไฟล์นี้ (git: `git show HEAD:docs/handoff-2026-11-30-ha27-draft5-satisfaction-survey.md` ถ้าต้องการรายละเอียดเดิม) · คิวงานถาวร = memory `work-queue.md` · memory ที่เกี่ยว: `satisfaction-survey-ha27` · `line-oa-company-rep-group` · `ha-forum-27-submission`
+ฉบับก่อนหน้าของไฟล์นี้อยู่ใน git (`git show c612e36:docs/handoff-2026-11-30-ha27-draft5-satisfaction-survey.md`) · คิวงานถาวร = memory `work-queue.md` · memory ที่เกี่ยว: `satisfaction-survey-ha27` · `ha-forum-27-submission` · `loan-slip-print` · `line-oa-company-rep-group`
 
 ## 1. โจทย์
-- **A. (ทำทันที — user สั่งท้าย session 30/11)**: **เช็ค font ตัวอักษรบทคัดย่อ HA27 ที่ทำ ให้ถูกแบบที่ HA กำหนด ตัวอักษรต้องเหมือนกันทั้งไฟล์**
-  - ไฟล์: `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\ครั้งที่3_ร่าง5_จากv3หัวหน้า_30.11.69\บทคัดย่อ_HA27_ร่าง5.docx` (+ `.pdf`) · ต้นฉบับพี่ต่าย `ต้นฉบับ_v3_หัวหน้า_29.11.69.docx`
-  - **พี่ต่ายกำลังตรวจร่าง 5 อยู่ (ยังไม่ส่งกลับ ณ 30/11 บ่าย) — ห้ามแก้เนื้อหา แก้เฉพาะรูปแบบตัวอักษร** · แก้บนสำเนาก่อน แล้วถาม user ก่อนทับไฟล์ร่าง 5
-- B. แบบประเมินความพึงพอใจการเบิกยา (หลักฐาน HA27) — แอปเสร็จ รอ commit
-- C. LINE OA "ประชาธิปัตย์จัดซื้อ" — พี่โบว์ให้คลังช่วยคุยผู้แทนเรื่องบิล/COA
+- A. เช็ค font บทคัดย่อ HA27 ร่าง 5 ให้ตรงข้อกำหนด HA ตัวอักษรเหมือนกันทั้งไฟล์ (ห้ามแก้เนื้อหา — พี่ต่ายกำลังตรวจ)
+- B. แบบประเมินความพึงพอใจรายใบเบิก (แอป) — user สั่ง commit
+- C. หัวหน้าแจ้ง: รพ.ลาดหลุมแก้ว ยืม Neotica 100 · ผู้แทน (ผท) มารับให้ลงชื่อผู้ขอยืมในใบ `Downloads\ปชป.pdf`
+- D. แบบประเมินชุดที่ 2: เปรียบเทียบใบเบิกกระดาษเดิม vs เบิกออนไลน์ (user เลือกใบกระดาษ + ทะเบียน Excel)
 
 ## 2. สถานะ
-- **A ยังไม่เริ่ม**: ยังไม่รู้ข้อกำหนดฟอนต์/ขนาดของ HA Forum 27 — ต้องหาก่อน (ดู §6)
-- **B เสร็จ (verify แล้ว)**:
-  - เปลี่ยนเป็น **1 ใบเบิก = 1 ใบประเมิน** (user ตัดสิน 30/11: หน้าประเมินแสดงใบเบิกที่จ่ายแล้วแต่ยังไม่ประเมินให้เลือก ไม่แตะ RequisitionApp)
-  - **ตาราง `satisfaction_survey` สร้างแล้วผ่าน MCP `apply_migration` 30/11** (UNIQUE(req_number))
-  - ทดสอบเบราว์เซอร์ (dev server 5173 + Playwright Chromium สคริปต์ชั่วคราวใน scratchpad): บัญชี test เห็นใบ G 6 ใบแต่ปุ่มปิด+แถบแจ้ง · Kao_9 แถบกระดาษเห็น 9 ใบ · ส่งไม่ครบเตือน · คีย์ 1 ใบ → เหลือ 8 · สรุปแสดงเลขใบเบิก · SQL insert ซ้ำถูก unique ปฏิเสธ · ลบผ่านปุ่ม → กลับเป็น 9 · ไม่มี JS error → **แถวทดสอบลบแล้ว ตาราง 0 แถว** (audit add/delete 2 แถวคงไว้เป็นประวัติ)
-  - lint ไฟล์ที่แก้ผ่าน · `npm run build` ผ่าน · `npm run test:survey` 27 ผ่าน
-  - `check-complete.py` ข้อ 16 ใหม่ (ใบห้องยา 1/G ที่จ่ายแล้ว ↔ `_ทะเบียนแบบประเมิน.csv`) ผ่าน `online-req.mjs --dispensed --dept …` — รันแล้ว 9/9 ครบ รอใบคืน 9
-  - docs schema (✅ รันแล้ว) / sub-apps / testing แก้แล้ว · `_บันทึกเพิ่ม.csv` 2 แถว (แก้ไขแอป + LINE OA) + `daily-log.py` รันแล้ว
-  - **ค้าง: user ยังไม่สั่ง commit/push** (ดู §7 ไฟล์ที่ไม่ commit)
-- **C**: เปิด OA ด้วย Chrome CDP 9223 (ล็อกอินบัญชี Kao ค้างอยู่) · แชท 1:1 ผู้แทน 45 ห้อง ยังไม่อ่าน 39 (แนะนำตัว/สติกเกอร์ ไม่มีเรื่องบิล/COA) · ทะเบียน `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\LINE_OA\_รายชื่อผู้แทน_LINE_OA.csv` (41 ห้อง รู้บริษัท 24)
-- บย.70/0106 (REQ-20261127-3622 ห้องยา 1): **user แจ้ง 30/11 บ่าย "กำลังจัด"** → ถามอีกครั้งว่าจัด/จ่ายเสร็จหรือยัง → `node scripts/online-req.mjs --mark-picked|--mark-dispensed --req REQ-20261127-3622 --commit` → แล้วทำใบประเมินใบที่ 10 (check-complete ข้อ 16 จะเตือนเอง)
+- **A แก้บนสำเนาแล้ว ยังไม่ทับร่าง 5**: บั๊ก = สไตล์ Normal ไม่มี `w:szCs` → อักษรไทย 11pt ปนเลข/อังกฤษ 16pt · แก้แล้วเป็น TH Sarabun New 16 ทั้งไฟล์ ชื่อเรื่อง 18 · 3 หน้าเท่าเดิม · ข้อความ docx เหมือนเดิมทุกตัว → `บทคัดย่อ_HA27_ร่าง5_แก้ขนาดอักษร.docx/.pdf` · **ค้าง**: (1) user/พี่ต่ายยืนยันให้ใช้ฉบับแก้ (2) ขอบกระดาษยัง 1 นิ้วทุกด้าน ถ้าตั้งตามข้อกำหนด (บน/ซ้าย 1.25) ได้ 4 หน้า ต้องตัดเนื้อหา = รอตัดสิน (3) ☐☑ ใช้ Segoe UI Symbol
+- **B เสร็จ**: commit `c612e36` (ยังไม่ push) · ไฟล์ทวงจัดซื้อ 3 ไฟล์ (`.claude/skills/procurement-followup/*` · `pr.py`) ยังไม่ commit ของอีกงาน
+- **C ลงครบแล้ว รอผู้แทนมารับ**: 1430302 MethylSalicylateBalm lot B2609329 exp 24/09/2031 100 หลอด @11 · ทะเบียน `รพ.ยืมยา` ลำดับ 62 (แถว 63) C=`ใบขอยืม รพ.ลาดหลุมแก้ว 30/11/69` ไม่ออก LN · เบิกแถว 9526 · import loan/dispense/master แล้ว · ใบเข้าคิวพิมพ์ · **ค้าง**: รูปใบเซ็น → `ใบยืม-คืนยา_พ.ย.69` + `_ดัชนีบิล.csv` + แก้หมายเหตุเบิก 9526 "รอผู้แทนมารับ" เป็นวันรับจริง (ห้ามแก้ N ทะเบียน)
+- **D เสร็จ เข้าคิวพิมพ์แล้ว**: ใบ 1 หน้า + ทะเบียน Excel (สูตรสรุปทดสอบด้วยข้อมูลสมมติแล้ว) · ใครตอบ = ตั้งไว้ห้องยา 1 + G (user ยังไม่ยืนยัน) · ยังไม่รู้จำนวนคน → ตั้งจำนวนสำเนาตอนพิมพ์
+- บันทึกงานรายวัน (`_บันทึกเพิ่ม.csv` + `daily-log.py`) จดแล้ว 3 เรื่อง (commit · ยืม Neotica · แบบประเมินเทียบ — แถวหลังยังไม่ได้รัน daily-log.py)
 
 ## 3. ไฟล์
 | ไฟล์ | ใช้ทำอะไร |
 |---|---|
-| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\ครั้งที่3_ร่าง5_จากv3หัวหน้า_30.11.69\บทคัดย่อ_HA27_ร่าง5.docx` | ไฟล์ที่ต้องเช็ค font (A) |
-| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\ตัวอย่างผลงาน\` | `_สรุปตัวอย่าง_HA26.md` · `ตัวอย่างบทคัดย่อ_บำรุงราษฎร์_ลดยาหมดอายุ.pdf` · HA26 pdf — อาจมีข้อกำหนดรูปแบบ |
-| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\ตัวเลขที่ตรวจแล้ว_HA27.md` | ตัวเลขบทคัดย่อที่ตรวจแล้ว (อาจจดข้อกำหนด HA ไว้ — grep "font\|ฟอนต์\|TH Sarabun\|ขนาด") |
-| `satisfaction_survey_migration.sql` | ตาราง (รันแล้ว) |
-| `src/lib/satisfactionSurvey.js` + `.test.js` | `unsurveyedRequisitions` · `SURVEY_REQ_STATUSES` · `validateSurvey` (ต้องมี req_number) |
-| `src/lib/db.js` ท้ายไฟล์ | `fetchSurveyRequisitions` · `insertSurveyResponse(round, req, form, auth, source)` · `deletePaperSurveyResponse` · `fetchSurveyResponses` · `fetchAllPages` |
-| `src/SatisfactionSurveyApp.jsx` | `useSurveyReqs` · `useSurveyEntry` · `ReqPicker` · บัญชี excludeReason ส่งไม่ได้ |
-| `scripts/online-req.mjs --dispensed --dept "ห้องยา 1,ห้องยา G" [--json]` | ใบที่จ่ายแล้ว (check-complete ข้อ 16) |
-| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\แบบประเมินความพึงพอใจ\_สร้างแบบประเมิน.py` · `_ทะเบียนแบบประเมิน.csv` | สร้างใบกระดาษต่อใบเบิก · ทะเบียน 9 แถว |
+| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\ครั้งที่3_ร่าง5_จากv3หัวหน้า_30.11.69\บทคัดย่อ_HA27_ร่าง5_แก้ขนาดอักษร.docx` (+`.pdf`) | ร่าง 5 แก้ขนาดอักษรแล้ว (A) · ร่าง 5 เดิมไม่ถูกแตะ |
+| `C:\Users\PRH0000484\Desktop\ยอดคงคลัง\HA_Forum27\แบบประเมินความพึงพอใจ\_สร้างแบบประเมินเทียบ.py` | สร้างใบเปรียบเทียบ: `python -B _สร้างแบบประเมินเทียบ.py <out.docx> [--register <xlsx>]` (ไม่เขียนทับทะเบียนที่มีอยู่) |
+| `...\แบบประเมินความพึงพอใจ\แบบประเมินเปรียบเทียบ_กระดาษกับออนไลน์_30.11.69.pdf` | ใบที่พิมพ์ (D) |
+| `...\แบบประเมินความพึงพอใจ\_ทะเบียนแบบประเมินเทียบ.xlsx` | ชีท คำตอบ (F:K เดิม_ข้อ1–6 · L:Q ออนไลน์_ข้อ1–6 · R เลือกใช้) + สรุป (นับเฉพาะ "ทั้ง 2 แบบ" ที่ตอบครบคู่ · มัธยฐาน ArrayFormula) |
+| `C:\Users\PRH0000484\Desktop\รวมเบิกยา\PDF\ยืม-คืนยา\ใบขอยืมยา รพ.ลาดหลุมแก้ว Neotica_30.11.69.pdf` | ใบขอยืมให้ผู้แทนเซ็น (C) |
+| แนวทาง สรพ. HA ครั้งที่ 25 (ว.451 16/10/2567) https://backend.ha.or.th/fileupload/DOCUMENT/00014/9c6b2276-6c28-46ca-a86e-7e20b4cd36bf.pdf | ข้อกำหนดรูปแบบ CQI หน้า 8–10 |
 
 ## 4. ข้อเท็จจริง/การตัดสินใจ (ห้ามเถียงซ้ำ)
-- แบบประเมิน: 1 ใบเบิก = 1 ใบประเมิน · ตอบในแอปหรือคีย์กระดาษก็ได้ แต่ได้ครั้งเดียว · ส่งแล้วแก้ไม่ได้ (กระดาษคีย์ผิด = ลบแล้วคีย์ใหม่) · บัญชี test*/admin ส่งไม่ได้ (scrutinize: บัญชี `test` อยู่ห้องยา G จะจองใบจริงแต่ไม่ถูกนับ) · check-complete เตือนตามทะเบียนกระดาษเท่านั้น
-- HA27: ร้อยละ 87.5 · เป้า 80 · ไม่ใส่ลดหนี้ · 136 รายการ = กองรอทำลาย ทำลายแล้วทั้งหมด
-- LINE OA: ดูพรีวิวรายการแชทเท่านั้น **ห้ามคลิกเข้าห้อง** (สถานะอ่านแล้วใช้ร่วมทุกแอดมิน) · เรื่องบิล/COA Claude ร่าง user ส่งเอง
+- ข้อกำหนด CQI (HA25): ≤3 หน้า A4 · TH Sarabun New 16 · ชื่อผลงาน ≤70 ตัวอักษร 18 หนา กึ่งกลาง · ขอบ บน1.25 ล่าง1.0 ซ้าย1.25 ขวา1.0 นิ้ว · บรรทัด 1 · PDF ≤500KB ไม่มี protection — **ของครั้งที่ 27 หาไม่เจอ** (forumhai.com เป็น JS fetch ไม่ได้)
+- แบบประเมินเทียบ = แยกจากรายใบเบิก · ตอบครั้งเดียวต่อคน ไม่ระบุชื่อ · คนตอบน้อย รายงานจำนวนคน + มัธยฐานเป็นหลัก
+- ยืม Neotica: ใช้ฟอร์มหัวหน้า ไม่ออก LN · balm ปิดจ่ายอยู่ตามมติ PTC (จ่ายไพลแทน) แต่ให้ยืมได้ตามที่หัวหน้าสั่ง
 
 ## 5. ยังไม่ได้ยืนยัน / ความเสี่ยง
-- ข้อกำหนดฟอนต์ HA27 ยังไม่รู้ — **ห้ามเดา** ถ้าหาจากเอกสารในเครื่องไม่เจอ ให้ดูเว็บ HA (ประกาศ HA National Forum ครั้งที่ 27 แนวทางส่งบทคัดย่อ) หรือถาม user
-- ใบคืนแบบประเมินมาแล้วใครกรอกทะเบียน — คาดว่า user ส่งรูปให้ Claude ลง (ยังไม่ยืนยัน)
-- ยังไม่มีสคริปต์สรุปผลส่ง HA (`_สรุปผลประเมิน.py` — ทำเมื่อใบแรกกลับมา)
+- ข้อกำหนด HA27 อาจต่างจาก HA25 · ขอบกระดาษ/การตัดเนื้อหา รอ user/พี่ต่าย
+- ใบขอยืมไม่มีชื่อ รพ.ลาดหลุมแก้ว (เขียนว่า "ฝ่าย/งาน คลังยา") — บอก user แล้วให้เติมมือ
+- บย.70/0106 (REQ-20261127-3622 ห้องยา 1) ยังไม่รู้ว่าจ่ายแล้วหรือยัง (check-complete เตือน)
 
-## 6. ขั้นต่อไป (เรียงลำดับ)
-1. **A เช็ค font**: (ก) หาข้อกำหนด HA27 (grep ใน `HA_Forum27\` + อ่าน `_สรุปตัวอย่าง_HA26.md`; ไม่เจอ → เว็บ/ถาม user) (ข) สำเนา docx ไป scratchpad แล้วตรวจทุก run ด้วย python-docx/XML: `w:rFonts` ascii/hAnsi/eastAsia/cs · `w:sz`/`w:szCs` · style ของ paragraph/ตาราง/หัวข้อ · theme font (`minorHAnsi` ฯลฯ) · ตัวเลข/อังกฤษที่ใช้ฟอนต์คนละตัว (ค) รายงานจุดที่ไม่ตรงเป็นตาราง (ง) แก้บนสำเนา → render PDF (Word COM) → pymupdf เทียบหน้าว่าเนื้อหา/จำนวนหน้าไม่เปลี่ยน → ถาม user ก่อนทับ · python-docx ไทยต้องตั้ง `w:cs` + `bCs` (memory `thai-docx-generation`)
-2. ถาม user สั่ง commit งานแบบประเมิน (แยกก้อนจากของทวงจัดซื้อ ดู §7) · push = deploy Netlify (โควตา ~20/เดือน · ถามก่อน)
-3. บย.70/0106 จ่ายแล้ว → ติ๊กในแอป → ใบประเมินใบที่ 10 (`_สร้างแบบประเมิน.py` + PDF + `_สถานะพิมพ์.csv` + แถวทะเบียน)
-4. งานกำหนดวัน: **ปิดยอด พ.ย.69 ≤ 3/12** (`/month-rollover-traps` + `/upgrade-month-v3` · `MASTER_SINCE` · `/close-month-notice`) · รอบแจ้งซื้อ ~3/12 · ทวง PO ส่งบางส่วนพี่โบว์ (user จะทวงรายวัน)
-5. ก่อนสรุปงาน: `python -B scripts/check-complete.py` + `/work-closeout` + เช็คโฟลเดอร์พัก
+## 6. ขั้นต่อไป
+1. ถาม user: ใช้ร่าง 5 ฉบับแก้ขนาดอักษรแทนไหม · ขอบกระดาษจะเอาตามข้อกำหนด (ต้องตัดเนื้อหาเหลือ 3 หน้า) หรือคงไว้
+2. บย.70/0106 จ่ายแล้ว → `node scripts/online-req.mjs --mark-picked|--mark-dispensed --req REQ-20261127-3622 --commit` → ใบประเมินใบที่ 10
+3. รูปใบยืม Neotica ที่เซ็นมา → เก็บ + ดัชนี + หมายเหตุเบิก 9526 + import:dispense
+4. ใบเปรียบเทียบคืนมา → คีย์ `_ทะเบียนแบบประเมินเทียบ.xlsx` (openpyxl หรือ COM — ไฟล์นี้ไม่ใช่ไฟล์คลัง ไม่มี macro)
+5. รัน `python -B scripts/daily-log.py` · push `c612e36` เมื่อ user สั่ง (โควตา Netlify)
+6. ปิดยอด พ.ย.69 ≤ 3/12 · รอบแจ้งซื้อ ~3/12
+7. ก่อนสรุปงาน: `python -B scripts/check-complete.py` + `/work-closeout` + เช็คโฟลเดอร์พัก
 
 ## 7. ข้อควรระวังเชิงเทคนิค
-- **ไฟล์ที่ยังไม่ commit**: งานแบบประเมิน = `src/SatisfactionSurveyApp.jsx` `src/lib/satisfactionSurvey*.js` `src/lib/db.js` `src/AppRoot.jsx` `src/navConfig.js` `src/AuditLogApp.jsx` `package.json` `satisfaction_survey_migration.sql` `scripts/online-req.mjs` `scripts/check-complete.py` `scripts/daily-log.py` `scripts/print-queue.py` `docs/schema.md` `docs/architecture/sub-apps.md` `docs/testing.md` `CLAUDE.md` ไฟล์นี้ · **ของ session อื่น (ทวงจัดซื้อ แยก commit)**: `.claude/skills/procurement-followup/*` `.claude/skills/purchase-request-report/scripts/pr.py`
-- Bash heredoc ที่มี `'''`/backslash พัง → เขียนสคริปต์ด้วย Write ลง scratchpad แล้วรัน · python ใส่ `-B` + `PYTHONIOENCODING=utf-8`
-- ทะเบียน CSV: UTF-8 BOM + CRLF · append ด้วย `csv.writer(lineterminator='\r\n')` แล้วอ่านเทียบ
-- Word COM → PDF: `Documents.Open($In,$false,$true)` → `ExportAsFixedFormat($Out,17)` · ตรวจหน้าด้วย pymupdf render PNG
-- Chrome CDP: `node scripts/chrome-cdp.cjs "<code>" <shot.png|-> <คำใน URL>` (ไม่มี `require` ใน code) · Playwright Chromium ใช้ได้เฉพาะแอปเรา (localhost) ห้ามใช้กับเว็บที่ต้องล็อกอินภายนอก
-- รหัสบัญชีทดสอบอยู่ `tests/fixtures.js` / `tests/helpers/auth.js` (test = requester ห้องยา G · Kao_9 = admin)
+- Bash heredoc/`"$W\\${f}"` พังกับ backslash → ใช้ PowerShell tool หรือเขียนสคริปต์ลงไฟล์ · python ใส่ `-B` + `PYTHONIOENCODING=utf-8` · `python -I` ใช้ไม่ได้ (หา openpyxl ไม่เจอ)
+- Excel COM ชีทเบิก: ตาราง `เบิกยา` สิ้นสุดพอดีแถวสุดท้าย → `ListRows.Add()` ก่อนเขียน · R–V แถวเก่าแช่ค่า · snapshot ล่าสุด = `Master_ต.ค.69` (ไม่ใช่ชีท `Master_*` ตัวท้าย) · Excel อาจล่มตอน Close หลัง Save (ไฟล์ปกติ ตรวจ diff ก่อนวางกลับ) · สคริปต์แม่แบบ scratchpad session 0c534ae6 `lend\` (stock.src.ps1 · reg.src.ps1 · diff.py)
+- openpyxl เขียนสูตร MEDIAN(IF(...)) ต้องเป็น `ArrayFormula` ไม่งั้น Excel ใส่ @ แล้วได้ error
+- Word COM → PDF: `scratchpad\ha\topdf.ps1 -In -Out` (พิมพ์จำนวนหน้า)
+- print-queue.py ล้มถ้าไฟล์ในโฟลเดอร์รอพิมพ์เปิดค้าง → เพิ่มไฟล์ + `_รายการ.json` เอง หรือรอปิดไฟล์แล้วรันใหม่

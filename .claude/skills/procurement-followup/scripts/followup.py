@@ -27,6 +27,7 @@ FOLLOW = os.path.join(HOME, r'Desktop\ยอดคงคลัง\รายง�
 URGENT_REQ_DAYS = 14        # หน่วยงานขอเบิกภายใน N วันแล้วได้ไม่ครบ = ด่วน (เท่า pr.URGENT_REQ_DAYS)
 INSPECT_LIMIT = 5           # ชุดตรวจรับไม่ควรเกิน 5 วันทำการ (หัวหน้า 20/11/2569)
 LOW_DAYS = 7                # คงเหลือจ่ายได้พอใช้ ≤ N วัน = ด่วน (ของจะหมดก่อนตรวจรับ/ส่งเสร็จ) — ไม่ใช้ Lead Time: ยาส่วนใหญ่ต่ำกว่า LT ด่วนจะล้น
+PARTIAL_DAYS = 7            # PO ส่งมาบางส่วน ยังค้างส่ง เกิน N วันนับจากวันออก PO = ทวง พร้อมบิลที่ได้/ของที่ได้/ยอดที่ขาด (user สั่ง 30/11/2569)
 FOLLOW_CHANNEL = 'ไลน์กลุ่มจัดซื้อยา'   # "ทวงแล้ว" นับเฉพาะที่ทวงในกลุ่มนี้
 SKIP_HEAD = {'1650097': 'Remdesivir หัวหน้าซื้อเอง'}   # memory remdesivir-head-buys
 
@@ -87,8 +88,10 @@ ws = wb['Master']
 H = header(ws, 1)
 MC = {k: need(H, n) for k, n in (('status', 'สถานะตรวจรับ'), ('code', 'รหัสHosxp'), ('name', 'รายการยา'), ('unit', 'หน่วย'),
                                   ('lot', 'Lot Number'), ('exp', 'Exp'), ('recv', 'วันที่รับเข้า'), ('co', 'บริษัท'),
-                                  ('bill', 'เลขที่บิลซื้อ'), ('u', 'คงเหลือหลังจ่าย'), ('result', 'ผลการพิจารณา'))}
+                                  ('bill', 'เลขที่บิลซื้อ'), ('u', 'คงเหลือหลังจ่าย'), ('result', 'ผลการพิจารณา'),
+                                  ('qin', 'ปริมาณ (เข้า)'))}
 pending = []                       # แถว Master รอตรวจรับ
+bill_items = defaultdict(lambda: defaultdict(float))   # เลขบิล → (รหัส, หน่วย) → ปริมาณเข้า (ของที่ได้แล้วของ PO ส่งบางส่วน)
 avail = defaultdict(float)         # จ่ายได้ต่อรหัส (ไม่นับรอตรวจรับ · ไม่นับ lot หมดอายุ)
 names, units, cut = {}, {}, set()
 for r in ws.iter_rows(min_row=2, values_only=True):
@@ -100,6 +103,8 @@ for r in ws.iter_rows(min_row=2, values_only=True):
     if 'ตัดออก' in str(r[MC['result']] or ''):
         cut.add(code)
     u = num(r[MC['u']])
+    if str(r[MC['bill']] or '').strip():
+        bill_items[key_bill(r[MC['bill']])][(code, str(r[MC['unit']] or '').strip())] += num(r[MC['qin']])
     st = str(r[MC['status']] or '').strip()
     if st == 'รอตรวจรับ':
         if u > 0:
@@ -299,16 +304,38 @@ for p in po_rows:
 
 # พี่โบว์: PO รอยามาส่ง (ใช้ตัวจับคู่ชื่อ↔รหัสของ pr.py)
 pos = [p for p in (pr.load_po() or []) if p['issued'] is not None]
-head_blocks = []
+head_blocks, partial_warn = [], []
 for p in sorted(pos, key=lambda p: p['issued']):
     days = (today - p['issued']).days
     codes = [c for c in names if c not in SKIP_HEAD and pr.po_match(c, names[c], [p])[0]]
     urgent_codes = [(c, urgency(c)[1]) for c in codes if c not in pr.NOT_URGENT and c not in cut and urgency(c)[0]]
-    if not urgent_codes and days <= pr.PO_OVERDUE_DAYS:
+    partial = p['ผล'].startswith('ส่งบางส่วน')
+    if not urgent_codes and days <= (PARTIAL_DAYS if partial else pr.PO_OVERDUE_DAYS):
         continue
-    part = ' ส่งมาบางส่วนแล้ว' if p['ผล'].startswith('ส่งบางส่วน') else ''
     co = re.sub(r'^บริษัท\s*|\s*จ[ําา]?กัด.*$', '', p['บริษัท(ระบบ)']).strip()
-    lines = [f'0. {p["label"]}\n   {p["เลขที่PO"]} ({co}) ออก {dm(p["issued"])}{part} · ยังไม่มาส่ง {days} วัน']
+    if not partial:
+        lines = [f'0. {p["label"]}\n   {p["เลขที่PO"]} ({co}) ออก {dm(p["issued"])} · ยังไม่มาส่ง {days} วัน']
+    else:   # ส่งบางส่วน: บอกบิลที่ได้ · ของที่ได้ · ยอดที่ขาด · ยาที่ยังไม่มากับบิลไหน (user สั่ง 30/11/2569)
+        bills = [b.strip() for b in p['บิล(ชีท)'].split('+') if b.strip()]
+        dates = [d.strip() for d in p['วันที่รับ(ชีท)'].split('+')]
+        bdates = [pr.be_date(d) if d else None for d in dates]
+        po_amt, got_amt = float(p['ยอดPO'] or 0), float(p['ยอดบิล(ชีท)'] or 0)
+        got = defaultdict(float)
+        for b in bills:
+            for k, q in bill_items.get(key_bill(b), {}).items():
+                got[k] += q
+        got_codes = {c for c, _ in got}
+        lines = [f'0. {p["label"]}\n   {p["เลขที่PO"]} ({co}) ออก {dm(p["issued"])} · ส่งมาไม่ครบ · ออก PO มาแล้ว {days} วัน',
+                 f'   ได้แล้ว {len(bills)} บิล {got_amt:,.2f} จาก {po_amt:,.2f} บาท · ยังขาด {po_amt - got_amt:,.2f} บาท',
+                 '   บิลที่ได้: ' + ' · '.join(f'{b} ({dm(d)})' if d else b for b, d in zip(bills, bdates + [None] * len(bills)))]
+        if got:
+            lines.append('   ของที่ได้แล้ว: ' + ' · '.join(f'{names.get(c, c)} {qf(q)} x {u}' for (c, u), q in got.items()))
+        miss = [c for c in codes if c not in got_codes]
+        if miss:
+            lines.append('   ยังไม่มากับบิลไหน: ' + ' · '.join(names[c] for c in miss))
+        else:   # ไม่ยืนยันว่า "มาครบทุกตัว" — ชื่อย่อในระบบจัดซื้ออาจจับคู่ไม่ได้ (ISMO 30/11/2569)
+            partial_warn.append(f'{p["เลขที่PO"]} "{p["label"]}": ยอดยังขาด {po_amt - got_amt:,.2f} บาท แต่หายาที่ยังไม่มาไม่เจอ — '
+                                'เช็คว่าชื่อยาใน PO จับคู่ครบไหม (เพิ่ม PO_ALIAS ใน pr.py) หรือมาไม่ครบจำนวน')
     for c, why in urgent_codes:
         lines.append(f'   - {names[c]}: ' + ' · '.join(why))
     hn = note_for(p['เลขที่PO'], *codes)
@@ -329,6 +356,8 @@ for who in ('ชมพู่', 'พี่โก้', 'พี่โบว์'):
         print(f'\n[นอกข้อความ] ยังอยู่ในกำหนด {INSPECT_LIMIT} วันทำการ {in_window[who]} บิล ไม่ได้ใส่ (--all ดูทั้งหมด)')
     if who == 'พี่โก้' and extra:
         print('\n[PO ระบบไม่ตรงบิล — ใส่ในข้อความถึงพี่โก้ถ้ายังไม่ได้ทวง]\n' + '\n'.join(extra))
+    if who == 'พี่โบว์' and partial_warn:
+        print('\n[ตรวจเองก่อนส่ง — PO ส่งบางส่วน]\n' + '\n'.join('- ' + w for w in partial_warn))
 
 print('\n━━━━ ข้อสังเกตหัวหน้าในทะเบียนตามยา (สำหรับ user — เทียบกับร่างก่อนส่ง) ━━━━')
 for r, keys in head_rows:
