@@ -20,6 +20,8 @@ sys.stdout.reconfigure(encoding='utf-8')
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'purchase-request-report', 'scripts'))
 import pr  # noqa: E402  — ใช้ po_match / load_po / PO_CSV / NOT_URGENT ตัวเดียวกับไลน์ตามยารายสัปดาห์
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', '..', 'scripts'))
+import po_docs  # noqa: E402  — รายการ/ยอดจากใบเสนอราคาที่ดึงจากระบบจัดซื้อ (po_match.py ดึงให้ทุกรอบ)
 
 HOME = r'C:\Users\PRH0000484'
 STOCK = os.path.join(HOME, r'OneDrive\ยอดคลังยา_69.xlsm')
@@ -221,20 +223,29 @@ for x in pending:
     else:
         mismatch.append((x, p))      # ระบบตรวจรับแล้ว/ส่งบัญชีแล้ว แต่ Master ยังรอตรวจรับ = คลังต้องอัปเดตเอง ไม่ทวง
         continue
-    bill = p['บิล(ชีท)'] if p['ผล'].startswith('ยอดบิล') else x['bill']   # ยอด PO ผิด = เรื่องเดียวทั้ง PO รวมทุกบิลเป็นข้อเดียว
-    groups[(who, p['เลขที่PO'], bill)].append(x)
-    gpo[(who, p['เลขที่PO'], bill)] = p
+    # ขั้นในระบบเป็นราย PO ไม่ใช่รายบิล → PO หลายบิลรวมเป็นข้อเดียว นับวันทำการจากบิลสุดท้าย (วันที่ PO ครบ)
+    # เดิมแยกรายบิล นับจากบิลแรก — Losartan 50 บิล 19/10 ขึ้น "31 วันทำการ" ทั้งที่ PO 031.05 เพิ่งครบ 27/11 (user สั่ง 01/12/2569)
+    groups[(who, p['เลขที่PO'], p['บิล(ชีท)'])].append(x)
+    gpo[(who, p['เลขที่PO'], p['บิล(ชีท)'])] = p
 
 
 def bill_block(n, po, bill, rows, p):
-    recv = min((x['recv'] for x in rows if x['recv']), default=None)
+    by_bill = defaultdict(list)
+    for x in rows:
+        if x['recv']:
+            by_bill[x['bill']].append(x['recv'])
+    recv = max((min(v) for v in by_bill.values()), default=None)   # วันที่ PO ครบ = บิลที่มาหลังสุด
     wd = workdays(recv, today) if recv else None
     co = re.sub(r'^บริษัท\s*|\s*จ[ําา]?กัด.*$', '', rows[0]['co']).strip()
     items = defaultdict(float)
     for x in rows:
         items[(x['code'], x['unit'])] += x['u']
     names_txt = ' + '.join(f'{names[c]} {qf(q)} x {u}' for (c, u), q in items.items())
-    head = f'{n}. {names_txt}\n   บิล {bill} ({po} · {co}) ของมา {dm(recv) if recv else "-"}'
+    if len(by_bill) > 1:
+        bl = ' + '.join(f'{b} (มา {dm(min(v))})' for b, v in sorted(by_bill.items(), key=lambda kv: min(kv[1])))
+        head = f'{n}. {names_txt}\n   {po} ({co}) บิล {bl} · PO ครบ {dm(recv)}'
+    else:
+        head = f'{n}. {names_txt}\n   บิล {bill} ({po} · {co}) ของมา {dm(recv) if recv else "-"}'
     head += f' · ระบบขึ้น "{p["สถานะในระบบ"]}"'
     if wd is not None:
         head += f' · ถึงวันนี้ {wd} วันทำการ' + (' (เกิน 5)' if wd > INSPECT_LIMIT else '')
@@ -302,42 +313,73 @@ for p in po_rows:
         lf = last_follow.get(p['เลขที่PO'], '')
         extra.append(f'- {p["เลขที่PO"]} บิล {p["บิล(ชีท)"]}: {p["ผล"]} · ระบบขึ้น "{p["สถานะในระบบ"]}"' + (f' (ทวงแล้ว {lf})' if lf else ''))
 
-# พี่โบว์: PO รอยามาส่ง (ใช้ตัวจับคู่ชื่อ↔รหัสของ pr.py)
+# พี่โบว์: PO รอยามาส่ง (ใช้ตัวจับคู่ชื่อ↔รหัสของ pr.py) — รูปแบบราย PO (user สั่ง 01/12/2569):
+#   "PO … มูลค่ารวม … บาท · มียาทั้งหมด N รายการ · มาส่งแล้ว X รายการ (…) · ยังไม่มา Y รายการ" + ยาที่ยังไม่มา จำนวน x ขนาดบรรจุ (มูลค่า)
+#   จำนวนรายการ/จำนวน/มูลค่า มาจากใบเสนอราคาที่ po_docs ดึงจากระบบ · วันออก PO ใช้ "วันที่บนใบPO" ที่กรอกจากรูปถ้าต่างจากระบบ
+po_paper = {}
+if os.path.exists(po_docs.CMP_CSV):
+    with open(po_docs.CMP_CSV, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            if (r.get('วันที่บนใบPO') or '').strip():
+                po_paper[r['เลขที่PO']] = pr.be_date(r['วันที่บนใบPO'].strip())
+
+
+def missing_detail(quote, short_amt):
+    """แถวใบเสนอราคาที่มูลค่า = ยอดที่ยังขาด (ยาไม่มา 1 รายการ) → 'จำนวน x ขนาดบรรจุ (มูลค่า บาท)'"""
+    hit = [x for x in (quote or {}).get('items', []) if x.get('จำนวนเงิน') is not None and abs(x['จำนวนเงิน'] - short_amt) < 0.01]
+    if len(hit) != 1:
+        return None
+    if not hit[0].get('ขนาดบรรจุ'):   # ใบเสนอราคาบริษัทอื่น (po_docs.read_by_vat) ไม่มีช่องขนาดบรรจุ
+        return f'จำนวน {qf(hit[0]["จำนวน"])} ({short_amt:,.2f} บาท)'
+    return f'{qf(hit[0]["จำนวน"])} x {hit[0]["ขนาดบรรจุ"]} ({short_amt:,.2f} บาท)'
+
+
 pos = [p for p in (pr.load_po() or []) if p['issued'] is not None]
 head_blocks, partial_warn = [], []
-for p in sorted(pos, key=lambda p: p['issued']):
-    days = (today - p['issued']).days
+for p in sorted(pos, key=lambda p: po_paper.get(p['เลขที่PO'], p['issued'])):
+    issued = po_paper.get(p['เลขที่PO'], p['issued'])
+    days = (today - issued).days
     codes = [c for c in names if c not in SKIP_HEAD and pr.po_match(c, names[c], [p])[0]]
-    urgent_codes = [(c, urgency(c)[1]) for c in codes if c not in pr.NOT_URGENT and c not in cut and urgency(c)[0]]
     partial = p['ผล'].startswith('ส่งบางส่วน')
+    po_amt, got_amt = float(p['ยอดPO'] or 0), float(p['ยอดบิล(ชีท)'] or 0) if partial else 0.0
+    got = defaultdict(float)
+    for b in (p['บิล(ชีท)'].split('+') if partial else []):
+        for k, q in bill_items.get(key_bill(b), {}).items():
+            got[k] += q
+    got_codes = list(dict.fromkeys(c for c, _ in got))
+    miss = [c for c in codes if c not in got_codes]
+    # พี่โบว์ตามบริษัท = ยาที่ยังไม่มา · ยาที่มาแล้วแต่จ่ายไม่ได้เพราะรอตรวจรับ อยู่ในข้อความชมพู่/พี่โก้
+    urgent_codes = [(c, urgency(c)[1]) for c in (miss or codes) if c not in pr.NOT_URGENT and c not in cut and urgency(c)[0]]
     if not urgent_codes and days <= (PARTIAL_DAYS if partial else pr.PO_OVERDUE_DAYS):
         continue
     co = re.sub(r'^บริษัท\s*|\s*จ[ําา]?กัด.*$', '', p['บริษัท(ระบบ)']).strip()
+    quote = po_docs.load_quotation(p['เลขที่PO'])
+    n_all = len(quote['items']) if quote and quote.get('items') else None
+    when = f'ออก {dm(issued)}' + (f' (ระบบลง {dm(p["issued"])})' if issued != p['issued'] else '')
+    lines = [f'0. {p["เลขที่PO"]} มูลค่ารวม {po_amt:,.2f} บาท ({co}) {when} · ' + (f'ออก PO มาแล้ว {days} วัน' if partial else f'ยังไม่มาส่ง {days} วัน')]
+    if n_all is None:
+        partial_warn.append(f'{p["เลขที่PO"]}: ไม่มีรายการจากใบเสนอราคา (ยังไม่ดึง/อ่านไม่ได้) — นับรายการจากชื่อในระบบ "{p["label"]}" เปิดใบ PO ดูก่อนส่ง')
+    n_total = n_all or len(set(codes) | set(got_codes))
     if not partial:
-        lines = [f'0. {p["label"]}\n   {p["เลขที่PO"]} ({co}) ออก {dm(p["issued"])} · ยังไม่มาส่ง {days} วัน']
-    else:   # ส่งบางส่วน: บอกบิลที่ได้ · ของที่ได้ · ยอดที่ขาด · ยาที่ยังไม่มากับบิลไหน (user สั่ง 30/11/2569)
-        bills = [b.strip() for b in p['บิล(ชีท)'].split('+') if b.strip()]
-        dates = [d.strip() for d in p['วันที่รับ(ชีท)'].split('+')]
-        bdates = [pr.be_date(d) if d else None for d in dates]
-        po_amt, got_amt = float(p['ยอดPO'] or 0), float(p['ยอดบิล(ชีท)'] or 0)
-        got = defaultdict(float)
-        for b in bills:
-            for k, q in bill_items.get(key_bill(b), {}).items():
-                got[k] += q
-        got_codes = {c for c, _ in got}
-        lines = [f'0. {p["label"]}\n   {p["เลขที่PO"]} ({co}) ออก {dm(p["issued"])} · ส่งมาไม่ครบ · ออก PO มาแล้ว {days} วัน',
-                 f'   ได้แล้ว {len(bills)} บิล {got_amt:,.2f} จาก {po_amt:,.2f} บาท · ยังขาด {po_amt - got_amt:,.2f} บาท',
-                 '   บิลที่ได้: ' + ' · '.join(f'{b} ({dm(d)})' if d else b for b, d in zip(bills, bdates + [None] * len(bills)))]
-        if got:
-            lines.append('   ของที่ได้แล้ว: ' + ' · '.join(f'{names.get(c, c)} {qf(q)} x {u}' for (c, u), q in got.items()))
-        miss = [c for c in codes if c not in got_codes]
-        if miss:
-            lines.append('   ยังไม่มากับบิลไหน: ' + ' · '.join(names[c] for c in miss))
-        else:   # ไม่ยืนยันว่า "มาครบทุกตัว" — ชื่อย่อในระบบจัดซื้ออาจจับคู่ไม่ได้ (ISMO 30/11/2569)
-            partial_warn.append(f'{p["เลขที่PO"]} "{p["label"]}": ยอดยังขาด {po_amt - got_amt:,.2f} บาท แต่หายาที่ยังไม่มาไม่เจอ — '
-                                'เช็คว่าชื่อยาใน PO จับคู่ครบไหม (เพิ่ม PO_ALIAS ใน pr.py) หรือมาไม่ครบจำนวน')
+        lines.append(f'   มียาทั้งหมด {n_total} รายการ · ยังไม่มาทั้ง {n_total} รายการ')
+    else:
+        n_miss = n_total - len(got_codes)
+        lines.append(f'   มียาทั้งหมด {n_total} รายการ · มาส่งแล้ว {len(got_codes)} รายการ ('
+                     + ' · '.join(names.get(c, c) for c in got_codes) + f') · ยังไม่มา {n_miss} รายการ')
+        if len(miss) != n_miss or not miss:   # ชื่อย่อในระบบจัดซื้อจับคู่รหัสไม่ครบ (ISMO 30/11/2569) / มาไม่ครบจำนวน
+            partial_warn.append(f'{p["เลขที่PO"]} "{p["label"]}": ยังไม่มา {n_miss} รายการตามใบเสนอราคา แต่จับรหัสได้ {len(miss)} '
+                                f'({", ".join(names[c] for c in miss) or "-"}) · ยอดยังขาด {po_amt - got_amt:,.2f} บาท — '
+                                'เปิดใบ PO เทียบ แล้วเพิ่ม PO_ALIAS ใน pr.py')
+        det = missing_detail(quote, po_amt - got_amt) if len(miss) == 1 else None
+        why = dict(urgent_codes)
+        for c in miss:
+            txt = f'   - ยังไม่มา: {names[c]}' + (f' {det}' if det else '')
+            lines.append(txt + (' — ' + ' · '.join(why[c]) if c in why else ''))
+        if len(miss) > 1 or (miss and not det):
+            lines.append(f'   (ยังขาดรวม {po_amt - got_amt:,.2f} บาท)')
     for c, why in urgent_codes:
-        lines.append(f'   - {names[c]}: ' + ' · '.join(why))
+        if not (partial and c in miss):
+            lines.append(f'   - {names[c]}: ' + ' · '.join(why))
     hn = note_for(p['เลขที่PO'], *codes)
     if hn:
         lines.append(f'   ({hn})')
