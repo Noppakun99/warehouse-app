@@ -456,6 +456,7 @@ export default function AppShell({ page, onNavigate, onFormAction, onOpenDrug, o
           onOpenBill={(q) => { setDrawerOpen(false); onOpenBill?.(q); }}
           role={role}
           permissions={permissions}
+          username={auth.username}
         />
       )}
     </div>

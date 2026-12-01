@@ -51,17 +51,37 @@ test.describe('Dashboard', () => {
   });
 
   // ช่องค้นหารวม → เลข PO (เทียบลำดับ+ปี ไม่ติด 886.05/686.05) → หน้าประวัติรับยาค้นเลขนั้นให้เลย · อ่านอย่างเดียว
-  // ข้อมูลจริง: PO 086.05/2570 = บิล IV6911583 (รับ 19/11/2569)
+  // ข้อมูลจริง: PO 86.05/2570 = บิล IV6911583 (รับ 19/11/2569) · DB เก็บ "86.05" (เดิม test คาด "086.05" — นำเข้ารอบหลังเปลี่ยนรูป)
   test('ค้นเลข PO จากช่องค้นหารวม → เปิดประวัติรับยาพร้อมคำค้น', async ({ authenticatedPage: page }) => {
     await page.goto('/');
     await dismissStartupPopup(page);
     await page.keyboard.press('Control+k');
     await page.getByLabel('ค้นหายาหรือเมนู').fill('86.05/2570');
-    const hit = page.getByRole('button', { name: /บิล IV6911583 · PO 086\.05\/2570/ });
+    const hit = page.getByRole('button', { name: /^PO 86\.05\/2570/ });
     await expect(hit).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: /PO 886\.05|PO 686\.05/ })).toHaveCount(0);
     await hit.click();
-    await expect(page.locator('input[value="086.05/2570"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('input[value="86.05/2570"]')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('IV6911583').first()).toBeVisible({ timeout: 15_000 });
+  });
+
+  // ตอนยังไม่พิมพ์ = การ์ดบอกว่าค้นอะไรได้ + เปิดล่าสุด (ไม่ใช่รายการเมนูยาว) · การ์ดเปลี่ยนแค่คำใบ้ ไม่ใส่คำค้นแทน
+  test('ช่องค้นหาว่าง: การ์ดค้นอะไรได้ + เปิดล่าสุดจำ PO ที่เพิ่งเปิด', async ({ authenticatedPage: page }) => {
+    await page.goto('/');
+    await dismissStartupPopup(page);
+    await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('palette_recent:')).forEach(k => localStorage.removeItem(k)));
+    await page.keyboard.press('Control+k');
+    const box = page.getByLabel('ค้นหายาหรือเมนู');
+    await expect(page.getByText('ค้นหาอะไรได้บ้าง')).toBeVisible();
+    await expect(page.getByText('เปิดล่าสุด')).toHaveCount(0);
+    await page.getByRole('button', { name: /^บิล เลขที่บิล/ }).click();
+    await expect(box).toHaveAttribute('placeholder', 'พิมพ์เลขที่บิล');
+    await expect(box).toHaveValue('');
+    await box.fill('86.05/2570');
+    await page.getByRole('button', { name: /^PO 86\.05\/2570/ }).click({ timeout: 20_000 });
+    await expect(page.getByText('IV6911583').first()).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press('Control+k');
+    await expect(page.getByText('เปิดล่าสุด')).toBeVisible();
+    await expect(page.getByRole('button', { name: /^PO 86\.05\/2570/ })).toBeVisible();
   });
 });
