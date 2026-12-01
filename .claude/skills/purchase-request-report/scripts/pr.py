@@ -679,11 +679,29 @@ def parse_date(s):
     return dt.datetime.strptime(s, '%Y-%m-%d') if s else dt.datetime.combine(dt.date.today(), dt.time())
 
 
+def week_window(today):
+    """13 สัปดาห์ (จันทร์–อาทิตย์) ถึงวันอาทิตย์ก่อนวันแจ้ง — คอลัมน์ U (หัวหน้าขอ 01/12/2569: ถึงสัปดาห์ก่อนหน้า ไม่ต้องครบเดือนปฏิทิน)"""
+    end = (today - dt.timedelta(days=today.weekday() + 1)).date()
+    return end - dt.timedelta(days=13 * 7 - 1), end
+
+
+def usage_13w(d, today):
+    """ยอดเบิกรวม 13 สัปดาห์ต่อรหัส (หน่วยของชีทวิเคราะห์) — ตัวกรองเดียวกับสูตรเบิกรายเดือน (cmd_check ข้อ 3)
+    เรท/ROP/จำนวนแนะนำยังคิดจาก 3 เดือนที่ปิดแล้วในชีทวิเคราะห์ (user เลือก 01/12/2569) — คอลัมน์นี้แสดงอย่างเดียว"""
+    start, end = week_window(today)
+    c, agg = d.dc, defaultdict(float)
+    for r in d.disp:
+        day = r[c['date']].date()
+        if start <= day <= end and r[c['kind']] not in NOT_USE_TYPES and r[c['dept']] not in NOT_USE_DEPTS:
+            agg[str(r[c['code']]).strip()] += num(r[c['base']])
+    return {k: round(agg.get(k, 0) / d.packsize(k, r[d.ac['unit']]), 2) for k, r in d.analysis.items()}
+
+
 def row_values(d, code):
     r, c = d.analysis[code], d.ac
     v = lambda k: r[c[k]]
     vals = dict(I=v('price'), J=v('supplier'), K=v('lt'), L=v('ss'), M=v('max'), N=v('avg'), O=twin_q(d, code)[0],
-                P=v('total'), Q=v('sum3'), R=v('rec'), T=v('day'),
+                P=v('total'), Q=d.u13[code], R=v('rec'), T=v('day'),
                 ROP=v('rop'), WHY=reason(d, code), COV=coverage_days(d, code), VAL=v('val'))
     cp = ceiling(d, code)
     if cp:
@@ -709,6 +727,7 @@ def clean(x):
 def cmd_plan(a):
     d = Data(a.workdir, need_formulas=True)
     today = parse_date(a.date)
+    d.u13 = usage_13w(d, today)
     rows, archive, s1_last, head = load_report(os.path.join(a.workdir, 'report.xlsx'))
     warn = []
     dup = [k for k, n in Counter(x['code'] for x in rows).items() if n > 1]
@@ -870,7 +889,7 @@ def cmd_plan(a):
         **{f'{CRIT_SHEET}!{c}': [r'(?s)\A.*\z', t] for c, t in CRIT_CELLS.items()},
         f'{phys("O")}4': [r'คงเหลือ\s+[\d/]+', f'คงเหลือ  {dstr}'],
         f'{phys("P")}4': [r'\(.*\)', f'({mm(allm[0])} - {mm(allm[-1])})'],
-        f'{phys("Q")}4': [r'\(.*\)', f'({TH_MONTH[win[0][1] - 1]} - {TH_MONTH[win[-1][1] - 1]} {(win[-1][0] + 543) % 100})'],
+        f'{phys("Q")}4': [r'\(.*\)', (lambda s, e: f'(13 สัปดาห์ {s:%d/%m} - {e:%d/%m}/{(e.year + 543) % 100})')(*week_window(today))],
     }
     plan = dict(date=today.date().isoformat(), report_rows=len(rows), sheet1_last=s1_last,
                 moves=moves, c_updates=c_upd, refresh=refresh, new=new, urgent=urgent, headers=headers, warnings=warn)
