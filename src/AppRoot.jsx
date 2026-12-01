@@ -28,7 +28,7 @@ import { localYmd } from '../supabase/functions/_shared/usageRow.js';
 import { resolveCycles } from '../supabase/functions/_shared/announceSchedule.js';
 import { InstallAppCard } from './InstallApp';
 import { PendingReceiveModal } from './PendingLotCard';
-import { DashboardInfoLines, DrugSearchLauncher, WorkQueuePanel, QueueDetailModal, FormularyModal, Collapsible, OverviewPanel, MonthlyFlowChart, SwapBanner, OnboardingCard, CartReminderCard, PurchaseQueueModal } from './DashboardPanels';
+import { DashboardInfoLines, DrugSearchLauncher, WorkQueuePanel, QueueDetailModal, FormularyModal, Collapsible, OverviewPanel, MonthlyFlowChart, SwapBanner, OnboardingCard, CartReminderCard, DeptRequisitionStatusCard, PurchaseQueueModal } from './DashboardPanels';
 import ReturnApp          from './ReturnApp';
 import AuditLogApp        from './AuditLogApp';
 import UserManagementApp  from './UserManagementApp';
@@ -957,6 +957,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
         ) : (
           <>
             <SwapBanner count={swapOpenCount} onOpen={() => setSwapPopupRows(swapDue)} />
+            <DeptRequisitionStatusCard auth={auth} onOpenHistory={() => onNavigate('requisition-history')} />
             <CartReminderCard auth={auth} onContinue={() => onNavigate('requisition-cart')} />
             <OnboardingCard onNavigate={onNavigate} />
             <Collapsible className="mt-5" title="ภาพรวมคลัง" open={overviewOpen} onToggle={() => setOverviewOpen(o => !o)}>

@@ -1832,6 +1832,29 @@ export async function fetchRequisitionsWithItems(ids) {
   return supabase.from('requisitions').select('*, requisition_items(*)').in('id', ids)
 }
 
+// การ์ด "ใบเบิกของหน่วยงาน" บนหน้าหลักผู้เบิก — ทุกใบของหน่วยงาน (ไม่กรองผู้ส่ง) ที่ยังไม่รับยา/ไม่ถูกปฏิเสธ
+// ใบที่ยังเปิดอยู่ต่อหน่วยงานมีไม่กี่ใบ (ณ 01/12/2569 สูงสุด 4) → limit 50 พอ ไม่ต้อง fetchAllRows
+export async function fetchDeptOpenRequisitions(department) {
+  if (!supabase || !department) return []
+  const { data, error } = await supabase.from('requisitions')
+    .select('id, req_number, req_type, department, requester_name, status, created_at, sheet_entered_at, dispensed_at, picker_name, requisition_items(count)')
+    .eq('department', department)
+    .not('status', 'in', '(received,rejected)')
+    .order('created_at', { ascending: true })
+    .limit(50)
+  if (error) throw error
+  return (data || []).map(r => ({ ...r, item_count: r.requisition_items?.[0]?.count ?? 0 }))
+}
+
+// realtime ตาราง requisitions (อยู่ใน publication supabase_realtime แล้ว) — คืนฟังก์ชันยกเลิก
+export function subscribeRequisitionChanges(name, onChange) {
+  if (!supabase) return () => {}
+  const ch = supabase.channel(name)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'requisitions' }, onChange)
+    .subscribe()
+  return () => supabase.removeChannel(ch)
+}
+
 // --- Requester self-edit/delete requisition (pending only) ---
 // แก้/ลบได้เฉพาะใบ pending ที่คลังยังไม่ลงชีท (sheet_entered_at ว่าง) — เช็คที่ DB ด้วย ไม่พึ่งแค่ปุ่มบนจอ
 // (จอค้างจากก่อนคลังรับใบ/อนุมัติ ยังกดได้ → ยอดในแอปไม่ตรงชีทเบิกแบบเงียบ)
@@ -3557,14 +3580,19 @@ export async function markRequisitionDispensed(id, auth = {}) {
   await insertAuditLog({ action: 'dispense_requisition', table_name: 'requisitions', user_name: resolveUserName(auth), department: auth?.department || '-', details: { requisition_id: id, req_number: reqRow?.req_number, req_department: reqRow?.department } })
 }
 
+// ใครก็ได้ในหน่วยงานกดรับได้ (user สั่ง 01/12/2569) → 2 คนกดพร้อมกันได้ · กรอง status=dispensed ให้คนแรกชนะ คนที่สองได้ข้อความนี้
+export const ALREADY_RECEIVED_MSG = 'ใบเบิกนี้มีผู้ยืนยันรับยาไปแล้ว'
+
 export async function confirmReceivedRequisition(id, receivedBy, auth = {}) {
   if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
   const { data: reqRow, error } = await supabase.from('requisitions')
     .update({ status: 'received', received_at: new Date().toISOString(), received_by: receivedBy, updated_at: new Date().toISOString() })
     .eq('id', id)
+    .eq('status', 'dispensed')
     .select('department, req_number')
-    .single()
+    .maybeSingle()
   if (error) throw error
+  if (!reqRow) throw new Error(ALREADY_RECEIVED_MSG)
   await insertAuditLog({ action: 'received_requisition', table_name: 'requisitions', user_name: resolveUserName(auth), department: auth?.department || '-', details: { requisition_id: id, req_number: reqRow?.req_number, req_department: reqRow?.department, received_by: receivedBy } })
 }
 

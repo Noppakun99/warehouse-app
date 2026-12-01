@@ -26,7 +26,7 @@ import { buildPaginatedHtml } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems } from './lib/db';
 import DrugSearchBar from './DrugSearchBar';
 
 // ============================================================
@@ -2211,7 +2211,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [drugSearch, setDrugSearch]     = useState('');
   const [dateFrom, setDateFrom]         = useState('');
   const [dateTo, setDateTo]             = useState('');
-  const [confirmingReceived, setConfirmingReceived] = useState(null); // req.id
+  const [confirmingReceived, setConfirmingReceived] = useState(null); // req ที่เปิดโมดอลยืนยันรับยา
+  const [receiving, setReceiving] = useState(false);
   // เพิ่มยาเข้าใบที่ส่งแล้ว: เปิดหน้าเลือกยาเดิมเต็มจอ ตะกร้าแยก (ไม่แตะตะกร้าค้างของผู้เบิก) → กลับมาเป็นบรรทัดใหม่ในโมดอล
   const [adding, setAdding]             = useState(false);
   const [addCart, setAddCart]           = useState([]);
@@ -2306,12 +2307,16 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   };
 
   const handleConfirmReceived = async (req) => {
+    setReceiving(true);
     try {
       await confirmReceivedRequisition(req.id, info.name, auth);
       setActionMsg('ยืนยันรับยาสำเร็จ');
-      setConfirmingReceived(null);
-      load();
-    } catch (e) { setActionMsg('เกิดข้อผิดพลาด: ' + e.message); }
+    } catch (e) {
+      setActionMsg(e.message === ALREADY_RECEIVED_MSG ? `${req.req_number} — ${e.message}` : 'เกิดข้อผิดพลาด: ' + e.message);
+    }
+    setReceiving(false);
+    setConfirmingReceived(null);
+    load();
     setTimeout(() => setActionMsg(''), 4000);
   };
 
@@ -2424,14 +2429,15 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   }, [list]);
 
   // กรองใบเบิกที่มียาตรงกับ drugSearch
+  // ใบที่จ่ายแล้วรอกดรับขึ้นบนสุด (user สั่ง 01/12/2569 — เดิมปุ่มอยู่ท้ายใบที่กางแล้ว ต้องเลื่อนหา) · ที่เหลือคงลำดับใหม่→เก่า
   const filteredList = useMemo(() => {
-    if (!drugSearch.trim()) return list;
-    const q = drugSearch.toLowerCase();
-    return list.filter(req =>
+    const q = drugSearch.trim().toLowerCase();
+    const rows = !q ? list : list.filter(req =>
       (req.requisition_items || []).some(item =>
         item.drug_name?.toLowerCase().includes(q)
       )
     );
+    return [...rows.filter(r => r.status === 'dispensed'), ...rows.filter(r => r.status !== 'dispensed')];
   }, [list, drugSearch]);
 
   // หน้าเลือกยาเต็มจอ — state ของโมดอลแก้ใบยังอยู่ (component นี้ไม่ unmount) กลับมาแล้วค่าที่แก้ไว้ไม่หาย
@@ -2522,6 +2528,13 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                 </div>
                 <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
                   <span className={`text-xs px-2.5 py-1 rounded-full font-medium whitespace-nowrap ${cfg.badge}`}>{cfg.label}</span>
+                  {/* ปุ่มรับยาบนหัวใบ ไม่ต้องกาง/เลื่อนถึงท้ายใบ (user สั่ง 01/12/2569) */}
+                  {req.status === 'dispensed' && (
+                    <button onClick={e => { e.stopPropagation(); setConfirmingReceived(req); }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition-colors whitespace-nowrap">
+                      <CheckCircle size={15} /> ได้รับยาแล้ว
+                    </button>
+                  )}
                   {/* ปุ่มพิมพ์ปุ่มเดียวเหมือนหน้าคลัง — เลือกใบ (ใบเบิก/ใบปะหน้า/ใบขอเบิก) ในโมดอล (user สั่ง 24/11/2569) */}
                   <button onClick={e => { e.stopPropagation(); setOutReq({ req, doc: 'sheet' }); }}
                     className="inline-flex items-center gap-1 px-2 py-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#1E90FF] hover:bg-[#F0F8FF] dark:hover:bg-slate-800 rounded-lg transition-colors"
@@ -2594,23 +2607,10 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   {req.note && <p className="text-xs text-slate-400 dark:text-slate-500 pt-2 border-t border-slate-200 dark:border-slate-700">หมายเหตุ: {req.note}</p>}
                   {req.status === 'dispensed' && (
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
-                      {confirmingReceived === req.id ? (
-                        <div className="flex gap-2">
-                          <button onClick={() => setConfirmingReceived(null)}
-                            className="flex-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl py-2 text-sm font-medium">
-                            ยกเลิก
-                          </button>
-                          <button onClick={() => handleConfirmReceived(req)}
-                            className="flex-1 bg-teal-600 hover:bg-teal-700 text-white rounded-xl py-2 text-sm font-semibold transition-colors">
-                            ยืนยันรับยาแล้ว
-                          </button>
-                        </div>
-                      ) : (
-                        <button onClick={e => { e.stopPropagation(); setConfirmingReceived(req.id); }}
-                          className="w-full bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 border border-teal-300 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-2">
-                          <CheckCircle size={15}/> ยืนยันรับยาแล้ว
-                        </button>
-                      )}
+                      <button onClick={e => { e.stopPropagation(); setConfirmingReceived(req); }}
+                        className="w-full bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 border border-teal-300 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-2">
+                        <CheckCircle size={15}/> ยืนยันรับยาแล้ว
+                      </button>
                     </div>
                   )}
                 </div>
@@ -2619,6 +2619,18 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
           );
         })}
       </div>
+
+      <ConfirmModal
+        open={!!confirmingReceived}
+        title="ยืนยันได้รับยาแล้ว?"
+        message={confirmingReceived ? `${confirmingReceived.req_number} · ${confirmingReceived.requisition_items?.length || 0} รายการ` : ''}
+        detail={`ผู้ยืนยัน: ${info.name} — ตรวจของครบตามใบแล้วจึงกดยืนยัน`}
+        confirmText="ยืนยันรับยาแล้ว"
+        cancelText="ยกเลิก"
+        loading={receiving}
+        onConfirm={() => handleConfirmReceived(confirmingReceived)}
+        onClose={() => !receiving && setConfirmingReceived(null)}
+      />
 
       {/* ===== Confirmation / Edit Modal ===== */}
       {confirmModal && (

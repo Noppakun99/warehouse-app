@@ -9,10 +9,11 @@ import {
   AlertTriangle, Undo2, PackageX, ClipboardCheck, CalendarClock, ArrowLeftRight, MessageSquareWarning,
   ListChecks, ChevronRight, CircleCheck, X, ArrowRight, Boxes, ShoppingCart, Activity,
   TrendingUp, TrendingDown, ChevronDown, CalendarDays, Database, Hourglass, Search, RotateCcw, Lightbulb, Copy, Check,
-  BookOpenCheck, Pencil, Trash2, Plus, Package, ShoppingBag, FileSpreadsheet, Loader2, Pin, ChevronUp,
+  BookOpenCheck, Pencil, Trash2, Plus, Package, ShoppingBag, FileSpreadsheet, Loader2, Pin, ChevronUp, ClipboardList,
 } from 'lucide-react';
 import { fmtReportNum } from './lib/purchaseReportSheet';
-import { SWAP_ACTION_STATUS, insertFormularyChange, updateFormularyChange, deleteFormularyChange, fetchCartDraft, deleteCartDraft, fetchPurchaseArrivals, fetchNewDrugDispense } from './lib/db';
+import { SWAP_ACTION_STATUS, insertFormularyChange, updateFormularyChange, deleteFormularyChange, fetchCartDraft, deleteCartDraft, fetchPurchaseArrivals, fetchNewDrugDispense, fetchDeptOpenRequisitions, subscribeRequisitionChanges, confirmReceivedRequisition, ALREADY_RECEIVED_MSG } from './lib/db';
+import { REQUESTER_STEPS, requesterStepIndex, requesterHeadline, needsReceiveConfirm, sortOpenRequisitions } from './lib/requesterReqStatus';
 import { reqTypeLabel, clearLocalCart } from './lib/reqType';
 import { openDrugSearch } from './lib/drugSearchEvent';
 import { isSwapRed, fmtYmdBE, pickCollapsedQueue, togglePin, QUEUE_COLLAPSED_SIZE } from './lib/workQueue';
@@ -1316,6 +1317,113 @@ export function CartReminderCard({ auth, onContinue }) {
         loading={clearing}
         onConfirm={clear}
         onClose={() => !clearing && setConfirm(false)}
+      />
+    </section>
+  );
+}
+
+// ── การ์ดใบเบิกของหน่วยงาน (requester · user สั่ง 01/12/2569) ─────────────
+// ใบที่ยังไม่ปิดของหน่วยงาน + ขั้นปัจจุบัน · ใบที่จ่ายแล้ว ใครในหน่วยงานก็กด "ได้รับยาแล้ว" ได้ (ไม่ต้องเลื่อนหาในประวัติ)
+// ไม่มี popup ตามข้อตกลง 10/10/2569 — การ์ดขึ้นทุกครั้งที่เข้าหน้าหลัก (login ทุกครั้งที่เปิดแอป) + realtime ขณะอยู่ในแอป
+// ไม่มีใบค้าง = ไม่แสดง (แบบคิวงาน) · ลำดับ: ต้องกดรับก่อน → ขั้นที่ไปไกลกว่า → ใบเก่ากว่า
+export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
+  const [list, setList] = useState([]);
+  const [confirmReq, setConfirmReq] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState(null); // { ok, text }
+  const department = auth?.department;
+  const receiver = (auth?.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : (auth?.username || '');
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchDeptOpenRequisitions(department)
+      .then(rows => { if (alive) setList(sortOpenRequisitions(rows)); })
+      .catch(() => {});
+    load();
+    const stop = subscribeRequisitionChanges(`dept-req-status-${auth?.id ?? 'x'}`, load);
+    return () => { alive = false; stop(); };
+  }, [department, auth?.id]);
+
+  if (!list.length && !msg) return null;
+
+  const toReceive = list.filter(needsReceiveConfirm).length;
+  const confirm = async () => {
+    const req = confirmReq;
+    setSaving(true);
+    let closed = false; // สำเร็จ หรือมีคนในหน่วยงานกดไปแล้ว = ใบปิดแล้ว เอาออกจากการ์ดเลย (realtime จะโหลดซ้ำตามมา)
+    try {
+      await confirmReceivedRequisition(req.id, receiver, auth);
+      closed = true;
+      setMsg({ ok: true, text: `ยืนยันรับยา ${req.req_number} แล้ว` });
+    } catch (e) {
+      closed = e.message === ALREADY_RECEIVED_MSG;
+      setMsg({ ok: closed, text: closed ? `${req.req_number} — ${e.message}` : `ยืนยันรับยาไม่สำเร็จ: ${e.message}` });
+    }
+    setSaving(false); setConfirmReq(null);
+    if (closed) setList(prev => prev.filter(r => r.id !== req.id));
+    setTimeout(() => setMsg(null), 5000);
+  };
+
+  return (
+    <section className="mt-4 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-900/60 rounded-2xl shadow-sm p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="p-1.5 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-[#1E90FF] shrink-0"><ClipboardList size={16} /></span>
+        <h3 className="grow basis-48 min-w-0 font-bold text-slate-800 dark:text-slate-100">ใบเบิกของหน่วยงานที่ยังไม่ปิด</h3>
+        {toReceive > 0 && (
+          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 whitespace-nowrap">รอกดรับ {fmtNum(toReceive)} ใบ</span>
+        )}
+        <button type="button" onClick={onOpenHistory}
+          className="text-sm text-sky-600 dark:text-sky-300 hover:underline underline-offset-2 font-semibold inline-flex items-center gap-0.5 shrink-0">
+          ประวัติการเบิก <ArrowRight size={13} />
+        </button>
+      </div>
+
+      {msg && (
+        <p className={`mt-3 text-sm flex items-center gap-1.5 ${msg.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400'}`}>
+          {msg.ok ? <CircleCheck size={15} className="shrink-0" /> : <AlertTriangle size={15} className="shrink-0" />} {msg.text}
+        </p>
+      )}
+
+      <ul className="mt-3 space-y-3">
+        {list.map(req => {
+          const now = requesterStepIndex(req);
+          const due = needsReceiveConfirm(req);
+          const typeLabel = reqTypeLabel(req.req_type);
+          return (
+            <li key={req.id} className={`rounded-xl border p-3 ${due ? 'border-teal-300 dark:border-teal-800/60 bg-teal-50/60 dark:bg-teal-950/20' : 'border-slate-200 dark:border-slate-700'}`}>
+              <p className={`text-sm font-semibold ${due ? 'text-teal-800 dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`}>{requesterHeadline(req)}</p>
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 break-words">
+                <span className="font-mono">{req.req_number}</span>
+                {typeLabel ? ` · ใบเบิก${typeLabel}` : ''} · <span className="tabular-nums">{fmtNum(req.item_count)}</span> รายการ · ส่ง {fmtDraftAt(req.created_at)}{req.requester_name ? ` · ${req.requester_name}` : ''}
+              </p>
+              <ol className="mt-2 grid grid-cols-5 gap-1" aria-label={`ขั้นของใบ ${req.req_number}`}>
+                {REQUESTER_STEPS.map((s, i) => (
+                  <li key={s} className={`pt-1 border-t-4 text-[11px] leading-tight min-w-0 ${i < now ? 'border-emerald-500 text-slate-600 dark:text-slate-300' : i === now ? (due ? 'border-teal-500 text-teal-700 dark:text-teal-300 font-semibold' : 'border-[#1E90FF] text-[#1E90FF] dark:text-blue-300 font-semibold') : 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'}`}>
+                    {s}
+                  </li>
+                ))}
+              </ol>
+              {due && (
+                <button type="button" onClick={() => setConfirmReq(req)}
+                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white transition-colors">
+                  <CircleCheck size={15} /> ได้รับยาแล้ว
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <ConfirmModal
+        open={!!confirmReq}
+        title="ยืนยันได้รับยาแล้ว?"
+        message={confirmReq ? `${confirmReq.req_number} · ${fmtNum(confirmReq.item_count)} รายการ` : ''}
+        detail={`ผู้ยืนยัน: ${receiver} — ตรวจของครบตามใบแล้วจึงกดยืนยัน`}
+        confirmText="ยืนยันรับยาแล้ว"
+        cancelText="ยกเลิก"
+        loading={saving}
+        onConfirm={confirm}
+        onClose={() => !saving && setConfirmReq(null)}
       />
     </section>
   );
