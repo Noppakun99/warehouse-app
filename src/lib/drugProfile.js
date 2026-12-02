@@ -481,6 +481,7 @@ export function logDrugName(rows = []) {
 }
 
 // ประวัติเบิก: ทุกหน่วยงานทุก role (user ตัดสิน 15/11/2569 — เดิมผู้เบิกเห็นเฉพาะหน่วยงานตัวเอง)
+// lastUsage = ครั้งเบิกล่าสุดที่เป็นการใช้ (กรองแบบ topDept) — การ์ดเรทใช้ตอน 4 เดือนไม่มีการเบิก (#14 02/12/2569)
 // topDept = หน่วยงานที่เบิกบ่อยสุด (ครั้ง) · นับเฉพาะแถวที่เป็นการใช้ (isUsageRow) และไม่ใช่ NON_DEPARTMENT_NAMES
 // จับกลุ่มด้วย normDept ชื่อที่แสดง = ชื่อที่ลงบ่อยสุด (กฎเดียวกับ summarizeUsage)
 // เฉพาะ qty_out > 0 — กฎเดียวกับหน้าประวัติเบิกจ่าย (withRealRowFilter · Rule #6) ไม่งั้น "จาก N รายการ" ไม่ตรงหน้าที่ลิงก์ไป
@@ -489,11 +490,13 @@ export function dispenseHistory(allRows = []) {
   const sortedRows = allRows.filter(r => toNum(r.qty_out) > 0)
   const depts = new Map()
   let usageCount = 0
+  let lastUsage = null
   for (const r of sortedRows) {
     if (!isUsageRow(r)) continue
     const name = String(r.department || '').trim()
     if (!name || name === '-' || NON_DEPARTMENT_NAMES.has(name)) continue
     usageCount += 1
+    if (!lastUsage) lastUsage = dispenseView(r)
     const key = normDept(name)
     let d = depts.get(key)
     if (!d) { d = { names: new Map(), count: 0 }; depts.set(key, d) }
@@ -508,6 +511,7 @@ export function dispenseHistory(allRows = []) {
       department: [...top.names.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'th'))[0][0],
       count: top.count, of: usageCount,
     } : null,
+    lastUsage,
     logName: logDrugName(sortedRows),
   }
 }
