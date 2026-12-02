@@ -4,7 +4,7 @@
 // ครอบ: เกณฑ์แต่ละรายการในคิว / ซ่อนรายการ 0 / ลำดับความเร่ง / rows = ชุดที่นับ (Rule #6) /
 //       คืนบริษัท: สถานะจัดการแล้ว + คาดว่าจะหมดเอง / admin-only / รอบเบิก-รับ + วันหยุด
 
-import { buildWorkQueue, isSwapRed, describeNextCycle, thaiDayShort, fmtYmdBE, pickCollapsedQueue, togglePin } from './workQueue.js'
+import { buildWorkQueue, isSwapRed, describeNextCycle, thaiDayShort, fmtYmdBE, pickCollapsedQueue, togglePin, QUEUE_COLLAPSED_SIZE } from './workQueue.js'
 import { resolveCycles } from '../../supabase/functions/_shared/announceSchedule.js'
 
 let pass = 0, fail = 0
@@ -161,24 +161,27 @@ section('รายงานแจ้งซื้อยา (purchase)')
   assertEq(byKey(buildWorkQueue({}), 'purchaseWaiting'), undefined, 'purchase = null (ยังโหลด/ล้ม) → ไม่แสดง')
 }
 
-section('คิวแบบย่อ 3 เรื่อง + ปักหมุด (26/11/2569)')
+section('คิวแบบย่อ 5 เรื่อง + ปักหมุด (26/11/2569 · 3 → 5 เรื่อง 01/12/2569)')
 {
   const q = [
     { key: 'swap', severity: 'red' }, { key: 'pendingReceive', severity: 'amber' },
     { key: 'outOfStock', severity: 'red' }, { key: 'annualCount', severity: 'slate' },
     { key: 'purchaseWaiting', severity: 'slate', informational: true }, { key: 'nearExpiry', severity: 'amber' },
+    { key: 'loanOverdue', severity: 'amber' },
   ]
+  assertEq(QUEUE_COLLAPSED_SIZE, 5, 'ย่อเหลือ 5 เรื่อง (user สั่ง 01/12/2569)')
   const none = pickCollapsedQueue(q, [])
-  assertDeep(keys(none.shown), ['swap', 'outOfStock', 'pendingReceive'], 'ไม่ปัก → แดงก่อน แล้วเหลือง (ระดับเดียวกันคงลำดับเดิม)')
-  assertEq(none.hiddenCount, 3, 'ซ่อนที่เหลือ 3 เรื่อง')
-  assertDeep(keys(pickCollapsedQueue(q, ['nearExpiry']).shown), ['nearExpiry', 'swap', 'outOfStock'], 'ปักเรื่องเหลือง → ขึ้นบนสุด ดันแดงตัวท้ายลง')
-  assertDeep(keys(pickCollapsedQueue(q, ['purchaseWaiting', 'annualCount']).shown), ['annualCount', 'purchaseWaiting', 'swap'], 'ปัก 2 เรื่อง → หมุดเรียงตามความด่วน informational ท้าย')
-  assertDeep(keys(pickCollapsedQueue(q, ['expired']).shown), ['swap', 'outOfStock', 'pendingReceive'], 'หมุดเรื่องที่วันนี้ไม่มีในคิว → ไม่นับ')
-  assertDeep(keys(pickCollapsedQueue(q.slice(0, 2), []).shown), ['swap', 'pendingReceive'], 'คิวน้อยกว่า 3 → แสดงทั้งหมด')
-  assertEq(pickCollapsedQueue(q.slice(0, 2), []).hiddenCount, 0, 'ไม่มีที่ซ่อน')
+  assertDeep(keys(none.shown), ['swap', 'outOfStock', 'pendingReceive', 'nearExpiry', 'loanOverdue'], 'ไม่ปัก → แดงก่อน แล้วเหลือง (ระดับเดียวกันคงลำดับเดิม)')
+  assertEq(none.hiddenCount, 2, 'ซ่อนที่เหลือ 2 เรื่อง')
+  assertDeep(keys(pickCollapsedQueue(q, ['annualCount']).shown), ['annualCount', 'swap', 'outOfStock', 'pendingReceive', 'nearExpiry'], 'ปักเรื่องเทา → ขึ้นบนสุด ดันเหลืองตัวท้ายลง')
+  assertDeep(keys(pickCollapsedQueue(q, ['purchaseWaiting', 'annualCount']).shown), ['annualCount', 'purchaseWaiting', 'swap', 'outOfStock', 'pendingReceive'], 'ปัก 2 เรื่อง → หมุดเรียงตามความด่วน informational ท้าย')
+  assertDeep(keys(pickCollapsedQueue(q, ['expired']).shown), keys(none.shown), 'หมุดเรื่องที่วันนี้ไม่มีในคิว → ไม่นับ')
+  assertDeep(keys(pickCollapsedQueue(q.slice(0, 5), []).shown).length, 5, 'คิวพอดี 5 → แสดงทั้งหมด')
+  assertEq(pickCollapsedQueue(q.slice(0, 5), []).hiddenCount, 0, 'ไม่มีที่ซ่อน')
   assertDeep(togglePin(['a'], 'b'), ['a', 'b'], 'ปักเพิ่ม')
   assertDeep(togglePin(['a', 'b'], 'a'), ['b'], 'กดซ้ำ = ถอดหมุด')
-  assertDeep(togglePin(['a', 'b', 'c'], 'd'), ['b', 'c', 'd'], 'ปักเกิน 3 → หมุดเก่าสุดหลุด')
+  assertDeep(togglePin(['a', 'b', 'c', 'd'], 'e'), ['a', 'b', 'c', 'd', 'e'], 'ปักได้ 5 เรื่อง')
+  assertDeep(togglePin(['a', 'b', 'c', 'd', 'e'], 'f'), ['b', 'c', 'd', 'e', 'f'], 'ปักเกิน 5 → หมุดเก่าสุดหลุด')
 }
 
 // ────────────────────────────────────────────────────────────────────

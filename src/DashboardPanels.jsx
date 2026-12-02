@@ -79,7 +79,7 @@ export function DrugSearchLauncher() {
 }
 
 // ── คิวงานวันนี้ ─────────────────────────────────────────────────────
-// ย่อเหลือ 3 เรื่องเป็นค่าเริ่มต้น + ปักหมุดเรื่องที่อยากเห็นตลอด (user สั่ง 26/11/2569) — จำไว้ที่เครื่อง
+// ย่อเหลือ QUEUE_COLLAPSED_SIZE (5) เรื่องเป็นค่าเริ่มต้น + ปักหมุดเรื่องที่อยากเห็นตลอด (user สั่ง 26/11/2569 · 3 → 5 01/12/2569) — จำไว้ที่เครื่อง
 const QUEUE_EXPANDED_KEY = 'dashboard_queue_expanded';
 const QUEUE_PINS_KEY = 'dashboard_queue_pins';
 const readPins = () => {

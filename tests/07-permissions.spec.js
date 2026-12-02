@@ -121,7 +121,7 @@ test.describe('Permissions — staff', () => {
       await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.goto('/');
       await waitForDashboard(page);
-      // คิวย่อเหลือ 3 เรื่องเป็นค่าเริ่มต้น (26/11/2569) — แถวนี้เป็น informational อยู่ท้ายคิว ต้องกาง "ดูทั้งหมด" ก่อน
+      // คิวย่อเหลือ 5 เรื่องเป็นค่าเริ่มต้น (26/11/2569 · 3 → 5 01/12/2569) — แถวนี้เป็น informational อยู่ท้ายคิว ต้องกาง "ดูทั้งหมด" ก่อน
       // จับด้วยข้อความในแถว ไม่ใช่ role name — ปุ่มหมุดข้างแถวมี aria-label ชื่อเรื่องเดียวกัน
       const queue = page.locator('section:has(h3:has-text("คิวงานวันนี้"))');
       const row = queue.locator('li > button', { hasText: 'ยาเข้าใหม่ / ตัดออกจากบัญชี' });

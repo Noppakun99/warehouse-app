@@ -148,7 +148,7 @@ export function buildWorkQueue({
 // ── คิวแบบย่อ (user สั่ง 26/11/2569) ──────────────────────────────────────
 // ย่อแล้วเหลือ QUEUE_COLLAPSED_SIZE เรื่อง: เรื่องที่ปักหมุดก่อน แล้วเรื่องด่วน (แดง → เหลือง → เทา · informational ท้าย)
 // ในระดับเดียวกันคงลำดับเดิมของ buildWorkQueue · ปักได้ไม่เกิน QUEUE_COLLAPSED_SIZE (ปักเพิ่ม = หมุดเก่าสุดหลุด)
-export const QUEUE_COLLAPSED_SIZE = 3
+export const QUEUE_COLLAPSED_SIZE = 5   // เดิม 3 (26/11/2569) → 5 user สั่ง 01/12/2569
 const SEVERITY_RANK = { red: 0, amber: 1, slate: 2 }
 const urgencyRank = (it) => (it.informational ? 9 : (SEVERITY_RANK[it.severity] ?? 3))
 
