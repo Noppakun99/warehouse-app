@@ -22,6 +22,19 @@ const toNum = (v) => {
   return Number.isFinite(n) ? n : 0
 }
 
+const roundQty = (n) => Math.round(n * 10000) / 10000
+
+// หักยอดจากแถวย่อยเก่าสุดที่ยังเหลือก่อน (ตามที่ชีทเบิกหยิบ) · หักเกินที่มี = ติดลบที่แถวสุดท้าย
+function takeFifo(subs, n) {
+  if (!subs.length) { subs.push(-n); return }
+  for (let i = 0; i < subs.length && n > 0; i++) {
+    const t = Math.min(Math.max(subs[i], 0), n)
+    subs[i] -= t
+    n -= t
+  }
+  if (n !== 0) subs[subs.length - 1] -= n
+}
+
 // lot ว่าง/'-' → '-' (เวชภัณฑ์ไม่มีเลข lot). ต้อง key ด้วย code|lot เสมอ — lot ซ้ำข้ามรหัสได้
 export const lotOf = (lot) => {
   const s = String(lot ?? '').trim()
@@ -160,13 +173,19 @@ export function buildStockCard({ receiveRows = [], dispenseRows = [], pricePerUn
 
   const balByLot = {}
   const lastDriftByLot = {}   // drift ครั้งก่อนของ lot — ใช้หา "จุดที่ของหายจริง" (drift เปลี่ยนค่า)
+  // ยอดแถวย่อยต่อ lot: lot เดียวรับหลายใบ = หลายแถวใน Master (1 แถว/ใบรับ) และชีทเบิกจด "ก่อนเบิก"
+  // เป็นคงเหลือของแถวที่หยิบ ไม่ใช่ยอดรวม lot (แก้บั๊ก 02/12/2569 — เดิมขึ้น +N/−N ปลอม 119 lot)
+  // แถวย่อย = [ยอดตั้งต้น, ใบรับที่ 1, 2, ...] · หักแถวเก่าก่อน เว้นแต่ก่อนเบิกตรงกับแถวไหนก็หักแถวนั้น
+  const subByLot = {}
   const rows = []
 
   for (const m of mv) {
     if (!(m.lot in balByLot)) {
       balByLot[m.lot] = openingByLot[m.lot]
       lastDriftByLot[m.lot] = 0
+      subByLot[m.lot] = openingByLot[m.lot] ? [openingByLot[m.lot]] : []
     }
+    const subs = subByLot[m.lot]
     // drift = ยอดที่ระบบคำนวณ ≠ ยอดก่อนเบิกที่ต้นทางบันทึกไว้ → มี movement ที่ไม่ถูกบันทึก
     // (Excel ทำ detect นี้ไม่ได้ — คลังเคยเจอเองแล้วเรียก "Group B Data Gap" 19 lots, Context.csv:1508)
     // เช็คเฉพาะแถวขาออกที่มี qty_before จริง; ไม่ throw/ไม่แก้ยอด แค่ flag ให้คนดู
@@ -174,14 +193,22 @@ export function buildStockCard({ receiveRows = [], dispenseRows = [], pricePerUn
     // balanceBefore = ยอดสะสม "ก่อน" หักแถวนี้ — เก็บไว้ให้ UI แสดงตรงๆ
     // (คำนวณจาก balance+qtyOut ไม่ได้ เพราะแถว NO_DEDUCT ไม่ได้ถูกหัก → จะเกินไป qtyOut)
     const balanceBefore = balByLot[m.lot]
-    const drift = (m.side === 'out' && m._qtyBefore != null && m.qtyOut !== 0)
+    let drift = (m.side === 'out' && m._qtyBefore != null && m.qtyOut !== 0)
       ? balanceBefore - m._qtyBefore
       : null
 
+    // ไม่ตรงยอดรวม lot แต่ตรงคงเหลือของแถวย่อย → บันทึกถูก ไม่ใช่ของหาย
+    const subIdx = (drift != null && drift !== 0 && subs.length > 1)
+      ? subs.findIndex(q => q > 0 && roundQty(q) === roundQty(m._qtyBefore))
+      : -1
+    const subRowMatch = subIdx >= 0
+    if (subRowMatch) drift = 0
+
     // driftDelta = drift "เพิ่มขึ้นเท่าไรจากแถวก่อน" = ของที่หายตรงจุดนี้จริงๆ
     // drift ค้างเท่าเดิม (delta=0) = ผลพวงจากช่องว่างก่อนหน้า ไม่ใช่ของหายซ้ำ → ไม่ต้องเตือนซ้ำทุกแถว
-    const driftDelta = drift == null ? null : drift - lastDriftByLot[m.lot]
-    if (drift != null) lastDriftByLot[m.lot] = drift
+    // แถวที่ตรงแถวย่อยไม่เลื่อน drift ครั้งก่อน — ไม่งั้น drift จริงที่ค้างอยู่จะถูกนับเป็นจุดใหม่อีกรอบ
+    const driftDelta = drift == null ? null : subRowMatch ? 0 : drift - lastDriftByLot[m.lot]
+    if (drift != null && !subRowMatch) lastDriftByLot[m.lot] = drift
 
     // ตรวจสมการ "ในแถวเดียวกัน" ของต้นทาง: ก่อนเบิก − เบิกออก = หลังเบิก
     // ไม่เท่า = คนกรอกผิด/Excel ไม่ได้ตัดยอด (คนละเรื่องกับ drift ที่เป็นช่องว่างระหว่างแถว)
@@ -195,6 +222,9 @@ export function buildStockCard({ receiveRows = [], dispenseRows = [], pricePerUn
     const preSystem = backSolved.has(m.lot) && isPre(m)
     const deduct = NO_DEDUCT.has(m.kind) ? 0 : m.qtyOut
     balByLot[m.lot] += (preSystem ? 0 : m.qtyIn) - deduct
+    if (m.side === 'in') { if (!preSystem) subs.push(m.qtyIn) }
+    else if (subRowMatch) subs[subIdx] -= deduct
+    else takeFifo(subs, deduct)
     rows.push({
       date: m.date,
       lot: m.lot,
@@ -213,6 +243,7 @@ export function buildStockCard({ receiveRows = [], dispenseRows = [], pricePerUn
       balanceBefore,               // ยอดสะสมก่อนหักแถวนี้ — UI ใช้แสดงคู่กับ qtyBefore ตอนอธิบาย drift
       drift,                       // null = เทียบไม่ได้ · 0 = ตรง · ≠0 = ยอดสะสมไม่ตรงบันทึก (ค้างมาได้)
       hasDrift: drift != null && drift !== 0,
+      subRowMatch,                 // ก่อนเบิกไม่ตรงยอดรวม lot แต่ตรงคงเหลือแถวย่อย (lot หลายใบรับ) → drift 0
       driftDelta,                  // ของที่หาย/เกิน "ตรงจุดนี้" (drift − drift แถวก่อนของ lot เดียวกัน)
       isDriftPoint: driftDelta != null && driftDelta !== 0,   // จุดที่ของหายจริง → UI เตือนเฉพาะแถวนี้
       qtyAfter: m._qtyAfter,       // ยอดหลังเบิกที่ต้นทางบันทึก
@@ -261,7 +292,7 @@ export function buildStockCard({ receiveRows = [], dispenseRows = [], pricePerUn
       party: '', ref: a.reasons.map(x => x.note).filter(Boolean).join(' · '), exp: '',
       value: Math.abs(a.diff) * price, side: a.diff > 0 ? 'in' : 'out',
       noDeduct: false, preSystem: false, qtyBefore: null, balanceBefore: balByLot[r.lot],
-      drift: null, hasDrift: false, driftDelta: null, isDriftPoint: false,
+      drift: null, hasDrift: false, subRowMatch: false, driftDelta: null, isDriftPoint: false,
       qtyAfter: null, rowErr: null, hasRowErr: false, fromMigration: false, settled: false,
       adjust: true, adjustExplained: a.explained, adjustReasons: a.reasons,
     })
@@ -436,7 +467,7 @@ export function rowIssues(r) {
     } else if (r.fromMigration) {
       out.push({ type: 'migration', text: `ข้อมูลก่อนเริ่มใช้ระบบ: ${head} — ประวัติก่อน ต.ค.68 ไม่ได้นำเข้า ไม่ใช่ของหาย` })
     } else if (r.settled) {
-      out.push({ type: 'settled', text: `ไม่ตรงระหว่างทาง: ${head} — แต่คงเหลือของ lot ตอนนี้ตรงกับ Master ไม่ใช่ของหาย (มักเกิดจาก lot เดียวแยกหลายแถวในชีทเบิก)` })
+      out.push({ type: 'settled', text: `ไม่ตรงระหว่างทาง: ${head} — แต่คงเหลือของ lot ตอนนี้ตรงกับ Master ไม่ใช่ของหาย (เป็นเรื่องการบันทึกระหว่างทาง เช่น แยก lot/แก้ยอดรับภายหลัง · กรอกก่อนเบิกผิด)` })
     } else {
       const carried = r.driftDelta !== r.drift ? ` (รวมที่ต่างมาก่อนหน้า ต่างกันทั้งหมด ${fmt(Math.abs(r.drift))})` : ''
       out.push({ type: 'drift', text: `ยอดไม่ตรง: ${head} — ${gap} ${fmt(Math.abs(r.driftDelta))} ก่อนแถวนี้${carried}` })

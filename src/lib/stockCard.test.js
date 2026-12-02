@@ -609,20 +609,21 @@ section('Test 38: แถวเบิกออก 0 ไม่เทียบย�
 
 section('Test 39: เทียบ Master — คงเหลือตรง = จุดไม่ตรงระหว่างทางเป็นสีเทา')
 {
-  // lot เดียวแยก 2 แถวใน Master (ยกยอด 10 + ซื้อยา(2) 50) ชีทบันทึกก่อนเบิกต่อแถว
+  // Para 1000227 lot 38596608 จริง: รับ 80 เป็น lot เดียว ใช้ไป 40 แล้วแยก 3 lot 04/11/2569
+  // ใบรับแก้เป็น 71 (อีก 9 ไป lot 607/609) แต่แถวเบิกเก่ายังจดก่อนเบิกจากยอด 80 → −9 แล้ว +9
+  // (เดิมเทสนี้ใช้ lot แยก 2 แถว Master — กรณีนั้นเทียบแถวย่อยแล้วไม่ขึ้นแล้ว ดู Test 43)
   const input = {
-    receiveRows: [{ receive_date: '2026-07-13', lot: 'B', qty_received: 50 }],
+    receiveRows: [{ receive_date: '2026-09-30', lot: 'B', qty_received: 71 }],
     dispenseRows: [
-      { dispense_date: '2025-10-06', lot: 'B', item_type: 'ยกยอด', qty_out: 0, qty_before: 10, qty_after: 10 },
-      { dispense_date: '2026-09-14', lot: 'B', item_type: 'ยกยอด', qty_out: 10, qty_before: 10, qty_after: 0 },
-      { dispense_date: '2026-09-14', lot: 'B', item_type: 'ซื้อยา(2)', qty_out: 50, qty_before: 50, qty_after: 0 },
+      { dispense_date: '2026-10-05', lot: 'B', qty_out: 40, qty_before: 80, qty_after: 40 },
+      { dispense_date: '2026-11-11', lot: 'B', qty_out: 3, qty_before: 31, qty_after: 28 },
     ],
   }
   const noMaster = buildStockCard(input)
   eq([noMaster.lots[0].driftReal, noMaster.lots[0].masterQty, noMaster.lots[0].masterMismatch], [2, null, false], 'ไม่ส่ง Master = พฤติกรรมเดิม')
-  const ok = buildStockCard({ ...input, masterRows: [] })
+  const ok = buildStockCard({ ...input, masterRows: [{ lot: 'B', qty: 28 }] })
   const l = ok.lots[0]
-  eq([l.closing, l.masterQty, l.masterMismatch, l.driftReal, l.driftSettled, l.warn], [0, 0, false, 0, 2, false], 'คงเหลือ 0 = Master (lot ไม่อยู่ใน Master แล้ว) → ไม่เตือน')
+  eq([l.closing, l.masterQty, l.masterMismatch, l.driftReal, l.driftSettled, l.warn], [28, 28, false, 0, 2, false], 'คงเหลือ 28 = Master → จุดไม่ตรงเป็นสีเทา ไม่เตือน')
   eq(rowIssues(ok.rows.find(x => x.settled && x.drift !== 0))[0].type, 'settled', 'บรรทัดอธิบายสีเทา')
   eq(ok.summary.driftRowsReal, 0, 'สแกนทั้งระบบไม่นับ')
   eq(ok.summary.driftRowsSettled, 2, 'นับแยก')
@@ -692,6 +693,73 @@ section('Test 42: แถว Master แก้ไขระบบ/คืนยา �
     masterRows: [{ lot: '60789', qty: 2, item_type: 'คืนยา', invoice: 'ใช้ใบยืมยาเป็นใบคืนยา' }],
   })
   eq([dup.lots[0].masterMismatch, dup.rows.some(x => x.adjust)], [false, false], 'คืนยาที่ลงชีทรับแล้ว ตรง Master ไม่มีแถวปรับ')
+}
+
+section('Test 43: lot เดียวหลายใบรับ = หลายแถว Master → ก่อนเบิกเทียบกับยอดแถวย่อย (บั๊ก 02/12/2569)')
+{
+  // ชีทเบิกจดยอดก่อนเบิก "ของแถว Master แถวนั้น" (1 แถว/ใบรับ หักแถวเก่าก่อน) ไม่ใช่ยอดรวม lot
+  // เดิมเทียบกับยอดรวม → +N/−N ปลอม 119 lot
+  const ismo = buildStockCard({
+    receiveRows: [
+      { receive_date: '2026-10-19', lot: 'F690565', qty_received: 6, bill_number: '3001275202' },
+      { receive_date: '2026-11-05', lot: 'F690565', qty_received: 10, bill_number: '3001284572' },
+    ],
+    dispenseRows: [
+      { dispense_date: '2026-11-16', lot: 'F690565', item_type: 'ยกยอด', qty_before: 6, qty_out: 6, qty_after: 0 },
+      { dispense_date: '2026-11-16', lot: 'F690565', item_type: 'ซื้อยา', qty_before: 10, qty_out: 5, qty_after: 5 },
+      { dispense_date: '2026-12-02', lot: 'F690565', item_type: 'ซื้อยา', qty_before: 5, qty_out: 5, qty_after: 0 },
+    ],
+    masterRows: [{ lot: 'F690565', qty: 0, item_type: 'ยกยอด' }, { lot: 'F690565', qty: 0, item_type: 'ซื้อยา' }],
+  })
+  const li = ismo.lots[0]
+  eq([li.driftCount, li.driftSettled, li.closing, li.masterMismatch], [0, 0, 0, false], 'Ismo 1000158 F690565: ไม่มีจุดไม่ตรง')
+  eq(ismo.rows.map(r => r.subRowMatch), [false, false, true, false, false], 'แถวเบิกแรก (ก่อนเบิก 6) ตรงยอดแถวย่อยใบรับที่ 1')
+  eq(ismo.rows.map(r => r.balance), [6, 16, 10, 5, 0], 'คงเหลือยังเป็นยอดรวม lot')
+
+  const recvH = [[120, '2026-03-16'], [60, '2026-04-21'], [150, '2026-05-25'], [300, '2026-06-24']]
+    .map(([q, d]) => ({ receive_date: d, lot: 'OS2504', qty_received: q }))
+  const dispH = [
+    ['2026-03-20', 120, 24], ['2026-03-30', 96, 36], ['2026-04-20', 60, 20], ['2026-04-27', 40, 30],
+    ['2026-05-12', 10, 10], ['2026-05-12', 60, 10], ['2026-05-25', 50, 30], ['2026-06-04', 20, 20],
+    ['2026-06-15', 150, 24], ['2026-06-29', 126, 60], ['2026-07-06', 66, 36], ['2026-07-09', 30, 30],
+    ['2026-07-09', 300, 6], ['2026-08-10', 294, 20], ['2026-08-10', 274, 20], ['2026-08-24', 254, 30],
+    ['2026-08-24', 224, 36], ['2026-08-24', 188, 36], ['2026-08-31', 152, 20], ['2026-09-07', 132, 50],
+    ['2026-09-14', 82, 20], ['2026-09-15', 62, 12], ['2026-10-02', 50, 30], ['2026-10-26', 20, 20],
+  ].map(([d, b, o]) => ({ dispense_date: d, lot: 'OS2504', item_type: 'ซื้อยา', qty_before: b, qty_out: o, qty_after: b - o }))
+  const hista = buildStockCard({ receiveRows: recvH, dispenseRows: dispH, masterRows: [{ lot: 'OS2504', qty: 0 }] })
+  eq([hista.lots[0].driftCount, hista.lots[0].closing], [0, 0], 'Hista-oph 1000148 OS2504 (4 ใบรับ): ไม่มีจุดไม่ตรง')
+
+  const benz = buildStockCard({
+    receiveRows: [
+      { receive_date: '2026-07-13', lot: '31101625', qty_received: 50 },
+      { receive_date: '2026-08-25', lot: '31101625', qty_received: 50 },
+    ],
+    dispenseRows: [
+      { dispense_date: '2026-08-03', lot: '31101625', qty_before: 50, qty_out: 10, qty_after: 40 },
+      { dispense_date: '2026-08-17', lot: '31101625', qty_before: 40, qty_out: 30, qty_after: 10 },
+      { dispense_date: '2026-09-14', lot: '31101625', qty_before: 10, qty_out: 10, qty_after: 0 },
+      { dispense_date: '2026-09-14', lot: '31101625', qty_before: 50, qty_out: 50, qty_after: 0 },
+    ],
+    masterRows: [{ lot: '31101625', qty: 0 }, { lot: '31101625', qty: 0 }],
+  })
+  eq(benz.lots[0].driftCount, 0, 'Benzathine 1000044 31101625: ไม่มีจุดไม่ตรง')
+
+  // ไม่ตรงทั้งยอดรวมและแถวย่อยไหน → ยังเตือนเหมือนเดิม
+  const miss = buildStockCard({
+    receiveRows: [
+      { receive_date: '2026-07-01', lot: 'X1', qty_received: 50 },
+      { receive_date: '2026-07-05', lot: 'X1', qty_received: 30 },
+    ],
+    dispenseRows: [{ dispense_date: '2026-07-10', lot: 'X1', qty_before: 45, qty_out: 5, qty_after: 40 }],
+  })
+  eq([miss.rows[2].drift, miss.rows[2].subRowMatch, miss.lots[0].driftCount], [35, false, 1], 'ก่อนเบิก 45 ไม่ตรงแถวย่อยไหน → drift รวม lot 35')
+
+  // lot ใบรับเดียว: ไม่มีแถวย่อยให้เทียบ พฤติกรรมเดิม
+  const one = buildStockCard({
+    receiveRows: [{ receive_date: '2026-07-01', lot: 'Y1', qty_received: 50 }],
+    dispenseRows: [{ dispense_date: '2026-07-10', lot: 'Y1', qty_before: 40, qty_out: 5, qty_after: 35 }],
+  })
+  eq([one.rows[1].drift, one.rows[1].subRowMatch], [10, false], 'ใบรับเดียว ก่อนเบิกไม่ตรง → drift เดิม')
 }
 
 console.log('\n' + '─'.repeat(50))
