@@ -14,6 +14,7 @@ npm run import:reorder   # ชีท วิเคราะห์สั่งซ�
 npm run import:loan      # ชีท 'รพ.ยืมยา'       → drug_loan         🟢 diff insert/update
 npm run import:purchase  # รายงานการซื้อยา_69.xlsx → purchase_request 🔴 DELETE ALL (ADR-0030)
 npm run import:ledger -- --sheet Master_ต.ค.69  # ชีท snapshot ปิดงวด → stock_ledger งวด closed 🟡 แทนทั้งงวด (ADR-0031 · ทุกเดือนหลังปิดยอด)
+npm run import:po        # ระบบติดตามการสั่งซื้อ (Apps Script จัดซื้อ) → purchase_order 🔴 แทนทั้งตาราง · po_match.py เรียกให้ท้ายรอบ (docs/features/po-view.md)
 npm run export:csv       # ทุกชีท → csv_file/*.csv (ไม่แตะ DB)
 npm run import:restore   # กู้คืนจาก backup/*.json
 node scripts/stock.mjs <คำค้น> [--all]  # เช็คคงเหลือยาจากชีท Master (อ่านอย่างเดียว — สกิล /stock-check)
@@ -73,6 +74,7 @@ Golden tests = standalone `node` ไม่มี framework — รายชื�
 - ก่อน deploy → `/pipeline`
 
 ### เมื่อแก้บั๊ก
+- ใช้ `/fix-bug` — log report → triage (ข้อมูลก่อนโค้ด) → root cause ชัวร์ 100% (ไม่ชัวร์ = escalate ถาม user) → แก้ + test กันซ้ำ → เตรียม PR
 - อ่าน error message ก่อน — ระบุสาเหตุก่อน switch approach
 - ถ้า supabase return null → เช็ค `.env` และ RLS policy ก่อน
 - ถ้า CSV import ผิด → เช็ค `_matchHeader()` และ `getVal()` ใน `db.js`

@@ -122,3 +122,7 @@ migration: [requisition_entry_pack_migration.sql](../requisition_entry_pack_migr
 | `entry_unit` | TEXT | หน่วย Master ของกล่องนั้น (`400เม็ด`) |
 
 `requested_qty` ยังเป็นหน่วยย่อยสุด (ADR-0004) · แสดงผลด้วย `entryQtyText` ([reqType.js](../src/lib/reqType.js)) → "2 กล่อง (400เม็ด)" · CONTEXT §หน่วยคีย์
+
+## purchase_order — snapshot ระบบติดตามการสั่งซื้อ (02/12/2569)
+
+1 แถว/PO · แทนทั้งตารางด้วย `npm run import:po` (po_match.py เรียกท้ายรอบ) · คอลัมน์ + เหตุผลอยู่ใน [purchase_order_migration.sql](../purchase_order_migration.sql) · `po_key` = `normalizePo` (รูปแบบชีทรับยา `86.05/2570`) ใช้จับคู่ `receive_logs.po_number` · ห้ามแก้ในแอป · ใช้ในหน้า "จัดตาม PO" ([docs/features/po-view.md](features/po-view.md))

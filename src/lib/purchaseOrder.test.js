@@ -119,6 +119,11 @@ eq(keys('folic'), [['207.05/2570', 'drug-text']], 'ยังไม่มีบ�
 eq(keys('folic acid'), [['207.05/2570', 'drug-text']], 'ค้นด้วยชื่อยาในคลังของยาที่ยังไม่มา')
 eq(keys('fo'), [], 'ข้อความสั้นไม่ค้นชื่อจัดซื้อ')
 eq(filterPoCards(cards, '').length, 4, 'ไม่ค้น = ทั้งหมด')
+const bare = (key, po) => ({ key, po, company: '', bills: [], rows: [], medicineText: '', items: { notYet: [] } })
+const near = [bare('30.05/2570', '030.05/2570'), bare('130.05/2570', '130.05/2570'), bare('230.05/2570', '230.05/2570')]
+eq(filterPoCards(near, '30.05/2570').map(x => x.card.key), ['30.05/2570'], 'เลข PO เต็มเทียบตรงตัว ไม่ติด 130.05/230.05')
+eq(filterPoCards(near, 'PO 030.05/2570').map(x => x.card.key), ['30.05/2570'], 'พิมพ์ PO + 0 นำหน้า ก็ตรงตัว')
+eq(filterPoCards(near, '30.05').map(x => x.card.key), ['30.05/2570', '130.05/2570', '230.05/2570'], 'พิมพ์ไม่ครบ (ไม่มีปี) ยังค้นแบบมีคำนี้')
 
 section('trackerRowToOrder')
 const t = trackerRowToOrder({ PO_Number: 'PO 207.05/2570', Company_Name: ' บริษัท ก ', Medicine_Name: 'Colchicine_Doxazosin_Folic', Item_Category: 'ยา',

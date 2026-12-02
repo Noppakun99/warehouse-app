@@ -242,10 +242,12 @@ const normQ = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
 export function filterPoCards(cards, q) {
   const nq = normQ(q);
   if (!nq) return cards.map(card => ({ card, via: null }));
-  const qPo = normalizePo(q);
+  // พิมพ์เลข PO เต็ม (มีปี) = เทียบตรงตัว — "30.05/2570" ต้องไม่ติด 130.05/230.05 (แบบเดียวกับช่องค้นหารวม) · พิมพ์ไม่ครบยังค้นแบบมีคำนี้อยู่
+  const exactPo = /^(?:po\s*)?\d+(?:\.\d+)?\s*\/\s*\d{4}$/i.test(String(q).trim()) ? normalizePo(q) : null;
   const out = [];
   for (const c of cards) {
-    if ((qPo && qPo === c.key) || normQ(c.po).includes(nq) || normQ(c.key).includes(nq)) { out.push({ card: c, via: 'po' }); continue; }
+    if (exactPo) { if (exactPo === c.key) out.push({ card: c, via: 'po' }); continue; }
+    if (normQ(c.po).includes(nq) || normQ(c.key).includes(nq)) { out.push({ card: c, via: 'po' }); continue; }
     if (normQ(c.company).includes(nq) || c.bills.some(b => normQ(b.bill).includes(nq))) { out.push({ card: c, via: 'meta' }); continue; }
     if (c.rows.some(r => normQ(r.drug_name).includes(nq) || normQ(r.drug_code) === nq)) { out.push({ card: c, via: 'drug' }); continue; }
     if (nq.length >= 3 && (normQ(c.medicineText).includes(nq) || c.items.notYet.some(x => normQ(x.name).includes(nq)))) out.push({ card: c, via: 'drug-text' });

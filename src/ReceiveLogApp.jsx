@@ -22,6 +22,7 @@ import FilterSheet, { FilterButton } from './FilterSheet';
 import { openExcelSync } from './lib/excelSyncEvent';
 import { PERIODS, periodRange, activePeriod, dayLabel, rankBy, pgOrValue } from './lib/historyPeriods';
 import HistorySummary from './HistorySummary';
+import PoOverview from './PoOverview';
 
 function DrugTypeBadge({ type }) {
   if (!type || type === '-') return null;
@@ -1379,7 +1380,9 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   const [supplierSearch, setSupplierSearch] = useState('');
   const [showSupplierDd, setShowSupplierDd] = useState(false);
   const [drugDetailMap, setDrugDetailMap] = useState({});
-  const [viewMode, setViewMode] = useState('group');   // 'group' = จัดตามบิล (วัน + บิล) · 'list' = ทีละรายการ
+  // 'group' = จัดตามบิล (วัน + บิล) · 'list' = ทีละรายการ · 'po' = จัดตาม PO (ค้นเลข PO จากช่องค้นหารวม → เปิดโหมดนี้ · รวมรูปแบบปีงบ 69 "100/2569")
+  const [viewMode, setViewMode] = useState(() => (/^\d+(\.\d+)?\/\d{4}$/.test((initialSearch || '').trim()) ? 'po' : 'group'));
+  const isPo = viewMode === 'po';
   const [customDates, setCustomDates] = useState(false);
   const filterArgs = useMemo(() => ({ search, supplierFilter, typeFilter, dateFrom, dateTo }), [search, supplierFilter, typeFilter, dateFrom, dateTo]);
 
@@ -1451,9 +1454,9 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   // ตัวกรองเปลี่ยนเร็ว (กดปุ่มลัดตอนก้อนเดิมยังโหลด) — ผลของคำขอเก่าห้ามทับผลใหม่
   const aggReq = useRef(0);
   const loadAgg = useCallback(async () => {
-    if (!supabase) return;
     setAggStats(null);
     const req = ++aggReq.current;
+    if (!supabase || isPo) return;   // โหมดจัดตาม PO ไม่ใช้สรุปชุดนี้ — ไม่ต้องดึงทุกแถวทุกครั้งที่พิมพ์
     const applyFilters = (q) => applyViewFilters(q, filterArgs);
     // ดึงทุก field ที่ต้องใช้กรอง blank+dedup เพื่อให้ stat card ตรงกับ displayRows ในตาราง
     const [data, minResult, maxResult] = await Promise.all([
@@ -1486,7 +1489,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
       value, { labelFn: r => (r.drug_name || '').trim() || r.drug_code, countFn: billGroupKey });
     if (req !== aggReq.current) return;
     setAggStats({ count: filtered.length, billCount, totalValue, minDate, maxDate, suppliers, drugs });
-  }, [filterArgs]);
+  }, [filterArgs, isPo]);
 
   useEffect(() => { const t = setTimeout(loadAgg, 300); return () => clearTimeout(t); }, [loadAgg]);
 
@@ -1754,7 +1757,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
               </button>
             )}
             {/* Dropdown ชื่อยา */}
-            {showDropdown && filteredDrugs.length > 0 && (
+            {showDropdown && !isPo && filteredDrugs.length > 0 && (
               <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-20 overflow-hidden">
                 {filteredDrugs.map(({ name, type }) => (
                   <button
@@ -1848,7 +1851,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   );
   const viewToggle = (
         <div role="group" aria-label="มุมมอง" className="flex bg-slate-100 dark:bg-slate-800 rounded-xl p-0.5 shrink-0">
-          {[['group', 'จัดตามบิล'], ['list', 'ทีละรายการ']].map(([k, label]) => (
+          {[['group', 'จัดตามบิล'], ['list', 'ทีละรายการ'], ['po', 'จัดตาม PO']].map(([k, label]) => (
             <button key={k} type="button" aria-pressed={viewMode === k} onClick={() => { setViewMode(k); setExpanded(null); }}
               className={`rounded-lg px-3 min-h-[32px] text-sm transition-colors ${viewMode === k
                 ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-200 font-semibold shadow-sm'
@@ -2019,7 +2022,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
             <BarChart3 size={15} /> สรุปผล
           </button>
           {!isMobile && importBtn}
-          {!isMobile && excelBtn}
+          {!isMobile && !isPo && excelBtn}
         </div>
       </div>
 
@@ -2031,36 +2034,39 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
             {searchBox}
             <FilterButton activeCount={activeFilters.length} onOpen={() => setFilterOpen(true)} />
           </div>
-          {activeFilters.length > 0 && <p className="text-xs text-sky-700 dark:text-sky-300 truncate">กรอง: {activeFilters.join(' · ')}</p>}
-          {periodChips}
+          {!isPo && activeFilters.length > 0 && <p className="text-xs text-sky-700 dark:text-sky-300 truncate">กรอง: {activeFilters.join(' · ')}</p>}
+          {!isPo && periodChips}
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-sm space-y-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex-1 min-w-[240px] space-y-1 flex flex-col"><p className={fieldLabel}>ค้นหา</p>{searchBox}</div>
-            <div className="space-y-1"><p className={fieldLabel}>บริษัท</p>{supplierBox}</div>
-            <div className="w-40 space-y-1"><p className={fieldLabel}>ชนิดยา</p>{typeSelect}</div>
-            {hasFilter && clearBtn}
+            {!isPo && <div className="space-y-1"><p className={fieldLabel}>บริษัท</p>{supplierBox}</div>}
+            {!isPo && <div className="w-40 space-y-1"><p className={fieldLabel}>ชนิดยา</p>{typeSelect}</div>}
+            {!isPo && hasFilter && clearBtn}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {periodChips}
+          <div className={`flex flex-wrap items-center gap-2 ${isPo ? 'justify-end' : 'justify-between'}`}>
+            {!isPo && periodChips}
             {viewToggle}
           </div>
-          {showDates && dateRow}
+          {!isPo && showDates && dateRow}
         </div>
       )}
       {isMobile && (
         <FilterSheet open={filterOpen} onClose={closeFilter} onClear={clearAll}>
-          {supplierBox}
-          {typeSelect}
-          {dateRow}
+          {!isPo && supplierBox}
+          {!isPo && typeSelect}
+          {!isPo && dateRow}
           <div className="space-y-1"><p className={fieldLabel}>มุมมอง</p>{viewToggle}</div>
-          <div className="flex flex-wrap justify-end gap-2">{importBtn}{excelBtn}</div>
+          <div className="flex flex-wrap justify-end gap-2">{importBtn}{!isPo && excelBtn}</div>
         </FilterSheet>
       )}
 
+      {/* จัดตาม PO — โหลด/กรองเองใน PoOverview (ช่องค้นหาของหน้า = เลข PO/บริษัท/ชื่อยา) */}
+      {isPo && <PoOverview search={search} isMobile={isMobile} />}
+
       {/* ยาที่เลือก — สรุป (แผงเดียวกับหน้า) + ตาราง · ช่วงเวลามาจากตัวกรองด้านบน */}
-      {selectedDrug && (
+      {selectedDrug && !isPo && (
         <HistorySummary isMobile={isMobile} storageKey="receive_drug"
           title={`สรุปยานี้ · ${dateLabel || 'ทั้งหมด'}`}
           stats={[
@@ -2075,7 +2081,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
               desc: 'เรียงตามมูลค่ารวมภาษี (บาท) ที่ซื้อยานี้จากบริษัทนั้นในช่วงที่เลือก · ตัวเลขล่าง = จำนวนบิล' },
           ] : null} />
       )}
-      {selectedDrug && (
+      {selectedDrug && !isPo && (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
           <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
             <div className="min-w-0">
@@ -2224,7 +2230,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
       )}
 
       {/* สรุป — ตัวเลขชุดเดียวกับตัวกรอง (Rule #6) · ซ่อนเมื่อดูแผงยาที่เลือก */}
-      {!selectedDrug && (!aggStats || aggStats.count > 0) && (
+      {!selectedDrug && !isPo && (!aggStats || aggStats.count > 0) && (
         <HistorySummary isMobile={isMobile} storageKey="receive" title={`สรุป · ${dateLabel || 'ทั้งหมด'}`}
           stats={[
             { label: 'มูลค่ารวมภาษี', value: aggStats ? Math.round(aggStats.totalValue).toLocaleString() : '–', unit: 'บาท', tone: 'amber',

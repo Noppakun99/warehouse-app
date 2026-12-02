@@ -6,6 +6,7 @@ usage: python scripts/po_match.py [--file <recv.xlsm>] [--short-ok "45.05/2570,.
   บิลที่ช่อง PO ว่าง/'-' → ลองจับคู่จากยอด (ยอดบิล = ยอด PO และรับหลังวันออก PO, เจอใบเดียว) แล้ว flag ให้แก้ PO ในชีท
 - เซฟผล _POจัดซื้อ_จับคู่บิล.csv (เขียนทับทุกรอบ = snapshot ล่าสุด) ไว้ข้างทะเบียนส่งบิลจัดซื้อ
 - ท้ายรอบเรียก po_docs.sync() ดึงใบ PO + ใบเสนอราคาของ PO ใหม่/ที่ถูกเปลี่ยนมาเก็บ + เทียบมูลค่า (--no-docs = ข้าม)
+- แล้วรัน import-po.mjs --commit อัปเดตตาราง purchase_order ให้หน้า "จัดตาม PO" ในแอป (--no-po-import = ข้าม) — ข้อนี้เขียน DB แม้ไม่ใส่ --commit
 - --commit = บันทึก "ยามาส่ง" (แท็บคลังยาเท่านั้น) ให้ PO สถานะ รอยามาส่ง ที่จับคู่ด้วยเลข PO + บิลเดียว + ยอดตรง
   ระบบไม่มีปุ่มย้อนกลับ → จับคู่จากยอด/หลายบิล/ยอดไม่ตรง ไม่ลงให้ ต้องแก้ข้อมูลก่อน
 """
@@ -256,5 +257,25 @@ def main():
         print('รันอีกครั้ง (ไม่ใส่ --commit) เพื่ออัปเดตไฟล์ CSV ให้เป็นสถานะล่าสุด')
 
 
+def sync_po_snapshot():
+    """ท้ายรอบ: อัปเดตตาราง purchase_order ให้หน้า "จัดตาม PO" ในแอปสด (import-po.mjs --commit · สำรองก่อนเขียนเอง) — ล้มไม่กระทบการจับคู่"""
+    if '--no-po-import' in sys.argv:
+        return
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        p = subprocess.run(['node', 'scripts/import-po.mjs', '--commit'], cwd=root, capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', timeout=300)
+        lines = [l for l in (p.stdout or '').splitlines() if l.strip()]
+        print('อัปเดต PO ในแอป (จัดตาม PO): ' + ('สำเร็จ' if p.returncode == 0 else f'ไม่สำเร็จ (exit {p.returncode})'))
+        for l in lines[-4:]:
+            print('  ' + l.strip())
+        if p.returncode != 0:
+            print('  ! รัน npm run import:po -- --commit ทีหลัง')
+    except Exception as e:
+        print(f'  ! อัปเดต PO ในแอปไม่สำเร็จ: {str(e)[:150]} — รัน npm run import:po -- --commit ทีหลัง')
+
+
 if __name__ == '__main__':
     main()
+    sync_po_snapshot()
