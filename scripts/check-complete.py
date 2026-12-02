@@ -173,7 +173,8 @@ NO_PDF = {
 }
 n = 0
 for p in imgs:
-    if os.path.basename(p) in NO_PDF:
+    # <…>_ไฟล์ต้นฉบับ.xls/.xlsx = ไฟล์ Excel ที่หน่วยงานส่งมาคู่กับใบ PDF/รูป — PDF ใบเบิกผูกกับใบหลักแล้ว
+    if os.path.basename(p) in NO_PDF or os.path.splitext(p)[0].endswith('_ไฟล์ต้นฉบับ'):
         n += 1
         continue
     m = re.match(r'^(.+?)_(.+)_([^_]+)$', os.path.splitext(os.path.basename(p))[0])
@@ -454,6 +455,14 @@ for sub in sorted(os.listdir(RPST_PDF)):
         else:
             bad(f'ยังไม่ทำไฟล์สรุป: {sub} ใบ {d} (เพิ่มชีท "{d}" ในไฟล์สรุปของ {RPST_MAP[sub]})')
 ok(f'{n_rpst_ok}/{n_rpst} ใบมีชีทสรุปแล้ว')
+# สำเนาใบเบิกต้นฉบับเข้าโฟลเดอร์หน่วยงาน\ใบเบิกต้นฉบับ_ปีงบNN (user สั่ง 02/12/2569)
+import rpst_archive  # noqa: E402
+rpst_todo = rpst_archive.pending()
+for src, dst, st in rpst_todo:
+    what = 'ปลายทางมีแล้วแต่ไม่ตรง' if st == 'conflict' else 'ยังไม่คัดลอก'
+    bad(f'ใบเบิกต้นฉบับ{what}: {os.path.relpath(dst, RPST_XLSX)} → python scripts/rpst_archive.py --commit')
+if not rpst_todo:
+    ok('สำเนาใบเบิกต้นฉบับในโฟลเดอร์หน่วยงานครบ')
 
 # 10) นัดเตือน — งานที่ระบบคลังมองไม่เห็นเอง เช่น ยา "สั่งเมื่อขอ" ที่กล่องอยู่ที่ห้องยา ใกล้หมดอายุแล้วต้องแลกเปลี่ยน/แจ้งซื้อ
 #     (inventory ไม่มี lot นั้น จึงไม่มีระบบไหนเตือน — user ขอ 14/10/2569) · ถึงวันเริ่มเตือนแล้วยังไม่ทำ = ไม่ครบ
