@@ -1,0 +1,131 @@
+// Golden tests — src/lib/purchaseOrder.js (มุมมอง "จัดตาม PO" ในประวัติรับยา)
+// รัน: npm run test:po
+// ตัวอย่างจากข้อมูลจริง 01/12/2569: ระบบจัดซื้อเขียน "PO 086.05/2570" · ชีทรับยาเขียน "86.05/2570" · ปีงบ 69 เขียน "100/2569"
+
+import {
+  normalizePo, medicineItems, itemTokens, itemArrived, matchCatalogDrug, poState, buildPoCards, filterPoCards, summarizePoCards,
+  trackerRowToOrder, PO_STATE,
+} from './purchaseOrder.js'
+
+let pass = 0, fail = 0
+const eq = (got, want, label) => {
+  const g = JSON.stringify(got), w = JSON.stringify(want)
+  if (g === w) { pass++ } else { fail++; console.log(`  FAIL ${label}\n       got  ${g}\n       want ${w}`) }
+}
+const section = (t) => console.log(`\n=== ${t} ===`)
+
+section('normalizePo')
+eq(normalizePo('PO 086.05/2570'), '86.05/2570', 'ระบบจัดซื้อ 0 นำหน้า')
+eq(normalizePo('86.05/2570'), '86.05/2570', 'ชีทรับยา')
+eq(normalizePo(' 7.05 / 2570 '), '7.05/2570', 'มีช่องว่าง')
+eq(normalizePo('100/2569'), '100/2569', 'รูปแบบปีงบ 69')
+eq(normalizePo('-'), null, "'-' = ไม่มี PO")
+eq(normalizePo(''), null, 'ว่าง')
+eq(normalizePo(null), null, 'null')
+
+section('medicineItems / itemTokens')
+eq(medicineItems('Colchicine_Doxazosin_Folic'), ['Colchicine', 'Doxazosin', 'Folic'], 'แยกด้วย _')
+eq(medicineItems('furosemide 20 mg-2 mL solution_GG syr, HCTZ'), ['furosemide 20 mg-2 mL solution', 'GG syr', 'HCTZ'], 'แยกด้วยคอมมาด้วย (PO 030.05)')
+eq(medicineItems('atorvastatin 40 mg film-coated_08_10_2026'), ['atorvastatin 40 mg film-coated'], 'ตัดวันที่ท้าย')
+eq(medicineItems('aluminium hydroxide (Alummilk)08_10_2026'), ['aluminium hydroxide (Alummilk)'], 'วันที่ติดชื่อ')
+eq(medicineItems('Paracetamol 500 mg, 1 tabl_PO123.05'), ['Paracetamol 500 mg'], 'ทิ้งเศษท้ายชื่อ + เลข PO')
+eq(medicineItems('ORSผู้ใหญ่'), ['ORSผู้ใหญ่'], 'ไทยปนอังกฤษ')
+eq(medicineItems(null), [], 'ว่าง')
+eq(itemTokens('GG syr'), ['glycerylguaiacolate'], 'ตัวย่อ GG + ตัด syr')
+eq(itemTokens('CPMinj'), ['chlorpheniramine', 'cpminj'], 'ตัวย่อที่พิมพ์ติดรูปแบบ')
+eq(itemTokens('Calcium carbonate 1.25 g'), ['calcium', 'carbonate'], 'หลายคำ')
+eq(itemTokens('NSS100ml'), ['nss'], 'น้ำเกลือ (ตัวเลขไม่ใช่คำ)')
+
+section('itemArrived')
+const names = ['Colchicine 0.6mg', 'Metronidazole 400mg', 'Chlorhexidine Gluconate 0.12%', 'Glycerylguaiacolate ,60ml', 'SodiumChloride 100ml ,Nss100ml']
+eq(itemArrived('Colchicine', names), true, 'ตรงชื่อ')
+eq(itemArrived('metroni', names), true, 'ชื่อย่อของจัดซื้อ')
+eq(itemArrived('Folic', names), false, 'ยังไม่มีบิล')
+eq(itemArrived('ORSผู้ใหญ่', names), false, '"ors" ไม่ติด Chlorhexidine (แปลงเป็น oralrehydration)')
+eq(itemArrived('Gluconate', names), true, 'คำที่ 2 ได้')
+eq(itemArrived('GG syr', names), true, 'ตัวย่อ GG = Glycerylguaiacolate (PO 030.05 เดิมจับไม่ติด)')
+eq(itemArrived('NSS100ml', names), true, 'น้ำเกลือ NSS')
+
+section('matchCatalogDrug — ชื่อที่จัดซื้อพิมพ์ → ยาในคลัง')
+const catalog = [
+  { code: '1000136', name: 'Furosemide 40mg' }, { code: '1000137', name: 'Furosemide 20mg/2ml' }, { code: '1000138', name: 'Furosemide 500mg' },
+  { code: '1500010', name: 'Warfarin 2mg' }, { code: '1500011', name: 'Warfarin 3mg' }, { code: '1000135', name: 'Folic acid 5mg' },
+  { code: '1000057', name: 'Calcium carbonate 1250mg' }, { code: '1000058', name: 'Calciumgluconate 10%' },
+  { code: '2000001', name: 'Amikacin 500mg/2ml' }, { code: '2000002', name: 'Amikacin 100mg/2ml' },
+]
+eq(matchCatalogDrug('furosemide 20 mg-2 mL solution', catalog), { code: '1000137', name: 'Furosemide 20mg/2ml' }, 'ความแรงตรง → ยาฉีด (PO 030.05)')
+eq(matchCatalogDrug('Warfarin 3mg', catalog)?.code, '1500011', 'เลือกความแรงที่ตรง')
+eq(matchCatalogDrug('Folic', catalog)?.name, 'Folic acid 5mg', 'มีตัวเดียว')
+eq(matchCatalogDrug('Calcium carbonate 1.25 g', catalog)?.code, '1000057', 'คำหลักติด 2 คำชนะ 1 คำ')
+eq(matchCatalogDrug('Amikacin', catalog), null, 'เสมอกันหลายตัว → null (จอใช้ชื่อที่จัดซื้อพิมพ์)')
+eq(matchCatalogDrug('Doxazosin', catalog), null, 'ไม่มีในคลัง → null')
+eq(matchCatalogDrug('Folic', []), null, 'ไม่มี catalog')
+
+section('poState')
+const ord = (total, status = 'รอยามาส่ง') => ({ total_amount_vat: total, current_status: status })
+eq(poState({ order: ord(13400), receivedValue: 0, rowCount: 0 }), PO_STATE.NONE, 'ยังไม่มีบิล')
+eq(poState({ order: ord(13400), receivedValue: 5000, rowCount: 1 }), PO_STATE.PARTIAL, 'มาบางส่วน')
+eq(poState({ order: ord(13400), receivedValue: 13400.6, rowCount: 3 }), PO_STATE.COMPLETE, 'ต่าง ≤ 1 บาท = ครบ')
+eq(poState({ order: ord(13400), receivedValue: 14000, rowCount: 3 }), PO_STATE.OVER, 'บิลเกิน PO')
+eq(poState({ order: ord(13400, 'ยกเลิก'), receivedValue: 0, rowCount: 0 }), PO_STATE.CANCELLED, 'ยกเลิก')
+eq(poState({ order: null, receivedValue: 500, rowCount: 1 }), PO_STATE.UNTRACKED, 'ไม่อยู่ในระบบจัดซื้อ')
+eq(poState({ order: ord(null), receivedValue: 500, rowCount: 1 }), PO_STATE.PARTIAL, 'ไม่มียอด PO = ยังต้องดู')
+
+section('buildPoCards')
+const orders = [
+  { po_number: 'PO 207.05/2570', company_name: 'บริษัท ก', medicine_text: 'Colchicine_Doxazosin_Folic', total_amount_vat: 13400, current_status: 'รอยามาส่ง', po_issued_date: '2026-11-20' },
+  { po_number: 'PO 086.05/2570', company_name: 'บริษัท ข', medicine_text: 'Losartan', total_amount_vat: 2500, current_status: 'ส่งบัญชีแล้ว', po_issued_date: '2026-11-10' },
+  { po_number: 'PO 210.05/2570', company_name: 'บริษัท ค', medicine_text: 'Para', total_amount_vat: 900, current_status: 'รอยามาส่ง', po_issued_date: '2026-11-29' },
+]
+const rows = [
+  { id: 1, po_number: '207.05/2570', bill_number: 'B1', supplier_current: 'บริษัท ก', receive_date: '2026-11-25', drug_code: '1', drug_name: 'Colchicine 0.6mg', total_price_vat: '3,000.00', receive_status: 'รอตรวจรับ' },
+  { id: 2, po_number: '207.05/2570', bill_number: 'B1', supplier_current: 'บริษัท ก', receive_date: '2026-11-25', drug_code: '2', drug_name: 'Doxazosin 2mg', total_price_vat: 2400, receive_status: 'รอตรวจรับ' },
+  { id: 3, po_number: '86.05/2570', bill_number: 'IV6911583', supplier_current: 'บริษัท ข', receive_date: '2026-11-19', drug_code: '3', drug_name: 'Losartan 50mg', total_price_vat: 2500, receive_status: 'ตรวจรับแล้ว' },
+  { id: 4, po_number: '100/2569', bill_number: 'OLD1', supplier_current: 'บริษัท ง', receive_date: '2026-03-01', drug_code: '4', drug_name: 'Amoxicillin', total_price_vat: 800, receive_status: 'ตรวจรับแล้ว' },
+  { id: 5, po_number: '-', bill_number: 'X', supplier_current: 'บริษัท จ', receive_date: '2026-11-01', drug_code: '5', drug_name: 'ไม่มี PO', total_price_vat: 10, receive_status: '' },
+]
+const cards = buildPoCards({ orders, receiveRows: rows, catalog, today: '2026-12-01' })
+const byKey = Object.fromEntries(cards.map(c => [c.key, c]))
+eq(cards.map(c => c.key), ['210.05/2570', '207.05/2570', '86.05/2570', '100/2569'], 'เรียงวันออก PO ใหม่→เก่า · แถว - ไม่เป็นการ์ด')
+const c207 = byKey['207.05/2570']
+eq([c207.state, c207.receivedValue, c207.missingValue, c207.ageDays], [PO_STATE.PARTIAL, 5400, 8000, 11], 'PO มาบางส่วน: มาแล้ว · ขาด · อายุ PO')
+eq(c207.ordered, ['Colchicine', 'Doxazosin', 'Folic'], 'ชื่อยาที่จัดซื้อพิมพ์')
+eq(c207.items, { arrived: 2, notYet: [{ text: 'Folic', code: '1000135', name: 'Folic acid 5mg' }], unknown: false }, 'มาแล้ว 2 รหัส · ยังไม่มาขึ้นชื่อยาในคลัง')
+eq(c207.agg.map(a => [a.code, a.qty, a.value, a.lots, a.bills]), [['1', 0, 3000, 1, 1], ['2', 0, 2400, 1, 1]], 'ยาที่มาแล้วรวมต่อรหัส เรียงมูลค่า')
+eq(byKey['210.05/2570'].items, { arrived: 0, notYet: [{ text: 'Para', code: null, name: 'Para' }], unknown: false }, 'จับคู่คลังไม่ได้ → ใช้ชื่อที่จัดซื้อพิมพ์')
+eq(byKey['86.05/2570'].items, { arrived: 1, notYet: [], unknown: false }, 'ครบตามยอด → ไม่มียังไม่มา')
+const partialGlued = buildPoCards({
+  orders: [{ po_number: 'PO 033.05/2570', company_name: 'GPO', medicine_text: 'sertraline 50 mgTriferdineยาอมมะแว้ง', total_amount_vat: 18650, current_status: 'รอยามาส่ง', po_issued_date: '2026-11-17' }],
+  receiveRows: [
+    { id: 9, po_number: '33.05/2570', bill_number: 'B9', receive_date: '2026-11-12', drug_code: '1053001', drug_name: 'Triferdine', lot: 'A1', qty_received: 100, drug_unit: '30เม็ด', total_price_vat: 4066 },
+    { id: 10, po_number: '33.05/2570', bill_number: 'B9', receive_date: '2026-11-12', drug_code: '1053001', drug_name: 'Triferdine', lot: 'A2', qty_received: 100, drug_unit: '30เม็ด', total_price_vat: 4066 },
+    { id: 11, po_number: '33.05/2570', bill_number: 'B9', receive_date: '2026-11-12', drug_code: '1460291', drug_name: 'ยาอมมะแว้ง', lot: 'T1', qty_received: 10, drug_unit: '400เม็ด', total_price_vat: 888 },
+  ], today: '2026-12-01' })[0]
+eq(partialGlued.items, { arrived: 2, notYet: [], unknown: true }, 'ชื่อพิมพ์ติดกัน + ยอดเงินยังขาด → ระบุชื่อไม่ได้ (PO 033.05)')
+eq(partialGlued.agg.map(a => [a.code, a.qty, a.unit, a.value, a.lots]), [['1053001', 200, '30เม็ด', 8132, 2], ['1460291', 10, '400เม็ด', 888, 1]], '2 lot รหัสเดียวรวมกัน')
+eq([c207.bills.length, c207.pendingBills, c207.bills[0].value], [1, 1, 5400], 'บิลเดียว 2 รายการ · รอตรวจรับ')
+eq([byKey['86.05/2570'].state, byKey['86.05/2570'].ageDays, byKey['86.05/2570'].po], [PO_STATE.COMPLETE, null, '086.05/2570'], 'ครบแล้วไม่นับอายุ · โชว์เลขแบบระบบจัดซื้อ')
+eq([byKey['210.05/2570'].state, byKey['210.05/2570'].receivedValue], [PO_STATE.NONE, 0], 'ยังไม่มาส่ง')
+eq([byKey['100/2569'].state, byKey['100/2569'].company], [PO_STATE.UNTRACKED, 'บริษัท ง'], 'PO ปีงบ 69 มีแต่ในชีทรับยา')
+eq(summarizePoCards(cards), { total: 4, none: 1, partial: 1, complete: 1, over: 0, cancelled: 0, untracked: 1 }, 'สรุปนับ')
+
+section('filterPoCards')
+const keys = (q) => filterPoCards(cards, q).map(x => [x.card.key, x.via])
+eq(keys('086.05'), [['86.05/2570', 'po']], 'ค้นเลขแบบมี 0 นำหน้า')
+eq(keys('86.05/2570'), [['86.05/2570', 'po']], 'ค้นเลขแบบชีท')
+eq(keys('IV6911583'), [['86.05/2570', 'meta']], 'ค้นเลขบิล')
+eq(keys('doxazosin'), [['207.05/2570', 'drug']], 'ยานี้อยู่ PO ไหน (มีบิลแล้ว)')
+eq(keys('folic'), [['207.05/2570', 'drug-text']], 'ยังไม่มีบิล → เจอจากชื่อที่จัดซื้อพิมพ์')
+eq(keys('folic acid'), [['207.05/2570', 'drug-text']], 'ค้นด้วยชื่อยาในคลังของยาที่ยังไม่มา')
+eq(keys('fo'), [], 'ข้อความสั้นไม่ค้นชื่อจัดซื้อ')
+eq(filterPoCards(cards, '').length, 4, 'ไม่ค้น = ทั้งหมด')
+
+section('trackerRowToOrder')
+const t = trackerRowToOrder({ PO_Number: 'PO 207.05/2570', Company_Name: ' บริษัท ก ', Medicine_Name: 'Colchicine_Doxazosin_Folic', Item_Category: 'ยา',
+  Total_Amount_VAT: 13400, Current_Status: 'รอยามาส่ง', PO_Request_Date: '2026-11-29', PO_Issued_Date: '2026-11-30', Delivery_Date: '', Bill_Number: '' })
+eq([t.po_key, t.company_name, t.total_amount_vat, t.po_issued_date, t.delivery_date, t.tracker_bill], ['207.05/2570', 'บริษัท ก', 13400, '2026-11-30', null, null], 'แปลงแถวระบบจัดซื้อ')
+eq(trackerRowToOrder({ PO_Number: '' }), null, 'ไม่มีเลข PO = ข้าม')
+eq(trackerRowToOrder({ PO_Number: 'รอออกเลข' }), null, 'เลข PO อ่านไม่ได้ = ข้าม')
+
+console.log(`\n${fail ? '✗' : '✓'} ${fail ? `ล้ม ${fail} / ` : 'ผ่านทั้งหมด '}${pass + fail} assertions`)
+if (fail) process.exit(1)

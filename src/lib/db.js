@@ -2037,6 +2037,7 @@ export async function fetchNotifications(scope = null) {
     'update_reorder_config',
     'import_reorder_config',
     'import_purchase_request',
+    'import_purchase_order',
     'mark_ordered',
     'print_po',
     // ── Stock Count ──
@@ -3307,6 +3308,56 @@ export async function fetchPurchaseRequests() {
     .eq('purchase_type', 'การซื้อ').gte('receive_date', since).order('id'))
   const importedAt = requests.reduce((m, r) => (r.imported_at > m ? r.imported_at : m), '')
   return { requests, purchaseDates: purchaseDatesByCode(receipts), importedAt: importedAt || null }
+}
+
+// --- PO จากระบบติดตามการสั่งซื้อ (purchase_order) — docs/features/po-view.md ---
+
+// npm run import:po — แทนทั้งตาราง (ระบบจัดซื้อเป็นตัวจริง) · audit import_purchase_order
+export async function replacePurchaseOrders(rows, auth = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  if (!Array.isArray(rows) || !rows.length) throw new Error('ไม่มี PO ให้นำเข้า')
+  const by = resolveAuditUserName(auth)
+  const { error: delErr } = await supabase.from('purchase_order').delete().neq('po_number', '')
+  if (delErr) throw delErr
+  const CHUNK = 500
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const { error } = await supabase.from('purchase_order')
+      .insert(rows.slice(i, i + CHUNK).map(r => ({ ...r, imported_by: by })))
+    if (error) throw error
+  }
+  await insertAuditLog({
+    action: 'import_purchase_order', table_name: 'purchase_order',
+    user_name: by, department: auth?.department || '-', record_count: rows.length,
+  })
+  return rows.length
+}
+
+// มุมมอง "จัดตาม PO" ในประวัติรับยา → { orders, receiveRows, catalog, importedAt } (buildPoCards ใน purchaseOrder.js)
+// receiveRows = ทุกแถวที่มีเลข PO (ตัดบิลสแกน AI — ADR-0006) · paginate ตาม Rule #2
+// catalog = ยาในคลัง 1 แถวต่อรหัส — แปลงชื่อยาที่ยังไม่มาเป็นชื่อในคลัง (matchCatalogDrug)
+export async function fetchPoOverview() {
+  if (!supabase) return { orders: [], receiveRows: [], catalog: [], importedAt: null }
+  const [orders, receiveRows, invRows] = await Promise.all([
+    _pagedSelect(() => supabase.from('purchase_order')
+      .select('po_number, po_key, company_name, item_category, medicine_text, total_amount_vat, current_status, po_request_date, po_issued_date, delivery_date, tracker_bill, imported_at')
+      .order('po_number')),
+    _pagedSelect(() => supabase.from('receive_logs')
+      .select('id, po_number, bill_number, supplier_current, receive_date, drug_code, drug_name, lot, exp, qty_received, drug_unit, unit_per_bill, total_price_vat, receive_status, purchase_type')
+      .neq('receive_status', 'สแกนบิล AI').not('po_number', 'is', null).neq('po_number', '-').neq('po_number', '')
+      .order('id')),
+    fetchAllInventoryRows('code, name', { orderBy: 'code' }),
+  ])
+  const catalog = []
+  const seen = new Set()
+  for (const r of invRows) {
+    const code = String(r.code || '').trim()
+    const name = String(r.name || '').trim()
+    if (!code || code === '-' || !name || seen.has(code)) continue
+    seen.add(code)
+    catalog.push({ code, name })
+  }
+  const importedAt = orders.reduce((m, r) => (r.imported_at > m ? r.imported_at : m), '')
+  return { orders, receiveRows, catalog, importedAt: importedAt || null }
 }
 
 // โมดอล "ของมาแล้วแต่ไฟล์ยังไม่ย้าย" กางแถว → บิลซื้อของรหัสนี้ตั้งแต่วันที่แจ้ง

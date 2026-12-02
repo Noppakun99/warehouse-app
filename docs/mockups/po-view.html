@@ -1,0 +1,337 @@
+<title>ประวัติรับยา จัดตาม PO</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* VOICE work — หน้าจอแอปจริง ภาษาดีไซน์เดียวกับ docs/mockups/search.html
+   IDEA มุมมองที่ 3 ของประวัติรับยา: 1 การ์ด = 1 PO ตอบ "PO นี้มาอะไรแล้ว ขาดเท่าไร" และ "ยานี้อยู่ PO ไหน"
+   PICTURE แถบยอดเงิน มาแล้ว / ยอด PO บนการ์ดแต่ละใบ (ยอดเงินคือตัวตัดสิน เพราะระบบจัดซื้อไม่มีรายการยาเป็นตาราง)
+   COLOUR พื้น slate · เขียว emerald = สีประจำหน้ารับยา · amber = มาบางส่วน · slate = ยังไม่มา
+   TYPE Noto Sans Thai + IBM Plex Mono เลข PO/บิล/ยอดเงิน
+   LAYOUT คอม: แถบหัวหน้า + ช่องค้นหา + ชิปสถานะ → การ์ดเต็มกว้าง 3 ส่วน (PO | ยอด | บิล) · มือถือ: การ์ดเรียงลง */
+:root {
+  --bg: #f1f5f9; --surface: #ffffff; --sunken: #f8fafc; --fg: #1e293b; --muted: #64748b; --faint: #94a3b8; --line: #e2e8f0;
+  --accent: #1E90FF; --accent-ink: #ffffff;
+  --em: #047857; --em-soft: #d1fae5; --em-bar: #10b981; --amber: #92400e; --amber-soft: #fef3c7; --amber-bar: #f59e0b;
+  --red: #b91c1c; --red-soft: #fee2e2; --sky: #0369a1; --sky-soft: #e0f2fe; --slate-soft: #e2e8f0; --slate-line: #cbd5e1; --track: #e2e8f0; --hover: #f1f5f9;
+  --font: "Noto Sans Thai", "Leelawadee UI", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b1220; --surface: #0f172a; --sunken: #111c2f; --fg: #e2e8f0; --muted: #94a3b8; --faint: #64748b; --line: #1e293b;
+  --accent: #60a5fa; --accent-ink: #0b1220;
+  --em: #6ee7b7; --em-soft: #062a20; --em-bar: #34d399; --amber: #fcd34d; --amber-soft: #33240a; --amber-bar: #fbbf24;
+  --red: #fca5a5; --red-soft: #3a1212; --sky: #7dd3fc; --sky-soft: #0c2a40; --slate-soft: #1e293b; --slate-line: #334155; --track: #1e293b; --hover: #1e293b; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0b1220; --surface: #0f172a; --sunken: #111c2f; --fg: #e2e8f0; --muted: #94a3b8; --faint: #64748b; --line: #1e293b;
+  --accent: #60a5fa; --accent-ink: #0b1220;
+  --em: #6ee7b7; --em-soft: #062a20; --em-bar: #34d399; --amber: #fcd34d; --amber-soft: #33240a; --amber-bar: #fbbf24;
+  --red: #fca5a5; --red-soft: #3a1212; --sky: #7dd3fc; --sky-soft: #0c2a40; --slate-soft: #1e293b; --slate-line: #334155; --track: #1e293b; --hover: #1e293b; color-scheme: dark }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.45; overflow-x: clip; }
+.wrap { max-width: 1100px; margin: 0 auto; padding-block: 16px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 12px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+button, input { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.appbar { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; }
+.appbar h1 { font-size: 18px; margin: 0; font-weight: 700; }
+.appbar ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); display: grid; gap: 3px; }
+.appbar b { color: var(--fg); font-weight: 600; }
+.appbar .ask { color: var(--amber); }
+.ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--slate-line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: transparent; padding: 6px 12px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.screen { background: var(--bg); border: 1px solid var(--slate-line); border-radius: 16px; overflow: hidden; margin-inline: auto; width: 100%; }
+.screen.phone { max-width: 390px; }
+.title { background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
+.title .ico { background: var(--em-soft); color: var(--em); border-radius: 10px; padding: 6px; display: grid; }
+.title h2 { margin: 0; font-size: 16px; font-weight: 700; margin-right: auto; }
+.tog { display: flex; background: var(--slate-soft); border-radius: 12px; padding: 2px; }
+.tog button { border: 0; background: transparent; border-radius: 9px; padding: 0 12px; min-height: 32px; font-size: 13.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tog button[aria-pressed="true"] { background: var(--surface); color: var(--em); font-weight: 600; box-shadow: 0 1px 2px rgba(15,23,42,.12); }
+.tog .new { font-size: 10.5px; background: var(--em-soft); color: var(--em); border-radius: 6px; padding: 0 5px; margin-left: 4px; }
+.pane { padding: 12px 14px 16px; display: grid; gap: 10px; }
+.search { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--slate-line); border-radius: 12px; padding: 0 12px; height: 42px; color: var(--faint); }
+.search input { flex: 1; border: 0; background: transparent; font-size: 16px; color: var(--fg); outline: none; }
+.src { font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
+.src svg { margin-top: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.screen.phone .chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.chip { border: 1px solid var(--slate-line); background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; display: inline-flex; gap: 6px; align-items: baseline; }
+.chip b { font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] { background: var(--em); border-color: var(--em); color: var(--surface); }
+.chip .sub { font-size: 12px; opacity: .8; }
+
+.list { display: grid; gap: 8px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; }
+.top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px; align-items: start; cursor: pointer; }
+.exp { border: 0; background: transparent; color: var(--muted); padding: 0; margin-right: 2px; cursor: pointer; display: inline-flex; align-items: center; align-self: center; }
+.exp svg { transition: transform .15s; }
+.exp[aria-expanded="true"] svg { transform: rotate(90deg); color: var(--em); }
+.screen.phone .top, .narrow .top { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.po { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.po strong { font-family: var(--mono); font-size: 15px; }
+.co { font-size: 13.5px; margin-top: 2px; }
+.meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.age-hi { color: var(--red); font-weight: 600; }
+.pill { border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.s-none { background: var(--slate-soft); color: var(--muted); }
+.s-part { background: var(--amber-soft); color: var(--amber); }
+.s-done { background: var(--em-soft); color: var(--em); }
+.s-cancel { background: var(--red-soft); color: var(--red); }
+.s-out { background: var(--sky-soft); color: var(--sky); }
+.money .line { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.money .line b { font-family: var(--mono); font-size: 13.5px; }
+.bar { height: 10px; background: var(--track); border-radius: 999px; overflow: hidden; margin: 6px 0 4px; }
+.bar i { display: block; height: 100%; border-radius: 999px; }
+.miss { font-size: 13px; font-weight: 600; color: var(--amber); }
+.miss.none { color: var(--muted); font-weight: 500; }
+.miss.ok { color: var(--em); }
+.bills { display: grid; gap: 4px; }
+.bills .h { font-size: 12px; color: var(--muted); }
+.bill { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; font-size: 12.5px; }
+.bill .mono { font-size: 12.5px; }
+.bill .d { color: var(--muted); }
+.wait { color: var(--amber); font-size: 12px; }
+.nobill { font-size: 12.5px; color: var(--faint); }
+.drugs { border-top: 1px dashed var(--line); padding-top: 8px; display: grid; gap: 6px; }
+.drugs .h { font-size: 12px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.items { display: grid; gap: 5px; font-size: 13px; }
+.ih { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.ih b { font-size: 14px; }
+.ih .ok { color: var(--em); font-weight: 600; }
+.seg2 { display: flex; gap: 3px; height: 10px; }
+.seg2 i { display: block; border-radius: 999px; }
+.seg2 .g { background: var(--em-bar); }
+.seg2 .y { background: var(--amber-bar); }
+.cnt { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cnt .g { color: var(--em); }
+.cnt .y { color: var(--amber); }
+.ny { color: var(--amber); font-weight: 500; overflow-wrap: anywhere; }
+.ny span:first-child { font-weight: 600; }
+.unk { font-weight: 400; font-size: 12.5px; }
+.msm { font-size: 12px; color: var(--faint); }
+.agg { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ag { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(9em, 13em); gap: 4px 16px; align-items: center; padding: 7px 10px; border-top: 1px solid var(--line); }
+.ag:first-child { border-top: 0; }
+.ag .an { display: grid; }
+.ag .nm { font-weight: 500; font-size: 13.5px; }
+.ag .cd { color: var(--faint); font-size: 12px; }
+.ag .aq { font-size: 13px; text-align: right; }
+.ag .av { display: grid; gap: 3px; justify-items: end; font-size: 13px; }
+.mini { display: block; width: 100%; height: 6px; background: var(--track); border-radius: 999px; overflow: hidden; }
+.mini i { display: block; height: 100%; background: var(--em-bar); border-radius: 999px; }
+.screen.phone .ag { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "an an" "aq av"; }
+.screen.phone .ag .an { grid-area: an; } .screen.phone .ag .aq { grid-area: aq; text-align: left; } .screen.phone .ag .av { grid-area: av; min-width: 8em; }
+@media (max-width: 600px) { .ag { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "an an" "aq av"; } .ag .an { grid-area: an; } .ag .aq { grid-area: aq; text-align: left; } .ag .av { grid-area: av; min-width: 8em; } }
+.otext { font-size: 13px; background: var(--sunken); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; overflow-wrap: anywhere; }
+.arrived { font-size: 13px; }
+.via { font-size: 12px; background: var(--sky-soft); color: var(--sky); border-radius: 6px; padding: 1px 7px; }
+.more { border: 0; background: transparent; color: var(--em); font-size: 13px; font-weight: 600; cursor: pointer; padding: 2px 0; display: inline-flex; gap: 4px; align-items: center; justify-self: start; }
+.rows { overflow-x: auto; }
+.rows table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rows th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rows td { padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.rows td.r, .rows th.r { text-align: right; }
+.rows .nm { font-weight: 500; }
+.rows .cd { color: var(--faint); font-size: 12px; }
+.screen.phone .rows thead { display: none; }
+.screen.phone .rows tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nm qty" "lot lot" "bill val"; column-gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.screen.phone .rows td { border: 0; padding: 1px 0; }
+.screen.phone .rows .c-nm { grid-area: nm; } .screen.phone .rows .c-qty { grid-area: qty; } .screen.phone .rows .c-lot { grid-area: lot; color: var(--muted); font-size: 12px; }
+.screen.phone .rows .c-bill { grid-area: bill; color: var(--muted); font-size: 12px; } .screen.phone .rows .c-val { grid-area: val; font-size: 12px; }
+.empty { text-align: center; color: var(--muted); padding: 28px 12px; background: var(--surface); border: 1px dashed var(--slate-line); border-radius: 14px; }
+.note { font-size: 12.5px; color: var(--muted); text-align: center; }
+@media (max-width: 760px) { .top { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+@media (max-width: 600px) {
+  .screen { border-radius: 0; border-inline: 0; margin-inline: -16px; width: auto; }
+  .rows thead { display: none; }
+  .rows tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nm qty" "lot lot" "bill val"; column-gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .rows td { border: 0; padding: 1px 0; }
+  .rows .c-nm { grid-area: nm; } .rows .c-qty { grid-area: qty; } .rows .c-lot { grid-area: lot; color: var(--muted); font-size: 12px; }
+  .rows .c-bill { grid-area: bill; color: var(--muted); font-size: 12px; } .rows .c-val { grid-area: val; font-size: 12px; }
+}
+</style>
+
+<div class="wrap">
+  <header class="appbar">
+    <h1>ประวัติรับยา · มุมมอง "จัดตาม PO" (mockup)</h1>
+    <ul>
+      <li><b>ปุ่มมุมมองที่ 3</b> ต่อจาก จัดตามบิล / ทีละรายการ · ค้นเลข PO จากช่องค้นหารวมแล้วเปิดมุมมองนี้ให้เลย</li>
+      <li><b>ตอบหัวหน้า 2 คำถาม</b>: "PO นี้มาอะไรแล้ว อะไรยังไม่มา" = การ์ด PO · "ยานี้อยู่ PO ไหน" = พิมพ์ชื่อยาในช่องค้นหา</li>
+      <li><b>มาครบไหม ตัดสินด้วยยอดเงิน</b> (ยอด PO รวม VAT เทียบมูลค่าบิลที่ลงชีทรับยา คลาดได้ 1 บาท) — ระบบจัดซื้อไม่มีรายการยาใน PO เป็นตาราง มีแค่ชื่อที่จัดซื้อพิมพ์</li>
+      <li><b>เรียงการ์ด</b>: ยังไม่ครบ = PO ค้างนานสุดขึ้นก่อน (ไว้ทวง) · ครบแล้ว/ทั้งหมด = PO ใหม่ขึ้นก่อน</li>
+      <li><b>หัวการ์ดนับเป็นรายการยา (รอบ 3)</b>: "ยาใน PO 3 รายการ · มาแล้ว 2 · ยังไม่มา 1: furosemide…" แทนมูลค่า · ยอดเงินเหลือบรรทัดเล็กไว้ตรวจซ้ำ · รายการในใบสั่งมาจากชื่อที่จัดซื้อพิมพ์ (ระบบจัดซื้อไม่มีตารางรายการยา) — วัดกับ PO ที่มาครบแล้ว นับจำนวนตรง 167/183 ใบ · PO ค้างมาบางส่วน 5 ใบ ระบุตัวที่ยังไม่มาได้ 4 ใบ อีกใบ (033.05 พิมพ์ชื่อติดกัน) ขึ้น "ระบุชื่อไม่ได้" จากยอดเงินที่ยังขาด · PO ยอดเงินครบ = "มาครบแล้ว" เสมอ ไม่เชื่อการจับชื่อ</li>
+      <li><b>การ์ดย่อเหลือช่อง PO ด้านบน (รอบ 4)</b>: กดปุ่ม <b>&gt;</b> หรือแถวบนของการ์ดเพื่อกาง → "ยาที่มาแล้ว" (รวมต่อรหัสยา จำนวน + มูลค่า + แถบสัดส่วนต่อยอด PO) · "ชื่อที่จัดซื้อพิมพ์ใน PO" · "ดูราย lot" · ค้นด้วยชื่อยา = การ์ดที่เจอกางให้เอง</li>
+      <li><b>เลิกติ๊ก ✓/ยังไม่พบในบิล</b>: ไล่เช็ค PO ทุกใบที่มีบิลแล้ว จับคู่ชื่อที่จัดซื้อพิมพ์ไม่ติด 102 จาก 297 ชื่อทั้งที่ยามาแล้ว (ชื่อการค้า/ตัวย่อ/สะกดผิด เช่น "GG syr, HCTZ" · CPMinj · Seretide · paracetamol↔Acetaminophen) → ชื่อที่จัดซื้อพิมพ์เหลือเป็นข้อความอ้างอิงอย่างเดียว</li>
+      <li><b>PO ที่ไม่อยู่ในระบบจัดซื้อ 949 ใบ</b> (ส่วนใหญ่ปีงบ 69) แยกชิปของตัวเอง ไม่ปนใน "ทั้งหมด" (user เลือก 01/12/2569)</li>
+    </ul>
+  </header>
+
+  <div class="ctl">
+    <span>จอ</span>
+    <span class="seg" id="dev"><button type="button" data-v="pc" aria-pressed="true">คอม</button><button type="button" data-v="phone" aria-pressed="false">มือถือ</button></span>
+  </div>
+
+  <div class="screen" id="screen">
+    <div class="title">
+      <span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg></span>
+      <h2>ประวัติรับยา</h2>
+      <div class="tog" role="group" aria-label="มุมมอง">
+        <button type="button" aria-pressed="false">จัดตามบิล</button>
+        <button type="button" aria-pressed="false">ทีละรายการ</button>
+        <button type="button" aria-pressed="true">จัดตาม PO<span class="new">ใหม่</span></button>
+      </div>
+    </div>
+    <div class="pane">
+      <label class="search">
+        <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="q" autocomplete="off" aria-label="ค้นหา PO" placeholder="ค้นเลข PO บริษัท เลขบิล หรือชื่อยา">
+      </label>
+      <div class="src"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg><span id="src"></span></div>
+      <div class="chips" id="chips" role="group" aria-label="สถานะ PO"></div>
+      <div class="list" id="list"></div>
+    </div>
+  </div>
+  <p class="note">ข้อมูลในจอเป็นของจริงจากตาราง purchase_order + ประวัติรับยา (ตัดมาบางส่วน) · ลองพิมพ์ naproxen · gpo · 3001296383 · warfarin</p>
+</div>
+
+<script>
+{
+const D = {"importedAt":"01/12/2569 15:40","summary":{"total":1152,"none":14,"partial":5,"complete":183,"over":0,"cancelled":1,"untracked":949},"cards":[{"po":"205.05/2570","company":"ห้างหุ้นส่วนจำกัด ภิญโญฟาร์มาซี","status":"รอยามาส่ง","issued":"2026-11-30","ageDays":1,"total":8550,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Enoxaparin sodium 40 mg-0.4 mL"},{"name":"Enoxaparin sodium 60 mg-0.6 mL"}],"text":"Enoxaparin sodium 40 mg-0.4 mL Enoxaparin sodium 60 mg-0.6 mL","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Enoxaparin sodium 40 mg-0.4 mL","Enoxaparin sodium 60 mg-0.6 mL"],"unknown":false}},{"po":"206.05/2570","company":"บริษัท บี.เอ็ล.ฮั้ว จากัด","status":"รอยามาส่ง","issued":"2026-11-30","ageDays":1,"total":2568,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"ORS3.3g ผู้ใหญ่"}],"text":"ORS3.3g ผู้ใหญ่","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["ORS3.3g ผู้ใหญ่"],"unknown":false}},{"po":"207.05/2570","company":"บริษัท พาตาร์แลบ (2517) จํากัด","status":"รอยามาส่ง","issued":"2026-11-30","ageDays":1,"total":13400,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Colchicine"},{"name":"Doxazosin"},{"name":"Folic"}],"text":"Colchicine Doxazosin Folic","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Colchicine","Doxazosin","Folic"],"unknown":false}},{"po":"208.05/2570","company":"บริษัท ฮีลลอล ฟาร์มาซูติคอล จํากัด","status":"รอยามาส่ง","issued":"2026-11-30","ageDays":1,"total":39269,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Fluticasone salmeterol"},{"name":"250/25"},{"name":"125/25"}],"text":"Fluticasone salmeterol 250/25 125/25","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Fluticasone salmeterol","250/25","125/25"],"unknown":false}},{"po":"209.05/2570","company":"บริษัท เซ็นทรัลโพลีเทรดดิ้ง จํากัด","status":"รอยามาส่ง","issued":"2026-11-30","ageDays":1,"total":2000,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Verapamil hydrochloride 40 mg"}],"text":"Verapamil hydrochloride 40 mg","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Verapamil hydrochloride 40 mg"],"unknown":false}},{"po":"198.05/2570","company":"บริษัท บูรพา ฟาร์มา จำกัด","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":2300,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Ibuprofen 400 mg film-coated tab"}],"text":"Ibuprofen 400 mg film-coated tab","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Ibuprofen 400 mg film-coated tab"],"unknown":false}},{"po":"199.05/2570","company":"บริษัท แอตแลนติด ฟาร์มาซูติคอล จํากัด","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":6300,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Haloperidol 50 mg-1 mL solution(Halodec)"}],"text":"Haloperidol 50 mg-1 mL solution(Halodec)","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Haloperidol 50 mg-1 mL solution(Halodec)"],"unknown":false}},{"po":"200.05/2570","company":"บริษัท พรอส ฟาร์มา จำกัด","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":66600,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Atorvastatin 40 mg tablet"}],"text":"Atorvastatin 40 mg tablet","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Atorvastatin 40 mg tablet"],"unknown":false}},{"po":"201.05/2570","company":"บริษัท พรอส ฟาร์มา จำกัด","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":9755.2,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Calcium carbonate 1.25 g"},{"name":"Azithromycin cap"},{"name":"Cetirizine syr"},{"name":"Tetracaine ED"},{"name":"Calcium polystyrene(Kalimate)"}],"text":"Calcium carbonate 1.25 g Azithromycin cap Cetirizine syr Tetracaine ED Calcium polystyrene(Kalimate)","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Calcium carbonate 1.25 g","Azithromycin cap","Cetirizine syr","Tetracaine ED","Calcium polystyrene(Kalimate)"],"unknown":false}},{"po":"202.05/2570","company":"บริษัท นิวฟาร์มา (ประเทศไทย) จํากัด","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":2600,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Fluphenazine decanoate 25 mg"}],"text":"Fluphenazine decanoate 25 mg","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Fluphenazine decanoate 25 mg"],"unknown":false}},{"po":"203.05/2570","company":"บริษัท ชุมชนเภสัชกรรม จํากัด (มหาชน)","status":"รอยามาส่ง","issued":"2026-11-27","ageDays":4,"total":2650,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Metoprolol tartrate 100 mg tab"}],"text":"Metoprolol tartrate 100 mg tab","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Metoprolol tartrate 100 mg tab"],"unknown":false}},{"po":"190.05/2570","company":"บริษัทพลาสติก สโตร์ จำกัด","status":"รอยามาส่ง","issued":"2026-11-25","ageDays":6,"total":1600,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"ตลับยาขนาด 10g"}],"text":"เวชภัณฑ์ ตลับยาขนาด 10g","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["ตลับยาขนาด 10g"],"unknown":false}},{"po":"191.05/2570","company":"บริษัทพลาสติก สโตร์ จำกัด","status":"รอยามาส่ง","issued":"2026-11-25","ageDays":6,"total":10500,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"ซองซิปใส13x20"}],"text":"เวชภัณฑ์ ซองซิปใส13x20","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["ซองซิปใส13x20"],"unknown":false}},{"po":"193.05/2570","company":"บริษัท เอสพีเอส เมดิคอล จํากัด","status":"รอยามาส่ง","issued":"2026-11-25","ageDays":6,"total":7200,"recv":0,"missing":0,"state":"ยังไม่มาส่ง","ordered":[{"name":"Thiamazole 5 mg (MMI)"},{"name":"Warfarin 2 mg"},{"name":"Warfarin 3mg"}],"text":"Thiamazole 5 mg (MMI) Warfarin 2 mg Warfarin 3mg","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Thiamazole 5 mg (MMI)","Warfarin 2 mg","Warfarin 3mg"],"unknown":false}},{"po":"196.05/2570","company":"GPO","status":"รอยามาส่ง","issued":"2026-11-25","ageDays":6,"total":4645,"recv":3745,"missing":900,"state":"มาบางส่วน","ordered":[{"name":"Allopurinol 100 mg tablet"},{"name":"GG syr"},{"name":"Amikacin"}],"text":"Allopurinol 100 mg tablet GG syr Amikacin","bills":[{"bill":"3001296383","date":"2026-11-30","value":3745,"pending":true}],"rows":[{"code":"1000016","name":"Allopurinol 100mg","lot":"T693016","exp":"30/07/2030","qty":"10 กล่อง (500 เม็ด)","bill":"3001296383","date":"2026-11-30","val":2354},{"code":"1500052","name":"Glycerylguaiacolate ,60ml","lot":"M690160","exp":"21/08/2028","qty":"100 ขวด","bill":"3001296383","date":"2026-11-30","val":1391}],"agg":[{"code":"1000016","name":"Allopurinol 100mg","qty":"10 กล่อง (500 เม็ด)","val":2354,"lots":1,"bills":1},{"code":"1500052","name":"Glycerylguaiacolate ,60ml","qty":"100 ขวด","val":1391,"lots":1,"bills":1}],"items":{"arrived":2,"notYet":["Amikacin"],"unknown":false}},{"po":"033.05/2570","company":"GPO","status":"รอยามาส่ง","issued":"2026-11-17","ageDays":14,"total":18650,"recv":9020,"missing":9630,"state":"มาบางส่วน","ordered":[{"name":"sertraline 50 mgTriferdineยาอมมะแว้ง"}],"text":"sertraline 50 mgTriferdineยาอมมะแว้ง","bills":[{"bill":"3001287098","date":"2026-11-12","value":9020,"pending":true}],"rows":[{"code":"1053001","name":"Triferdine","lot":"A693005","exp":"06/07/2030","qty":"200 กล่อง (30 เม็ด)","bill":"3001287098","date":"2026-11-12","val":8132},{"code":"1460291","name":"ยาอมมะแว้ง","lot":"TMP25124","exp":"23/10/2028","qty":"10 กล่อง (400 เม็ด)","bill":"3001287098","date":"2026-11-12","val":888}],"agg":[{"code":"1053001","name":"Triferdine","qty":"200 กล่อง (30 เม็ด)","val":8132,"lots":1,"bills":1},{"code":"1460291","name":"ยาอมมะแว้ง","qty":"10 กล่อง (400 เม็ด)","val":888,"lots":1,"bills":1}],"items":{"arrived":2,"notYet":[],"unknown":true}},{"po":"143.05/2570","company":"GPO","status":"รอยามาส่ง","issued":"2026-11-09","ageDays":22,"total":34650,"recv":30450,"missing":4200,"state":"มาบางส่วน","ordered":[{"name":"Clopidogrel 75 mg film-coated"},{"name":"IBUPROFENsusp"},{"name":"ISMO"}],"text":"Clopidogrel 75 mg film-coated IBUPROFENsusp ISMO","bills":[{"bill":"3001287886","date":"2026-11-12","value":30450,"pending":true}],"rows":[{"code":"1550016","name":"Clopidogrel 75mg","lot":"D693022","exp":"10/08/2028","qty":"100 กล่อง (100 เม็ด)","bill":"3001287886","date":"2026-11-12","val":30000},{"code":"1430508","name":"Ibuprofen 100mg/5ml ,60ml","lot":"M690238","exp":"23/09/2029","qty":"30 ขวด","bill":"3001287886","date":"2026-11-12","val":450}],"agg":[{"code":"1550016","name":"Clopidogrel 75mg","qty":"100 กล่อง (100 เม็ด)","val":30000,"lots":1,"bills":1},{"code":"1430508","name":"Ibuprofen 100mg/5ml ,60ml","qty":"30 ขวด","val":450,"lots":1,"bills":1}],"items":{"arrived":2,"notYet":["ISMO"],"unknown":false}},{"po":"100.05/2570","company":"GPO","status":"รอยามาส่ง","issued":"2026-11-03","ageDays":28,"total":59208.5,"recv":58850,"missing":358.5,"state":"มาบางส่วน","ordered":[{"name":"Lidocaine hydrochloride 1%"},{"name":"losartan50"},{"name":"Naproxen"}],"text":"Lidocaine hydrochloride 1% losartan50 Naproxen","bills":[{"bill":"3001284575","date":"2026-11-05","value":42800,"pending":true},{"bill":"3001293463","date":"2026-11-23","value":9630,"pending":true},{"bill":"3001293838","date":"2026-11-25","value":4815,"pending":true},{"bill":"3001294070","date":"2026-11-25","value":1605,"pending":true}],"rows":[{"code":"1501106","name":"Losartan 50mg","lot":"L690653","exp":"12/09/2029","qty":"200 กล่อง (300 เม็ด)","bill":"3001284575","date":"2026-11-05","val":42800},{"code":"1000201","name":"Naproxen 250mg","lot":"T690457","exp":"09/09/2029","qty":"6 กล่อง (500 เม็ด)","bill":"3001293463","date":"2026-11-23","val":3210},{"code":"1000201","name":"Naproxen 250mg","lot":"T690425","exp":"07/09/2029","qty":"12 กล่อง (500 เม็ด)","bill":"3001293463","date":"2026-11-23","val":6420},{"code":"1000201","name":"Naproxen 250mg","lot":"T690425","exp":"07/09/2029","qty":"9 กล่อง (500 เม็ด)","bill":"3001293838","date":"2026-11-25","val":4815},{"code":"1000201","name":"Naproxen 250mg","lot":"T690458","exp":"22/09/2029","qty":"3 กล่อง (500 เม็ด)","bill":"3001294070","date":"2026-11-25","val":1605}],"agg":[{"code":"1501106","name":"Losartan 50mg","qty":"200 กล่อง (300 เม็ด)","val":42800,"lots":1,"bills":1},{"code":"1000201","name":"Naproxen 250mg","qty":"30 กล่อง (500 เม็ด)","val":16050,"lots":3,"bills":3}],"items":{"arrived":2,"notYet":["Lidocaine hydrochloride 1%"],"unknown":false}},{"po":"030.05/2570","company":"GPO","status":"รอยามาส่ง","issued":"2026-10-14","ageDays":48,"total":8923,"recv":5673,"missing":3250,"state":"มาบางส่วน","ordered":[{"name":"furosemide 20 mg-2 mL solution"},{"name":"GG syr"},{"name":"HCTZ"}],"text":"furosemide 20 mg-2 mL solution GG syr, HCTZ","bills":[{"bill":"3001275216","date":"2026-10-19","value":5673,"pending":true}],"rows":[{"code":"1500052","name":"Glycerylguaiacolate ,60ml","lot":"M690140","exp":"13/07/2028","qty":"300 ขวด","bill":"3001275216","date":"2026-10-19","val":4173},{"code":"1540005","name":"HCTZ 25mg","lot":"T690318","exp":"31/07/2028","qty":"1 กล่อง (500 เม็ด)","bill":"3001275216","date":"2026-10-19","val":150},{"code":"1540005","name":"HCTZ 25mg","lot":"T690204","exp":"24/06/2028","qty":"9 กล่อง (500 เม็ด)","bill":"3001275216","date":"2026-10-19","val":1350}],"agg":[{"code":"1500052","name":"Glycerylguaiacolate ,60ml","qty":"300 ขวด","val":4173,"lots":1,"bills":1},{"code":"1540005","name":"HCTZ 25mg","qty":"10 กล่อง (500 เม็ด)","val":1500,"lots":2,"bills":1}],"items":{"arrived":2,"notYet":["furosemide 20 mg-2 mL solution"],"unknown":false}},{"po":"192.05/2570","company":"บริษัท เกรทเตอร์มายบาซิน จํากัด","status":"รอส่งทำชุดตรวจรับ","issued":"2026-11-25","ageDays":null,"total":21557,"recv":21557,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"Lactulose"},{"name":"Activated charcoal"},{"name":"Salbutamol sol"},{"name":"Acetylcysteine"}],"text":"Lactulose Activated charcoal Salbutamol sol Acetylcysteine","bills":[{"bill":"01-GM-1-1-2-2026008698","date":"2026-11-24","value":21557,"pending":true}],"rows":[{"code":"1000165","name":"Lactulose 66.7gm/100ml","lot":"5360307","exp":"12/08/2029","qty":"150 ขวด","bill":"01-GM-1-1-2-2026008698","date":"2026-11-24","val":5457},{"code":"1000008","name":"CharcoalActivated 260mg ,Capsule","lot":"3350094","exp":"23/03/2031","qty":"5 กล่อง (200 เม็ด)","bill":"01-GM-1-1-2-2026008698","date":"2026-11-24","val":1325},{"code":"1501148","name":"SalbutamolSulfate 0.5%w/v(5mg/ml) ,20ml","lot":"5150129","exp":"07/08/2029","qty":"30 ขวด","bill":"01-GM-1-1-2-2026008698","date":"2026-11-24","val":1575},{"code":"1440106","name":"Acetylcysteine 200mg ,Fluimucil","lot":"6172215","exp":"11/07/2029","qty":"200 กล่อง (60 ซอง)","bill":"01-GM-1-1-2-2026008698","date":"2026-11-24","val":13200}],"agg":[{"code":"1440106","name":"Acetylcysteine 200mg ,Fluimucil","qty":"200 กล่อง (60 ซอง)","val":13200,"lots":1,"bills":1},{"code":"1000165","name":"Lactulose 66.7gm/100ml","qty":"150 ขวด","val":5457,"lots":1,"bills":1},{"code":"1501148","name":"SalbutamolSulfate 0.5%w/v(5mg/ml) ,20ml","qty":"30 ขวด","val":1575,"lots":1,"bills":1},{"code":"1000008","name":"CharcoalActivated 260mg ,Capsule","qty":"5 กล่อง (200 เม็ด)","val":1325,"lots":1,"bills":1}],"items":{"arrived":4,"notYet":[],"unknown":false}},{"po":"194.05/2570","company":"GPO","status":"รอส่งทำชุดตรวจรับ","issued":"2026-11-25","ageDays":null,"total":13019.76,"recv":13019.76,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"Fluoxetine 20 mg tablet"},{"name":"alcohol450ml"}],"text":"Fluoxetine 20 mg tablet alcohol450ml","bills":[{"bill":"3001296217","date":"2026-11-30","value":13019.76,"pending":true}],"rows":[{"code":"1501146","name":"Fluoxetine 20mg","lot":"F690583","exp":"01/09/2029","qty":"10 กล่อง (500 เม็ด)","bill":"3001296217","date":"2026-11-30","val":2782},{"code":"1520002","name":"Ethylalcohol70% ,450ml","lot":"C690098","exp":"10/09/2030","qty":"368 bott","bill":"3001296217","date":"2026-11-30","val":10237.76}],"agg":[{"code":"1520002","name":"Ethylalcohol70% ,450ml","qty":"368 bott","val":10237.76,"lots":1,"bills":1},{"code":"1501146","name":"Fluoxetine 20mg","qty":"10 กล่อง (500 เม็ด)","val":2782,"lots":1,"bills":1}],"items":{"arrived":2,"notYet":[],"unknown":false}},{"po":"195.05/2570","company":"บริษัท ดีเคเอสเอช (ประเทศไทย) จำกัด","status":"รอส่งทำชุดตรวจรับ","issued":"2026-11-25","ageDays":null,"total":3000,"recv":3000,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"Amoxicillin 250 mg/5ml susp"}],"text":"Amoxicillin 250 mg/5ml susp","bills":[{"bill":"5347132029","date":"2026-12-01","value":3000,"pending":true}],"rows":[{"code":"1460566","name":"Amoxicillin 250mg/5ml ,60ml","lot":"0726/277","exp":"13/10/2029","qty":"200 ขวด","bill":"5347132029","date":"2026-12-01","val":3000}],"agg":[{"code":"1460566","name":"Amoxicillin 250mg/5ml ,60ml","qty":"200 ขวด","val":3000,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"197.05/2570","company":"บริษัท ที.พี. ดรัก แลบบอราทอรี่ส์ จำกัด","status":"รอส่งทำชุดตรวจรับ","issued":"2026-11-25","ageDays":null,"total":14700,"recv":14700,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"Cyanocobalamin 100 mcg tab"}],"text":"Cyanocobalamin 100 mcg tab","bills":[{"bill":"VIV126112472","date":"2026-11-30","value":14700,"pending":true}],"rows":[{"code":"1590003","name":"Cyanocobalamin 100mcg ,VitaminB12","lot":"116470","exp":"16/09/2028","qty":"60 กล่อง (1,000 เม็ด)","bill":"VIV126112472","date":"2026-11-30","val":14700}],"agg":[{"code":"1590003","name":"Cyanocobalamin 100mcg ,VitaminB12","qty":"60 กล่อง (1,000 เม็ด)","val":14700,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"204.05/2570","company":"ห้างหุ้นส่วนจำกัด ภิญโญฟาร์มาซี","status":"รอส่งทำชุดตรวจรับ","issued":"2026-11-25","ageDays":null,"total":7000,"recv":7000,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"levetiracetam 500 mg-5 mL conc"}],"text":"levetiracetam 500 mg-5 mL conc","bills":[{"bill":"IV6963230","date":"2026-11-30","value":7000,"pending":true}],"rows":[{"code":"1690089","name":"Levetiracetam 500mg/5ml","lot":"160321400","exp":"20/03/2029","qty":"50 vial","bill":"IV6963230","date":"2026-11-30","val":7000}],"agg":[{"code":"1690089","name":"Levetiracetam 500mg/5ml","qty":"50 vial","val":7000,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"062.05/2570","company":"GPO","status":"ตรวจรับเรียบร้อย","issued":"2026-11-23","ageDays":null,"total":4593.5,"recv":4593.5,"missing":0,"state":"มาครบตามยอด","ordered":[{"name":"CPMinj"},{"name":"Nortryp"},{"name":"Calcium gluconate-1"}],"text":"CPMinj Nortryp Calcium gluconate-1","bills":[{"bill":"3001280303","date":"2026-10-29","value":1337.5,"pending":false},{"bill":"3001282256","date":"2026-11-02","value":856,"pending":false},{"bill":"3001290043","date":"2026-11-18","value":2400,"pending":false}],"rows":[{"code":"1501119","name":"ChlorpheniramineMaleate 10mg/ml ,CPM","lot":"J690213","exp":"04/07/2029","qty":"5 กล่อง (50 amp)","bill":"3001280303","date":"2026-10-29","val":1337.5},{"code":"1000058","name":"Calciumgluconate 10%","lot":"J690364","exp":"07/09/2031","qty":"50 amp","bill":"3001282256","date":"2026-11-02","val":856},{"code":"1680011","name":"Nortriptyline 25mg","lot":"L690634","exp":"20/08/2029","qty":"2 กล่อง (1,000 เม็ด)","bill":"3001290043","date":"2026-11-18","val":2400}],"agg":[{"code":"1680011","name":"Nortriptyline 25mg","qty":"2 กล่อง (1,000 เม็ด)","val":2400,"lots":1,"bills":1},{"code":"1501119","name":"ChlorpheniramineMaleate 10mg/ml ,CPM","qty":"5 กล่อง (50 amp)","val":1337.5,"lots":1,"bills":1},{"code":"1000058","name":"Calciumgluconate 10%","qty":"50 amp","val":856,"lots":1,"bills":1}],"items":{"arrived":3,"notYet":[],"unknown":false}},{"po":"630/2569","company":"บริษัท แอล.บี.เอส. แลบบอเรตอรี่ จำกัด","status":null,"issued":null,"ageDays":null,"total":0,"recv":2100,"missing":0,"state":"ไม่อยู่ในระบบจัดซื้อ","ordered":[],"text":"","bills":[{"bill":"918366","date":"2026-06-09","value":2100,"pending":false},{"bill":"918366-บริจาค","date":"2026-11-16","value":0,"pending":false}],"rows":[{"code":"1000169","name":"LidocaineHCL 2% ,50ml","lot":"LK105018","exp":"06/05/2030","qty":"70 vial","bill":"918366","date":"2026-06-09","val":2100},{"code":"1000169","name":"LidocaineHCL 2% ,50ml","lot":"LK105018","exp":"06/05/2030","qty":"5 vial","bill":"918366-บริจาค","date":"2026-11-16","val":0}],"agg":[{"code":"1000169","name":"LidocaineHCL 2% ,50ml","qty":"75 vial","val":2100,"lots":1,"bills":2}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"138.05/2570","company":"DKSH","status":"ยกเลิก","issued":"2026-11-10","ageDays":null,"total":3950.16,"recv":0,"missing":0,"state":"ยกเลิก","ordered":[{"name":"Tetracaine hydrochloride ED"},{"name":"Amoxy susp 250mg"}],"text":"Tetracaine hydrochloride ED Amoxy susp 250mg","bills":[],"rows":[],"agg":[],"items":{"arrived":0,"notYet":["Tetracaine hydrochloride ED","Amoxy susp 250mg"],"unknown":false}},{"po":"6.05/2570","company":"บริษัท ที.พี.ดรัก แลบบอราทอรี่ส์ (1969) จำกัด","status":null,"issued":null,"ageDays":null,"total":0,"recv":5100,"missing":0,"state":"ไม่อยู่ในระบบจัดซื้อ","ordered":[],"text":"","bills":[{"bill":"VIV126100492","date":"2026-10-09","value":5100,"pending":false}],"rows":[{"code":"1152002","name":"Cefazolinsodium 1gm","lot":"136054","exp":"21/02/2029","qty":"300 vial","bill":"VIV126100492","date":"2026-10-09","val":5100}],"agg":[{"code":"1152002","name":"Cefazolinsodium 1gm","qty":"300 vial","val":5100,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"1.05/2570","company":"บริษัท โปลิฟาร์ม จำกัด","status":null,"issued":null,"ageDays":null,"total":0,"recv":8300,"missing":0,"state":"ไม่อยู่ในระบบจัดซื้อ","ordered":[],"text":"","bills":[{"bill":"IVB-69013135","date":"2026-10-08","value":8300,"pending":false}],"rows":[{"code":"1650101","name":"ClotrimazoleCream 1%w/w , 5gm","lot":"60977","exp":"24/04/2029","qty":"1,000 หลอด","bill":"IVB-69013135","date":"2026-10-08","val":6500},{"code":"1000119","name":"Doxycycline 100mg","lot":"60503","exp":"14/05/2028","qty":"4 กล่อง (500 เม็ด)","bill":"IVB-69013135","date":"2026-10-08","val":1800}],"agg":[{"code":"1650101","name":"ClotrimazoleCream 1%w/w , 5gm","qty":"1,000 หลอด","val":6500,"lots":1,"bills":1},{"code":"1000119","name":"Doxycycline 100mg","qty":"4 กล่อง (500 เม็ด)","val":1800,"lots":1,"bills":1}],"items":{"arrived":2,"notYet":[],"unknown":false}},{"po":"2.05/2570","company":"องค์การเภสัชกรรม","status":null,"issued":null,"ageDays":null,"total":0,"recv":10000,"missing":0,"state":"ไม่อยู่ในระบบจัดซื้อ","ordered":[],"text":"","bills":[{"bill":"3001270359","date":"2026-10-08","value":10000,"pending":false}],"rows":[{"code":"1000001","name":"Triamcinoloneacetonide 0.1%cream ,5gm","lot":"G690121","exp":"31/05/2029","qty":"1,000 หลอด","bill":"3001270359","date":"2026-10-08","val":10000}],"agg":[{"code":"1000001","name":"Triamcinoloneacetonide 0.1%cream ,5gm","qty":"1,000 หลอด","val":10000,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}},{"po":"3.05/2570","company":"บริษัท แคสป้า ฟาร์มาซูติคอล (ประเทศไทย) จำกัด","status":null,"issued":null,"ageDays":null,"total":0,"recv":5885,"missing":0,"state":"ไม่อยู่ในระบบจัดซื้อ","ordered":[],"text":"","bills":[{"bill":"B69100043","date":"2026-10-08","value":5885,"pending":false}],"rows":[{"code":"1000044","name":"BenzathineBenzylpenicillin 1.2MU","lot":"31100226","exp":"05/02/2029","qty":"100 vial","bill":"B69100043","date":"2026-10-08","val":5885}],"agg":[{"code":"1000044","name":"BenzathineBenzylpenicillin 1.2MU","qty":"100 vial","val":5885,"lots":1,"bills":1}],"items":{"arrived":1,"notYet":[],"unknown":false}}]};
+const ST = { NONE: 'ยังไม่มาส่ง', PART: 'มาบางส่วน', DONE: 'มาครบตามยอด', CANCEL: 'ยกเลิก', OUT: 'ไม่อยู่ในระบบจัดซื้อ' };
+const PILL = { [ST.NONE]: 's-none', [ST.PART]: 's-part', [ST.DONE]: 's-done', [ST.CANCEL]: 's-cancel', [ST.OUT]: 's-out' };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const baht = (n) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const be = (iso) => { if (!iso) return '-'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${+y + 543}`; };
+const beShort = (iso) => { if (!iso) return '-'; const [y, m, d] = iso.split('-'); return `${d}/${m}/${String(+y + 543).slice(2)}`; };
+const nq = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+// open = กาง "ดูราย lot" · flip = การ์ดที่ผู้ใช้กดกลับด้านจากค่าเริ่ม (ค่าเริ่ม: ย่อ · ค้นด้วยชื่อยา = กาง)
+const S = { dev: 'pc', chip: 'open', open: new Set(), flip: new Set() };
+const icon = { right: '<svg class="i" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>', chev:'<svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>', up: '<svg class="i" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>', ok: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M20 6 9 17l-5-5"/></svg>', q: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>' };
+
+const CHIPS = [
+  ['open', 'ยังไม่ครบ', c => c.state === ST.NONE || c.state === ST.PART, s => `ยังไม่มา ${s.none} · มาบางส่วน ${s.partial}`],
+  ['done', 'ครบแล้ว', c => c.state === ST.DONE],
+  ['all', 'ทั้งหมด', c => c.state !== ST.OUT],
+  ['out', 'ไม่อยู่ในระบบจัดซื้อ', c => c.state === ST.OUT],
+];
+const count = { open: D.summary.none + D.summary.partial, done: D.summary.complete, all: D.summary.total - D.summary.untracked, out: D.summary.untracked };
+
+function match(c, q) {
+  const n = nq(q);
+  if (!n) return 'x';
+  if (nq(c.po).includes(n)) return 'po';
+  if (nq(c.company).includes(n) || c.bills.some(b => nq(b.bill).includes(n))) return 'meta';
+  if (c.rows.some(r => nq(r.name).includes(n) || nq(r.code) === n)) return 'drug';
+  if (n.length >= 3 && nq(c.text).includes(n)) return 'drug-text';
+  return null;
+}
+
+// ส่วนบนของการ์ด = นับเป็นรายการยา (user ขอแทนมูลค่า 01/12/2569) · ยอดเงินเหลือบรรทัดเล็กไว้ตรวจซ้ำ
+function itemsHtml(c) {
+  if (c.state === ST.OUT || c.state === ST.CANCEL) return moneyHtml(c);
+  const it = c.items;
+  const a = it.arrived, n = it.notYet.length + (it.unknown ? 1 : 0), total = a + n;
+  const money = `<div class="msm">ยอดเงิน มาแล้ว <span class="num">${baht(c.recv)}</span> จาก <span class="num">${baht(c.total)}</span> บาท</div>`;
+  if (c.state === ST.DONE) {
+    return `<div class="items"><div class="ih"><b>ยาใน PO ${a} รายการ</b><span class="ok">มาครบแล้ว</span></div><div class="seg2" role="img" aria-label="มาครบ"><i class="g" style="flex:1"></i></div>${money}</div>`;
+  }
+  const segs = (a ? `<i class="g" style="flex:${a}"></i>` : '') + (n ? `<i class="y" style="flex:${n}"></i>` : '');
+  const nyNames = it.notYet.map(esc).join(' · ') + (it.unknown ? `${it.notYet.length ? ' · ' : ''}<span class="unk">ระบุชื่อไม่ได้ — ชื่อที่จัดซื้อพิมพ์ติดกัน กด &gt; ดูชื่อที่จัดซื้อพิมพ์</span>` : '');
+  return `<div class="items"><div class="ih"><b>ยาใน PO ${total} รายการ</b></div>
+    <div class="seg2" role="img" aria-label="มาแล้ว ${a} จาก ${total} รายการ">${segs}</div>
+    <div class="cnt"><span class="g">มาแล้ว <b>${a}</b> รายการ</span><span class="y">ยังไม่มา <b>${n}</b> รายการ</span></div>
+    ${n ? `<div class="ny"><span>ยังไม่มา:</span> ${nyNames}</div>` : ''}
+    ${money}</div>`;
+}
+
+function moneyHtml(c) {
+  if (c.state === ST.OUT) return `<div class="money"><div class="line"><span>มูลค่าบิลที่มา</span><b>${baht(c.recv)}</b></div><div class="miss none">ไม่มียอด PO ให้เทียบ (ไม่อยู่ในระบบจัดซื้อ)</div></div>`;
+  if (c.state === ST.CANCEL) return `<div class="money"><div class="line"><span>ยอด PO</span><b>${baht(c.total)}</b></div><div class="miss none">PO ถูกยกเลิกในระบบจัดซื้อ</div></div>`;
+  const pct = c.total > 0 ? Math.min(100, c.recv / c.total * 100) : 0;
+  const col = c.state === ST.DONE ? 'var(--em-bar)' : 'var(--amber-bar)';
+  const tail = c.state === ST.DONE ? '<div class="miss ok">ครบตามยอด PO</div>'
+    : c.state === ST.NONE ? `<div class="miss">ยังไม่มีบิลเลย · ขาดทั้ง PO</div>`
+    : `<div class="miss">ขาดอีก <span class="num">${baht(c.missing)}</span> บาท</div>`;
+  return `<div class="money"><div class="line"><span>มาแล้ว <b>${baht(c.recv)}</b></span><span>ยอด PO <b>${baht(c.total)}</b></span></div><div class="bar" role="img" aria-label="มาแล้ว ${Math.round(pct)}%"><i style="width:${pct}%;background:${col}"></i></div>${tail}</div>`;
+}
+
+function billsHtml(c) {
+  if (!c.bills.length) return `<div class="bills"><div class="h">บิลที่มาแล้ว</div><div class="nobill">ยังไม่มีบิล</div></div>`;
+  return `<div class="bills"><div class="h">บิลที่มาแล้ว ${c.bills.length} บิล</div>${c.bills.map(b => `<div class="bill"><span class="mono">${esc(b.bill || '(ไม่มีเลขบิล)')}</span><span class="d">${beShort(b.date)}</span><span class="num">${baht(b.value)}</span>${b.pending ? '<span class="wait">รอตรวจรับ</span>' : ''}</div>`).join('')}</div>`;
+}
+
+// ยาที่มาแล้ว = จากบิลจริง รวมต่อรหัสยา (ทุก lot ทุกบิลใน PO) · แถบ = สัดส่วนมูลค่าต่อยอด PO
+function arrivedHtml(c) {
+  if (!c.agg.length) return `<div class="h">ยาที่มาแล้ว</div><div class="nobill">ยังไม่มียามาจาก PO นี้</div>`;
+  const base = c.total > 0 ? c.total : c.recv;
+  return `<div class="h">ยาที่มาแล้ว ${c.agg.length} รายการ <span>· จากบิลที่ลงชีทรับยา</span></div><div class="agg">${c.agg.map(a => {
+    const pct = base > 0 ? Math.min(100, a.val / base * 100) : 0;
+    return `<div class="ag"><div class="an"><span class="nm">${esc(a.name)}</span><span class="cd">${esc(a.code)}${a.lots > 1 ? ` · ${a.lots} lot` : ''}${a.bills > 1 ? ` · ${a.bills} บิล` : ''}</span></div><div class="aq num">${esc(a.qty)}</div><div class="av"><span class="num">${baht(a.val)} บาท</span><span class="mini"><i style="width:${pct}%"></i></span></div></div>`;
+  }).join('')}</div>`;
+}
+
+function drugsHtml(c, via) {
+  const viaTag = via === 'drug-text' ? '<span class="via">คำที่ค้นอยู่ในชื่อที่จัดซื้อพิมพ์ แต่ยังไม่มีในบิล</span>' : '';
+  const body = arrivedHtml(c)
+    + (c.ordered.length ? `<div class="h">ชื่อที่จัดซื้อพิมพ์ใน PO <span>· ไว้อ้างอิง ไม่ได้ใช้ตัดสินว่ามาครบ</span>${viaTag}</div><div class="otext">${esc(c.ordered.map(o => o.name).join(' · '))}</div>` : '');
+  const n = c.rows.length;
+  const open = S.open.has(c.po);
+  const btn = n ? `<button type="button" class="more" data-po="${esc(c.po)}" aria-expanded="${open}">${open ? icon.up + 'ซ่อนราย lot' : icon.chev + `ดูราย lot (${n} แถว)`}</button>` : '';
+  const table = n && open ? `<div class="rows"><table><thead><tr><th>ยา</th><th>Lot · EXP</th><th class="r">จำนวน</th><th>บิล · วันรับ</th><th class="r">มูลค่า</th></tr></thead><tbody>${c.rows.map(r => `<tr><td class="c-nm"><div class="nm">${esc(r.name)}</div><div class="cd">${esc(r.code)}</div></td><td class="c-lot"><span class="mono">${esc(r.lot)}</span> · ${esc(r.exp)}</td><td class="c-qty r num">${esc(r.qty)}</td><td class="c-bill"><span class="mono">${esc(r.bill)}</span> · ${beShort(r.date)}</td><td class="c-val r num">${baht(r.val)} บาท</td></tr>`).join('')}</tbody></table></div>` : '';
+  return `<div class="drugs">${body}${btn}${table}</div>`;
+}
+
+function cardHtml({ c, via }) {
+  const age = c.ageDays != null ? ` · <span class="${c.ageDays > 30 ? 'age-hi' : ''}">ค้าง ${c.ageDays} วัน</span>` : '';
+  const sys = c.status && c.status !== c.state ? `<div class="meta">ระบบจัดซื้อ: ${esc(c.status)}</div>` : '';
+  const auto = via === 'drug' || via === 'drug-text';
+  const expanded = auto !== S.flip.has(c.po);
+  return `<article class="card"><div class="top" data-po="${esc(c.po)}">
+    <div><div class="po"><button type="button" class="exp" data-po="${esc(c.po)}" aria-expanded="${expanded}" aria-label="${expanded ? 'ย่อ' : 'กาง'}รายละเอียด PO ${esc(c.po)}">${icon.right}</button><strong>PO ${esc(c.po)}</strong><span class="pill ${PILL[c.state]}">${esc(c.state)}</span></div>
+      <div class="co">${esc(c.company)}</div>
+      <div class="meta">${c.issued ? 'ออก PO ' + be(c.issued) : 'ไม่มีวันออก PO'}${age}</div>${sys}</div>
+    ${itemsHtml(c)}
+    ${billsHtml(c)}
+  </div>${expanded ? drugsHtml(c, via) : ''}</article>`;
+}
+
+function render() {
+  const q = document.getElementById('q').value;
+  const s = D.summary;
+  document.getElementById('src').textContent = `ข้อมูล PO จากระบบติดตามการสั่งซื้อ ณ ${D.importedAt} · ยอดที่มา = มูลค่ารวมภาษีของบิลในชีทรับยาที่ใส่เลข PO นี้`;
+  document.getElementById('chips').innerHTML = CHIPS.map(([k, label, , sub]) => `<button type="button" class="chip" data-k="${k}" aria-pressed="${S.chip === k}">${label} <b>${count[k]}</b>${sub ? `<span class="sub">${sub(s)}</span>` : ''}</button>`).join('');
+  const f = CHIPS.find(x => x[0] === S.chip)[2];
+  let hits = D.cards.filter(f).map(c => ({ c, via: match(c, q) })).filter(x => x.via);
+  if (S.chip === 'open') hits.sort((a, b) => (b.c.ageDays ?? 0) - (a.c.ageDays ?? 0));
+  const L = document.getElementById('list');
+  const shown = S.chip === 'open' ? null : `<p class="note">mockup ตัดมาแค่ ${D.cards.filter(f).length} จาก ${count[S.chip]} ใบ · ในแอปแสดงทีละ 20 ใบ + ปุ่มโหลดเพิ่ม</p>`;
+  L.innerHTML = hits.length ? hits.map(cardHtml).join('') + (shown || '')
+    : `<div class="empty">ไม่พบ PO ที่ตรงกับ "${esc(q)}" ในชิปนี้ · ลองชิป "ทั้งหมด"</div>`;
+}
+
+document.getElementById('q').addEventListener('input', () => { S.flip.clear(); render(); });
+document.getElementById('chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; S.chip = b.dataset.k; render(); });
+document.getElementById('list').addEventListener('click', e => {
+  const t = e.target.closest('.more') ? null : e.target.closest('.top');
+  if (t) { const p = t.dataset.po; S.flip.has(p) ? S.flip.delete(p) : S.flip.add(p); render(); return; }
+  const b = e.target.closest('.more'); if (!b) return; const p = b.dataset.po; S.open.has(p) ? S.open.delete(p) : S.open.add(p); render();
+});for (const [id, key] of [['dev', 'dev']]) {
+  document.getElementById(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S[key] = b.dataset.v;
+    document.querySelectorAll(`#${id} button`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    document.getElementById('screen').classList.toggle('phone', S.dev === 'phone');
+    render();
+  });
+}
+S.open.add('100.05/2570');
+render();
+}
+</script>
