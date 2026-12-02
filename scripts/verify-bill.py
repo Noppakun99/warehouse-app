@@ -34,10 +34,10 @@ def po_key(p):
 
 
 def co_key(s):
-    s = str(s or '').replace('ํา', 'ำ')  # จํากัด → จำกัด
+    s = str(s or '').replace('ํา', 'ำ').replace('์', '')  # จํากัด → จำกัด · ทะเบียนพิมพ์การันต์ตก (เบอรลี่ ยุคเกอร = เบอร์ลี่ ยุคเกอร์)
     s = re.sub(r'บริษัท|ห้างหุ้นส่วนจำกัด|หจก\.?|จำกัด|\(มหาชน\)|\(สำนักงานใหญ่\)', ' ', s)
     s = re.sub(r'[\s.,()ฯ\-]', '', s).lower()
-    return 'องค์การเภสัชกรรม' if s in ('gpo', 'อภ') else s
+    return 'องคการเภสัชกรรม' if s in ('gpo', 'อภ') else s  # ไม่มีการันต์ เพราะตัดออกข้างบนแล้ว
 
 
 def same_co(a, b):
@@ -62,7 +62,8 @@ rnd, rnd_no, sec, seq = '', 0, '', None
 for r in range(1, rs.max_row + 1):
     a, b, c, d, e, f, g = (rs.cell(r, i).value for i in range(1, 8))
     m = re.search(r'\d{1,2}/\d{1,2}/\d{2,4}', str(a or ''))
-    if m and 'เวชภัณฑ์' in str(a):
+    # หัวรอบมี 2 แบบ: "เวชภัณฑ์ยา 11/11/69" · "วันที่ ส่งเอกสาร 02/12/69" (รอบนี้ไม่มีหัวเวชภัณฑ์ยา — 02/12/2569 เคยสืบหมวดมิใช่ยาจากรอบก่อน)
+    if m and ('เวชภัณฑ์' in str(a) or 'ส่งเอกสาร' in str(a)):
         rnd, rnd_no, sec, seq = m.group(), rnd_no + 1, '', None
         continue
     if str(d or '').strip() == 'มิใช่ยา' and e in (None, ''):
@@ -70,7 +71,7 @@ for r in range(1, rs.max_row + 1):
         continue
     if str(e or '').strip() in ('เลขที่ บิล', 'เลขที่บิล') or str(d or '').strip() == 'บริษัท':
         continue
-    if 'ยอดรวม' in str(e or '') and isinstance(f, (int, float)):
+    if re.search(r'ยอดรวม|รวมยอด', str(e or '')) and isinstance(f, (int, float)):
         typed_sub.append(f)
         continue
     if isinstance(a, (int, float)) and not isinstance(a, bool):
