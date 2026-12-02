@@ -404,16 +404,18 @@ const TABS = [
   { id: 'verify',   label: 'ตรวจสูตร',             icon: ShieldAlert },
 ];
 
-export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search', onGoBack, canGoBack, initialPurchaseQuery = null, onInitialPurchaseUsed }) {
+export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search', onGoBack, canGoBack, initialPurchaseQuery = null, initialAnalysisQuery = null, onInitialPurchaseUsed }) {
   // จากป้าย "แจ้งซื้อแล้ว" ในบัตรยา → แท็บแจ้งซื้อแล้วกรองยาตัวนั้น · อ่านครั้งเดียวแล้วล้าง (กดเมนูครั้งหน้าไม่ค้างตัวกรอง)
+  // initialAnalysisQuery = จากการ์ดเรท 0 ในบัตรยา → แท็บวิเคราะห์สั่งซื้อค้นรหัสนั้นไว้ (#14)
   const [purchaseQuery] = useState(initialPurchaseQuery || '');
-  useEffect(() => { if (initialPurchaseQuery) onInitialPurchaseUsed?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (initialPurchaseQuery || initialAnalysisQuery) onInitialPurchaseUsed?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ── Filters / control state ──
   const [statsFrom, setStatsFrom] = useState(isoMonthsAgo(4));
   const [statsTo,   setStatsTo]   = useState(isoPrevMonthEnd());
   const [excludedMonth, setExcludedMonth] = useState('');
   const [leadDefault,   setLeadDefault]   = useState(DEFAULT_LEAD_TIME);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialAnalysisQuery || '');
+  const [pinnedCode] = useState(initialAnalysisQuery); // ยังไม่แก้คำค้น = ตรงรหัสเป๊ะ (รหัสสั้น 82 ติดยาอื่น)
   const [statusFilter, setStatusFilter] = useState(null);
   const [drugNames, setDrugNames] = useState([]);
 
@@ -617,12 +619,14 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
     return result.rows.filter(r => {
       if (statusFilter && r.status !== statusFilter) return false;
       if (q) {
-        const hit = (r.code || '').toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q);
+        const hit = search === pinnedCode
+          ? codeKey(r.code) === codeKey(pinnedCode)
+          : (r.code || '').toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
     });
-  }, [result, search, statusFilter]);
+  }, [result, search, pinnedCode, statusFilter]);
 
   // Status counts (always from unfiltered)
   const statusCounts = useMemo(() => {

@@ -155,7 +155,7 @@ function ColResizeGrip({ id, width, onResize, onReset }) {
   );
 }
 
-export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, canGoBack }) {
+export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, canGoBack, initialSearch = null, onInitialSearchUsed }) {
   const isStaff = role === 'staff' || role === 'admin';
   const [inventory, setInventory] = useState(initialInventory);
   // ระหว่างโหลด inventory ว่าง → ห้ามโชว์ "ยังไม่มีข้อมูลในคลัง" (บนมือถือค้างหลายวินาที ดูเหมือนข้อมูลหาย)
@@ -167,7 +167,18 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
   const [_logFileName, setLogFileName] = useState('');
   const [logUpdateDate, setLogUpdateDate] = useState(null);
 
-  const [searchTerm, setSearchTerm] = useState('');
+  // จากปุ่ม "ดูในแผนผัง" ในบัตรยา (#12) — ค้นรหัสนั้นไว้ อ่านครั้งเดียวแล้วล้าง · โหลดคลังเสร็จเลื่อนไปช่องแรกที่ไฮไลต์
+  const [searchTerm, setSearchTerm] = useState(initialSearch || '');
+  // คำค้นยังเป็นรหัสที่ส่งมา = ตรงรหัสเป๊ะเท่านั้น — รหัสสั้น (82, 100) เป็นส่วนหนึ่งของรหัส/lot/บิลยาอื่นเป็นร้อยชนิด · พิมพ์ค้นเอง = ค้นบางส่วนเหมือนเดิม
+  const [pinnedCode] = useState(initialSearch);
+  const pinCode = pinnedCode && searchTerm === pinnedCode ? pinnedCode : null;
+  const jumpToHitRef = useRef(!!initialSearch);
+  useEffect(() => { if (initialSearch) onInitialSearchUsed?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!invLoaded || !jumpToHitRef.current) return;
+    jumpToHitRef.current = false;
+    setTimeout(() => document.querySelector('[data-slot-hit="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+  }, [invLoaded]);
   const [activeZone,      setActiveZone]      = useState(null);   // null = ทุกโซน (ผังรวม) · 'A'… = โซนเดียว · '__other__' = พื้นที่อื่น
   const [hideEmptySlots,  setHideEmptySlots]  = useState(false);
   const [typeFilter,      setTypeFilter]      = useState('');     // '' = ทุกชนิด (กรองชนิดยา เช่น Herb)
@@ -488,13 +499,13 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       items.forEach((item, idx) => {
         const qty = parseFloat(String(item.qty || '0').replace(/,/g, '')) || 0;
         if (qty === 0) return; // ซ่อน qty=0 เหมือนแผนผัง
-        if (
+        if (pinCode ? item.code === pinCode : (
           item.name.toLowerCase().includes(term) ||
           (item.code && item.code.toLowerCase().includes(term)) ||
           (item.lot && normalizeLotSearch(item.lot.toLowerCase()).includes(lotTerm)) ||
           loc.toLowerCase().includes(term) ||
           (item.invoice && item.invoice.toLowerCase().includes(term))
-        ) {
+        )) {
           results.push({ ...item, location: loc, originalIndex: idx });
         }
       });
@@ -511,7 +522,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     });
 
     return results;
-  }, [inventory, searchTerm]);
+  }, [inventory, searchTerm, pinCode]);
 
   // ยาที่ค้นเจอแต่ถูก "ตัดออกจากบัญชี" — เตือนว่าห้ามสั่งเพิ่ม + ต้องปิด code ใน HosXP
   // สแกนจาก inventory ทั้งหมด ไม่ใช่ searchResults เพราะ searchResults ซ่อน qty=0
@@ -525,12 +536,12 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     Object.entries(inventory).forEach(([loc, items]) => {
       items.forEach(item => {
         if (!(item.receiveStatus && String(item.receiveStatus).includes('ตัดออก'))) return;
-        const hit =
+        const hit = pinCode ? item.code === pinCode : (
           item.name.toLowerCase().includes(term) ||
           (item.code && item.code.toLowerCase().includes(term)) ||
           (item.lot && normalizeLotSearch(item.lot.toLowerCase()).includes(lotTerm)) ||
           loc.toLowerCase().includes(term) ||
-          (item.invoice && item.invoice.toLowerCase().includes(term));
+          (item.invoice && item.invoice.toLowerCase().includes(term)));
         if (!hit) return;
         const key = (item.code || item.name || '').toLowerCase();
         const qty = parseFloat(String(item.qty || '0').replace(/,/g, '')) || 0;
@@ -540,7 +551,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       });
     });
     return [...byCode.values()];
-  }, [inventory, searchTerm]);
+  }, [inventory, searchTerm, pinCode]);
 
   // ไม่มีปุ่มปิด — เตือนค้างไว้ตราบใดที่ยังค้นคำนี้ และกลับมาค้นใหม่ต้องเจอทุกครั้ง
   // (เดิมมีปุ่ม X + dismiss state แต่ผู้ใช้ขอให้ค้างเสมอ กันพลาดสั่งซื้อ/เบิกซ้ำ)
@@ -603,6 +614,8 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
 
   const isMatch = useCallback((locationId) => {
     if (!searchTerm) return false;
+    // เฉพาะช่องที่ยังมีของ — ไม่งั้นเลื่อนไปช่องที่จ่ายหมดแล้ว
+    if (pinCode) return itemsAt(locationId).some(item => item.code === pinCode && (parseFloat(String(item.qty || '0').replace(/,/g, '')) || 0) > 0);
     const term = searchTerm.toLowerCase();
     if (locationId.toLowerCase().includes(term)) return true;
     
@@ -616,7 +629,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       );
     }
     return false;
-  }, [searchTerm, itemsAt]);
+  }, [searchTerm, pinCode, itemsAt]);
 
   // ชนิดยาที่มีจริงในคลัง + จำนวนรายการ — derive จาก inventory ไม่ hardcode
   // (import ชนิดใหม่เข้ามาแล้วขึ้นใน dropdown เอง ไม่ต้องแก้โค้ด)

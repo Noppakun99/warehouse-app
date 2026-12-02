@@ -231,7 +231,8 @@ export default function AppRoot() {
   } else {
     switch (page) {
       case 'inventory':
-        content = <App key={subKey} onBackToDashboard={() => setPage('dashboard')} onRefresh={refreshPage} onNavigate={setPage} role={auth.role} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <App key={subKey} onBackToDashboard={() => setPage('dashboard')} onRefresh={refreshPage} onNavigate={setPage} role={auth.role} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
+          initialSearch={historySearchFor('inventory')} onInitialSearchUsed={clearHistoryTarget} />;
         break;
       case 'requisition':
       case 'requisition-history':
@@ -295,7 +296,7 @@ export default function AppRoot() {
       case 'reorder-analysis': // จาก Dashboard (ยาหมดสต็อก / ต่ำกว่า Safety Stock) → แท็บวิเคราะห์สั่งซื้อ — ไม่มีในเมนู
         // เมนู "ระบบการสั่งซื้อยา" ('reorder') เปิดแท็บค้นยา · สรุปรับ-เบิก (14/11/2569)
         content = <ReorderApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab={{ 'reorder-purchase': 'purchase', 'reorder-analysis': 'analysis' }[page] || 'search'} onGoBack={goBack} canGoBack={canGoBack}
-          initialPurchaseQuery={historyDrugFor('reorder-purchase')} onInitialPurchaseUsed={clearHistoryTarget} />;
+          initialPurchaseQuery={historyDrugFor('reorder-purchase')} initialAnalysisQuery={historyDrugFor('reorder-analysis')} onInitialPurchaseUsed={clearHistoryTarget} />;
         break;
       case 'ledger':
         content = <StockLedgerApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;

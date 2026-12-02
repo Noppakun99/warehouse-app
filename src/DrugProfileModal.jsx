@@ -416,6 +416,20 @@ export default function DrugProfileModal({ code, isStaff, onClose, onOpenStockCa
                         {p.rate.avgMonth > 0 ? <>{fmtNum(p.rate.avgMonth)} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{packUnitLabel(p.rate.unit)}/เดือน</span></> : <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">ไม่มีการเบิกในช่วงนี้</span>}
                       </p>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500">เฉลี่ย {p.rate.monthLabel} ({p.rate.months.length} เดือนที่ปิดงวดแล้ว)</p>
+                      {/* เรท 0 → บอกครั้งเบิกล่าสุดแทน (#14 02/12/2569) */}
+                      {p.rate.avgMonth === 0 && (
+                        <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 break-words">
+                          {dh.lastUsage
+                            ? <>เบิกล่าสุด {fmtIsoTh(dh.lastUsage.date)} · {fmtNum(dh.lastUsage.qty)} {packUnitLabel(dh.lastUsage.unit)} · {dh.lastUsage.department}</>
+                            : 'ยังไม่มีการเบิกใช้'}
+                        </p>
+                      )}
+                      {p.rate.avgMonth === 0 && isStaff && onOpenHistory && (
+                        <button type="button" onClick={() => onOpenHistory('reorder-analysis', code)}
+                          className="mt-0.5 -ml-1 inline-flex items-center gap-0.5 rounded-lg px-1 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors">
+                          ดูในหน้าวิเคราะห์สั่งซื้อ <ChevronRight size={12} />
+                        </button>
+                      )}
                     </div>
                     <div className="bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2">
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 font-bold inline-flex items-center gap-1"><CalendarClock size={12} /> คงอยู่ได้อีก</p>
@@ -428,9 +442,18 @@ export default function DrugProfileModal({ code, isStaff, onClose, onOpenStockCa
 
               {/* ราย lot */}
               <div className="mt-4 border-t border-slate-100 dark:border-slate-800">
-                <p className="px-4 pt-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  ราย lot ({p.lots.length}) — เรียงตามวันหมดอายุ
-                </p>
+                <div className="px-4 pt-3 flex items-center justify-between gap-2">
+                  <p className="min-w-0 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    ราย lot ({p.lots.length}) — เรียงตามวันหมดอายุ
+                  </p>
+                  {/* #12 — เปิดหน้าแผนผังค้นรหัสนี้ เลื่อนไปช่องที่เก็บ (ทุก role) */}
+                  {p.lots.length > 0 && onOpenHistory && (
+                    <button type="button" onClick={() => onOpenHistory('inventory', null, code)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors">
+                      <MapPin size={12} /> ดูในแผนผัง
+                    </button>
+                  )}
+                </div>
                 {p.lots.length === 0 ? (
                   <p className="px-4 py-4 text-sm text-slate-400">ไม่มี lot ที่มีของ</p>
                 ) : (
