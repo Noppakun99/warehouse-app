@@ -49,11 +49,9 @@ import AppShell           from './AppShell';
 import DrugProfileModal   from './DrugProfileModal';
 import CompanyPolicyApp   from './CompanyPolicyApp';
 import DeadStockApp       from './DeadStockApp';
-import { printInspectWorksheet } from './lib/inspectWorksheet';
-import { printReturnForm, printVendorExchangeForm } from './lib/returnForm';
-import { printExchangeOutForm, printExchangeInForm, printExchangePair } from './lib/vendorExchangeCycle';
-import { printExpiryDispositionForm, printDestroyForm } from './lib/expiryDispositionForm';
-import { printLoanOutForm, printLoanReturnForm } from './lib/drugLoanForm';
+import { printReturnForm } from './lib/returnForm';
+import { printExchangePair } from './lib/vendorExchangeCycle';
+import { printDestroyForm } from './lib/expiryDispositionForm';
 import { printAfterHoursForm } from './lib/afterHoursForm';
 import { printSalineReqForm, printDrugReqForm, printSupplyReqForm } from './lib/printedReqForm';
 
@@ -215,20 +213,13 @@ export default function AppRoot() {
 
   // action item ใน sidebar (เมนู "แบบฟอร์มต่างๆ") — ทำ action ไม่เปิดหน้า/ไม่เข้า navStack
   const runFormAction = (action) => {
-    if (action === 'inspectWorksheet') printInspectWorksheet();
-    else if (action === 'returnForm') printReturnForm();
-    else if (action === 'vendorExchangeForm') printVendorExchangeForm();
-    else if (action === 'expiryDisposition') printExpiryDispositionForm();
+    if (action === 'returnForm') printReturnForm();
     else if (action === 'destroyForm') printDestroyForm();
     else if (action === 'afterHoursForm') printAfterHoursForm();
     else if (action === 'drugReqForm') printDrugReqForm();
     else if (action === 'salineReqForm') printSalineReqForm();
     else if (action === 'supplyReqForm') printSupplyReqForm();
-    else if (action === 'loanOutForm') printLoanOutForm();
-    else if (action === 'loanReturnForm') printLoanReturnForm();
     else if (action === 'exchangePair') printExchangePair();
-    else if (action === 'exchangeOutForm') printExchangeOutForm();
-    else if (action === 'exchangeInForm') printExchangeInForm();
   };
 
   // early-return หลัง hooks ทั้งหมด (Rules of Hooks) — prototype ?v2

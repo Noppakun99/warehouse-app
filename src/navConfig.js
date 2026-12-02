@@ -7,7 +7,7 @@ import {
   Package, Database, RotateCcw, TrendingUp, TrendingDown,
   Activity, ShoppingCart, ClipboardList, Users, BarChart3, Layers,
   FileText, ClipboardCheck, Send, ScanLine, ListChecks, Building2,
-  Undo2, CalendarClock, Trash2, HandCoins, ScrollText, ArrowLeftRight, CalendarDays, Thermometer,
+  Undo2, Trash2, ScrollText, ArrowLeftRight, CalendarDays, Thermometer,
   MessageSquare, Settings2, Clock, Droplet, Pill, Hourglass, BookOpen, SmilePlus,
 } from 'lucide-react';
 
@@ -59,19 +59,15 @@ export const NAV_GROUPS = [
       {
         key: 'forms', icon: FileText, title: 'แบบฟอร์มต่างๆ', c: 'slate', roles: ['requester', 'staff', 'admin'],
         children: [
-          { action: 'inspectWorksheet', icon: ClipboardCheck, title: 'ฟอร์มตรวจรับ', c: 'emerald', roles: ['requester', 'staff', 'admin'] },
+          // ถอด 6 ใบที่คลังไม่ได้ใช้ (01/12/2569 user สั่ง · หลักฐานใน docs/architecture/navigation-shell.md):
+          //   ฟอร์มตรวจรับ · ใบสำรวจยาหมดอายุ · ใบส่งคืนบริษัท/ใบรับยาเปลี่ยนกลับแบบแยกใบ · ใบยืมยา/ใบคืนยาเปล่า
           { action: 'afterHoursForm',    icon: Clock,         title: 'ใบเบิกยานอกเวลา', c: 'amber', roles: ['requester', 'staff', 'admin'] },
           { action: 'drugReqForm',       icon: Pill,          title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา', c: 'sky', roles: ['requester', 'staff', 'admin'] },
           { action: 'salineReqForm',     icon: Droplet,       title: 'ใบเบิกน้ำเกลือ', c: 'sky', roles: ['requester', 'staff', 'admin'] },
           { action: 'supplyReqForm',     icon: Package,       title: 'ใบเบิกเวชภัณฑ์มิใช่ยา (ถุง/ขวด/ตลับ)', c: 'sky', roles: ['requester', 'staff', 'admin'] },
           { action: 'returnForm',        icon: Undo2,         title: 'ฟอร์มคืนยาภายใน รพ.', c: 'violet', roles: ['requester', 'staff', 'admin'] },
-          { action: 'expiryDisposition', icon: CalendarClock, title: 'ใบสำรวจยาหมดอายุ (คัดแยกปลายทาง)', c: 'orange', roles: ['staff', 'admin'] },
           { action: 'exchangePair',      icon: ArrowLeftRight, title: 'ชุดใบเปลี่ยนคืนบริษัท (ขาออก+ขาเข้า)', c: 'slate', roles: ['staff', 'admin'] },
-          { action: 'exchangeOutForm',   icon: ArrowLeftRight, title: 'ใบส่งคืนบริษัท (ขาออก)', c: 'slate', roles: ['staff', 'admin'] },
-          { action: 'exchangeInForm',    icon: ArrowLeftRight, title: 'ใบรับยาเปลี่ยนกลับ (ขาเข้า)', c: 'slate', roles: ['staff', 'admin'] },
           { action: 'destroyForm',       icon: Trash2,        title: 'ใบส่งทำลายยาหมดอายุ', c: 'rose', roles: ['staff', 'admin'] },
-          { action: 'loanOutForm',      icon: HandCoins,     title: 'ใบยืมยา (ระหว่างหน่วยงาน)', c: 'sky', roles: ['staff', 'admin'] },
-          { action: 'loanReturnForm',   icon: HandCoins,     title: 'ใบคืนยา (ตามใบยืม)', c: 'sky', roles: ['staff', 'admin'] },
         ],
       },
     ],

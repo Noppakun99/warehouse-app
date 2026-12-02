@@ -11,7 +11,7 @@
 import { openPrintView } from './openPrintView';
 
 const HOSPITAL_NAME = 'โรงพยาบาลประชาธิปัตย์';
-const REVISION = '11/11/2569';
+const REVISION = '01/12/2569';
 
 // items: [HosxpCode, รายการ, หน่วยนับ, ชนิด?] — ลำดับ "ที่" = ตำแหน่งในลิสต์ · ใบที่มี ชนิด แสดงคอลัมน์ชนิด
 const FORMS = {
@@ -42,7 +42,7 @@ const FORMS = {
       ['1460037', 'SodiumChloride0.45% 1000ml ,Nss0.45%', 'bott'],
       ['1460044', 'SodiumChloride3% 500ml', 'bott'],
       ['1500009', 'SodiumChlorideIrrigate 1000ml ,NssIrrigate', 'bott'],
-      ['1460279', 'Sterile Water for injection 1000ml ,SWI1000', '1000ml'],
+      ['1460279', 'Sterile Water for injection 1000ml ,SWI1000', 'ขวด'],
       ['1670016', 'Sterile Water for injection 10ml ,SWI10', '50amp'],
       ['1620029', 'Water for Irrigate 1000ml ,SwiIrrigate', '1000ml'],
     ],
@@ -54,7 +54,6 @@ const FORMS = {
     rowH: 20,
     blank: 5,
     items: [
-      ['1470506', 'ChlorhexidineGluconate 0.12g/100ml ,360ml ,C20', 'bott', 'Apply'],
       ['89', 'ChlorhexidineGluconate 0.12g/100ml ,250ml', 'bott', 'Apply'],
       ['1520002', 'Ethylalcohol70% ,450ml', 'bott', 'Apply'],
       ['1000151', 'Hydrogenperoxide', '450ml', 'Apply'],
@@ -99,7 +98,6 @@ const FORMS = {
       ['S014', 'ตลับยา ขนาด 30กรัม ,สีเขียว', 'ตลับ'],
       ['S015', 'ถุงหูหิ้ว ขนาด 6X14 ,1pack/ครึ่งกิโล', 'แพ็ค'],
       ['S016', 'ถุงซิบสีแดง ขนาด 10X15ซม.', 'กิโลกรัม'],
-      ['S017', 'ตลับยา ขนาด 30กรัม ,สีครีม', 'ตลับ'],
       ['S018', 'ตลับยา ขนาด 30กรัม ,สีฟ้า', 'ตลับ'],
       ['S019', 'ถุงหูหิ้ว ขนาด 6X18 ,1pack/ครึ่งกิโล', 'แพ็ค'],
       ['S020', 'ตลับยา ขนาด 10กรัม ,สีครีม+สีฟ้า', 'ตลับ'],

@@ -35,6 +35,7 @@ Single-page React app (no React Router) สำหรับระบบคลั�
 **Dead code ที่รู้ตัวแล้ว (mention ไม่ลบ ตาม Karpathy #3):**
 - `src/lib/lineChatImport.js` — มี golden test (`npm run test:linechat`) แต่**ไม่มี consumer ในแอปเลย** (grep แล้วเจอแค่ไฟล์ test)
 - `returnForm.js` → ฟอร์มคืนยาใกล้หมดอายุ ถอดจากเมนูแล้ว โค้ดยังอยู่
+- ถอดจากเมนู "แบบฟอร์มต่างๆ" 01/12/2569 (เหตุผลใน [navigation-shell.md](docs/architecture/navigation-shell.md)): `inspectWorksheet.js` ทั้งไฟล์ · `printExpiryDispositionForm` · `printExchangeOutForm`/`printExchangeInForm` (ตัว build HTML ยังใช้ใน `printExchangePair`) · `printLoanOutForm`/`printLoanReturnForm` (`printFilledLoanSlip` ยังใช้)
 
 ### AP Workflow stages (`receive_logs.ap_stage`)
 
