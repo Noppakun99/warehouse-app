@@ -259,7 +259,7 @@ export function buildDrugProfile({
     const k = `${lot}|${expKey}|${r.unit || ''}`
     let L = lotMap.get(k)
     if (!L) {
-      L = { key: k, lot, unit: r.unit || '-', qty: 0, exps: [], locations: [], zones: [], invoices: [], byInvoice: {}, rowCount: 0, pending: false }
+      L = { key: k, lot, unit: r.unit || '-', qty: 0, exps: [], locations: [], zones: [], invoices: [], byInvoice: {}, pendingByInvoice: {}, inspectedInvoices: new Set(), rowCount: 0, pending: false, pendingQty: 0 }
       lotMap.set(k, L)
     }
     L.qty += toNum(r.qty)
@@ -270,7 +270,11 @@ export function buildDrugProfile({
     L.invoices.push(r.invoice)
     const inv = String(r.invoice || '').trim()
     if (inv && inv !== '-') L.byInvoice[inv] = (L.byInvoice[inv] || 0) + toNum(r.qty)
-    if (isPendingRow(r)) L.pending = true
+    if (isPendingRow(r)) {
+      L.pending = true
+      L.pendingQty += toNum(r.qty)
+      if (inv && inv !== '-') L.pendingByInvoice[inv] = (L.pendingByInvoice[inv] || 0) + toNum(r.qty)
+    } else if (inv && String(r.receive_status || '').includes('ตรวจรับแล้ว')) L.inspectedInvoices.add(inv)
   }
 
   const lots = [...lotMap.values()].map(L => {
@@ -281,12 +285,14 @@ export function buildDrugProfile({
     const expired = daysLeft != null && daysLeft < 0
     const recv = receiveDates[`${code.toLowerCase()}|${L.lot.toLowerCase()}`] || null
     const waitDays = L.pending ? waitDaysSince(recv, t0) : null
+    const billInfo = lotBills({ lot: L.lot, qty: L.qty, byInvoice: L.byInvoice, pendingByInvoice: L.pendingByInvoice, inspectedInvoices: L.inspectedInvoices }, receiveRows)
+    billInfo.bills.forEach(b => { b.waitDays = b.pendingQty > 0 ? waitDaysSince(b.receiveDate, t0) : null })
     return {
       key: L.key, lot: L.lot, unit: L.unit, qty: round2(L.qty), rowCount: L.rowCount,
       exp: exps.join(', ') || '-', expDate, daysLeft, expired,
       locations: uniq(L.locations), zones: uniq(L.zones), invoices: uniq(L.invoices),
-      pending: L.pending, waitDays,
-      ...lotBills({ lot: L.lot, qty: L.qty, byInvoice: L.byInvoice }, receiveRows),
+      pending: L.pending, pendingQty: round2(L.pendingQty), waitDays,
+      ...billInfo,
     }
   }).sort((a, b) => {
     if (a.expDate && b.expDate) return a.expDate - b.expDate
@@ -397,7 +403,9 @@ const normLot = (s) => String(s || '').trim().toLowerCase() || '-'
 //   lot จริง → แถว receive_logs ที่ lot ตรง (รหัสถูกกรองมาแล้วตอน query)
 //   lot '-'  → จับด้วยเลขบิลของแถว inventory เท่านั้น (lot '-' ของรหัสเดียวกันมีหลายบิลข้ามปี — จับด้วย lot = ยืมบิลอื่น)
 // หลายบิล = แยกรายบิล ไม่เฉลี่ยราคา · คงเหลือรายบิลรู้ได้เฉพาะแถว inventory ที่เลขบิลตรง (ไม่ตรง = null ไม่ใช่ 0)
-export function lotBills({ lot, qty, byInvoice = {} }, receiveRows = []) {
+// รอตรวจรับรายบิล = แถว inventory ที่รอตรวจรับของเลขบิลนั้น (lot เดียวมีบิลตรวจแล้วปนบิลรอตรวจ — Lactulose 5360307 user แจ้ง 03/12/2569)
+// เรียง: บิลรอตรวจรับก่อน (รับนานสุดอยู่บน) แล้วบิลที่เหลือ ใหม่→เก่า
+export function lotBills({ lot, qty, byInvoice = {}, pendingByInvoice = {}, inspectedInvoices = [] }, receiveRows = []) {
   const invoices = new Set(Object.keys(byInvoice).map(s => s.toLowerCase()))
   const hit = lot === '-'
     ? receiveRows.filter(r => invoices.has(String(r.bill_number || '').trim().toLowerCase()))
@@ -411,19 +419,27 @@ export function lotBills({ lot, qty, byInvoice = {} }, receiveRows = []) {
       b = {
         key: k, billNumber, supplier: String(r.supplier_current || '').trim() || '-', receiveDate: r.receive_date || null,
         price: toNum(r.price_per_unit), unit: r.drug_unit || '-', purchaseType: String(r.purchase_type || '').trim() || null,
-        qtyReceived: 0, remaining: null,
+        qtyReceived: 0, remaining: null, pos: [], pendingQty: 0, inspected: false,
       }
       map.set(k, b)
     }
     b.qtyReceived += toNum(r.qty_received)
+    const po = String(r.po_number || '').trim()
+    if (po && po !== '-' && !b.pos.includes(po)) b.pos.push(po)
   }
   const bills = [...map.values()].sort((a, b) => String(b.receiveDate || '').localeCompare(String(a.receiveDate || '')))
   // คงเหลือรายบิล — แถว inventory บอกเลขบิล → ยกยอดของแถวนั้นให้บิลแรกที่เลขตรง (บิลเลขซ้ำคนละวันรับ ได้แค่ใบล่าสุด)
   let assigned = 0
   for (const [inv, q] of Object.entries(byInvoice)) {
     const b = bills.find(x => x.billNumber.toLowerCase() === inv.toLowerCase())
-    if (b) { b.remaining = round2((b.remaining || 0) + q); assigned += q }
+    if (b) {
+      b.remaining = round2((b.remaining || 0) + q); assigned += q
+      b.pendingQty = round2(b.pendingQty + (pendingByInvoice[inv] || 0))
+      if ([...inspectedInvoices].includes(inv)) b.inspected = true
+    }
   }
+  const byDate = (a, b) => String(a.receiveDate || '').localeCompare(String(b.receiveDate || ''))
+  bills.sort((a, b) => ((b.pendingQty > 0) - (a.pendingQty > 0)) || (a.pendingQty > 0 ? byDate(a, b) : byDate(b, a)))
   bills.forEach(b => { b.qtyReceived = round2(b.qtyReceived) })
   const sameUnit = uniq(bills.map(b => b.unit)).length === 1
   const prices = bills.map(b => b.price)

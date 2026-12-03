@@ -272,6 +272,24 @@ section('บิลของ lot')
   ])
   assertEq(mixed.priceRange, null, 'บิลคนละหน่วย → ไม่ทำช่วงราคา (เทียบกันไม่ได้)')
 }
+{
+  // Lactulose lot 5360307 ของจริง 03/12/2569: 2 บิล บิลเก่าตรวจรับแล้ว 92 · บิลใหม่รอตรวจรับ 150 — เดิมบัตรขึ้น "รอตรวจรับ" ทั้ง lot ไม่รู้ว่าบิลไหน
+  const inv = (bill, qty, st) => ({ code: '1000165', name: 'Lactulose', unit: 'ขวด', lot: '5360307', exp: '12/08/2029', qty, location: 'E-11', invoice: bill, receive_status: `${st}|คงไว้` })
+  const rec = (bill, po, date, qty) => ({ drug_code: '1000165', lot: '5360307', bill_number: bill, po_number: po, supplier_current: 'เกร๊ทเตอร์', receive_date: date, price_per_unit: 36.38, drug_unit: 'ขวด', qty_received: qty, purchase_type: 'การซื้อ' })
+  const rows = [inv('B8484', 92, 'ตรวจรับแล้ว'), inv('B8698', 150, 'รอตรวจรับ')]
+  const recv = [rec('B8698', '192.05/2570', '2026-11-24', 150), rec('B8484', '110.05/2570', '2026-11-20', 100), rec('B8484', '-', '2026-11-20', 0)]
+  const p = buildDrugProfile({ rows, purchaseUnit: 'ขวด', receiveDates: { '1000165|5360307': '2026-11-24' }, receiveRows: recv, today: new Date(2026, 11, 3) })
+  const l = p.lots[0]
+  assertEq(l.pendingQty, 150, 'lot รวม 242 รอตรวจรับแค่ 150')
+  assertDeep(l.bills.map(b => [b.billNumber, b.pendingQty, b.inspected, b.waitDays, b.remaining]),
+    [['B8698', 150, false, 9, 150], ['B8484', 0, true, null, 92]], 'รอตรวจรับแยกรายบิล + ตรวจรับแล้วรายบิล')
+  assertDeep(l.bills.map(b => b.pos), [['192.05/2570'], ['110.05/2570']], 'เลข PO รายบิล ("-" ไม่นับ)')
+
+  // บิลรอตรวจรับเก่ากว่าบิลตรวจแล้ว → บิลรอตรวจรับยังอยู่บน · รอ 2 บิล = รับนานสุดก่อน
+  const b = lotBills({ lot: '5360307', qty: 3, byInvoice: { X1: 1, X2: 1, X3: 1 }, pendingByInvoice: { X1: 1, X2: 1 } },
+    [rec('X3', '-', '2026-11-30', 1), rec('X2', '-', '2026-11-25', 1), rec('X1', '-', '2026-11-20', 1)])
+  assertDeep(b.bills.map(x => x.billNumber), ['X1', 'X2', 'X3'], 'เรียงบิล: รอตรวจรับก่อน (ค้างนานสุดบน) แล้วใหม่→เก่า')
+}
 
 section('เรท + คงอยู่ได้อีก (กฎหน้าวิเคราะห์สั่งซื้อ)')
 {

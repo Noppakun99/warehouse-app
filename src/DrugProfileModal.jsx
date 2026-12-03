@@ -131,6 +131,18 @@ function MiniTable({ cols, rows, rowKey }) {
 
 const priceText = (b) => (b.price > 0 ? `${fmtMoney(b.price)} บาท/${packUnitLabel(b.unit)}` : (isPurchase(b.purchaseType) ? 'ราคา 0' : b.purchaseType));
 
+// สถานะตรวจรับรายบิล — อ่านจากแถวคงคลังของบิลนั้น (ไม่มีแถว = ไม่รู้)
+function BillInspect({ b, unit }) {
+  if (b.pendingQty > 0) {
+    return (
+      <span className="font-semibold text-amber-700 dark:text-amber-300">
+        รอตรวจรับ {fmtNum(b.pendingQty)} {packUnitLabel(unit)}{b.waitDays != null ? ` · ${fmtNum(b.waitDays)} วัน` : ''}
+      </span>
+    );
+  }
+  return b.inspected ? <span className="text-emerald-700 dark:text-emerald-300">ตรวจรับแล้ว</span> : '—';
+}
+
 // บิลของ lot (CONTEXT §บัตรยา): ไม่มีบิล = บอกตรงๆ ห้ามยืมบิลอื่น · 1 บิล = บรรทัดเดียว · หลายบิล = กางรายบิล ไม่เฉลี่ยราคา
 function LotBills({ l }) {
   const [open, setOpen] = useState(false);
@@ -143,10 +155,11 @@ function LotBills({ l }) {
     return (
       <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 inline-flex items-start gap-1">
         <Receipt size={12} className="shrink-0 mt-0.5" />
-        <span>บิล {b.billNumber} · {b.supplier} · {priceText(b)} · รับ {fmtIsoTh(b.receiveDate)}</span>
+        <span>บิล {b.billNumber}{b.pos.length > 0 && ` · PO ${b.pos.join(', ')}`} · {b.supplier} · {priceText(b)} · รับ {fmtIsoTh(b.receiveDate)}</span>
       </p>
     );
   }
+  const pendingBills = bills.filter(b => b.pendingQty > 0).length;
   const pr = l.priceRange;
   const rangeText = pr ? (pr.min === pr.max ? `${fmtMoney(pr.min)} บาท/${packUnitLabel(pr.unit)}` : `${fmtMoney(pr.min)}–${fmtMoney(pr.max)} บาท/${packUnitLabel(pr.unit)}`) : 'คนละหน่วย กางดูรายบิล';
   return (
@@ -154,6 +167,7 @@ function LotBills({ l }) {
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
         className="text-xs text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center gap-1 hover:underline">
         <Receipt size={12} className="shrink-0" /> {bills.length} บิล · {rangeText}
+        {pendingBills > 0 && <span className="text-amber-700 dark:text-amber-300">· รอตรวจรับ {pendingBills} บิล</span>}
         <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
@@ -162,17 +176,17 @@ function LotBills({ l }) {
             rowKey={(b) => b.key}
             rows={bills}
             cols={[
-              { label: 'เลขที่บิล', cell: b => b.billNumber, nowrap: true },
+              { label: 'เลขที่บิล', cell: b => <>{b.billNumber}<span className="block text-slate-500 dark:text-slate-400">PO {b.pos.join(', ') || '-'}</span></> },
+              { label: 'ตรวจรับ', cell: b => <BillInspect b={b} unit={l.unit} /> },
               { label: 'วันรับ', cell: b => fmtIsoTh(b.receiveDate), nowrap: true },
               { label: 'บริษัท', cell: b => b.supplier },
               { label: 'ราคา', cell: b => priceText(b), nowrap: true },
-              { label: 'รับเข้า', cell: b => fmtNum(b.qtyReceived), num: true },
-              { label: 'หน่วย', cell: b => packUnitLabel(b.unit), nowrap: true },
+              { label: 'รับเข้า', cell: b => <>{fmtNum(b.qtyReceived)} <span className="font-normal">{packUnitLabel(b.unit)}</span></>, num: true, nowrap: true },
               { label: 'คงเหลือ', cell: b => (b.remaining == null ? '—' : fmtNum(b.remaining)), num: true },
             ]}
           />
           <p className="px-2 pb-1 text-[11px] text-slate-400 dark:text-slate-500">
-            คงเหลือรายบิลรู้ได้เฉพาะแถวคงคลังที่ระบุเลขบิล{l.unassignedQty > 0 ? ` · ไม่ระบุบิล ${fmtNum(l.unassignedQty)} ${packUnitLabel(l.unit)}` : ''}
+            เรียงบิลรอตรวจรับก่อน (ค้างนานสุดอยู่บน) แล้วบิลใหม่ไปเก่า · คงเหลือรายบิลรู้ได้เฉพาะแถวคงคลังที่ระบุเลขบิล{l.unassignedQty > 0 ? ` · ไม่ระบุบิล ${fmtNum(l.unassignedQty)} ${packUnitLabel(l.unit)}` : ''}
           </p>
         </div>
       )}
@@ -271,7 +285,7 @@ function LotRow({ l }) {
         <span className="inline-flex items-center gap-1"><MapPin size={12} className="shrink-0" /> ชั้น {l.locations.join(', ') || '-'}</span>
         {l.pending && (
           <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300">
-            <Hourglass size={11} /> รอตรวจรับ{l.waitDays != null ? ` ${fmtNum(l.waitDays)} วัน` : ''}
+            <Hourglass size={11} /> รอตรวจรับ{l.pendingQty < l.qty ? ` ${fmtNum(l.pendingQty)} จาก ${fmtNum(l.qty)} ${packUnitLabel(l.unit)}` : ''}{l.waitDays != null ? `${l.pendingQty < l.qty ? ' ·' : ''} ${fmtNum(l.waitDays)} วัน` : ''}
           </span>
         )}
       </div>

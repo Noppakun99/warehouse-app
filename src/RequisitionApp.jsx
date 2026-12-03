@@ -2118,6 +2118,8 @@ async function buildCoverHtml(req, autoPrint = true) {
     .tight .col > .blk:last-child { margin-bottom: 0; }
     .tight .ln.dt { margin-top: 10px; }
     .tight .sig { margin-top: 16px; }
+    /* แถวตารางชิดขึ้น 1px บน/ล่างก่อนแตะช่องเซ็น — ใบ 8 รายการ (ชื่อยา 2 บรรทัด 2 แถว) เกินหน้าแค่ 1.4px (user 03/12/2569) */
+    .tight table.grid td { padding-top: 1px; padding-bottom: 1px; }
     .step { display: inline-block; min-width: 1.35em; height: 1.35em; line-height: 1.3em; border: 1px solid #000; border-radius: 50%; text-align: center; font-size: 13px; font-weight: 700; margin-right: 3px; }`;
 
   // ไม่มีป้าย "ผู้เบิกลงชื่อกำกับหน้า" แล้ว (user 23/11/2569) — ท้ายกระดาษทุกหน้ามีเลขที่เบิก + หน้า n/N ผูกแผ่นอยู่แล้ว

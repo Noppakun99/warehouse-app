@@ -3143,7 +3143,7 @@ export async function fetchDrugProfile(drugCode) {
       .eq('code', code).order('location').order('id')),
     // ลำดับเดียวกับ fetchLatestReceiptInfo (ใหม่→เก่า, id ใหม่→เก่า) — latestPurchaseUnit พึ่งลำดับนี้
     pageAll(() => supabase.from('receive_logs')
-      .select('drug_code, drug_name, lot, drug_unit, receive_date, purchase_type, price_per_unit, bill_number, supplier_current, qty_received, drug_swap_policy, swap_tier_detail, swap_condition_am, swap_policy_note')
+      .select('drug_code, drug_name, lot, drug_unit, receive_date, purchase_type, price_per_unit, bill_number, po_number, supplier_current, qty_received, drug_swap_policy, swap_tier_detail, swap_condition_am, swap_policy_note')
       .eq('drug_code', code)
       .order('receive_date', { ascending: false, nullsFirst: false }).order('id', { ascending: false })),
     supabase.from('drug_reorder_config').select('exclude_status').eq('code', code).maybeSingle(),
