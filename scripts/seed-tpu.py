@@ -37,7 +37,7 @@ SENT_FILES = [  # (ไฟล์, ป้าย) — เก่า → ใหม่
 ]
 SELF_FILE = os.path.join(BOW, 'รายงาน5แฟ้ม', 'ทำเอง_4.xlsx')
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
-MASTER_SHEETS = ['Master', 'Master_ต.ค.69', 'Master_ก.ย.69']
+MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
 NON_DRUG = 'เวชภัณฑ์มิใช่ยา'
 PRIORITY = {'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4}
 

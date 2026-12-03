@@ -37,7 +37,8 @@ def po_key(p):
 
 
 def co_short(s):
-    s = re.sub(r'บริษัท|ห้างหุ้นส่วนจำกัด|จำกัด|\(มหาชน\)', ' ', str(s or ''))
+    s = str(s or '').replace('ํา', 'ำ')  # ํ+า = ำ (ทะเบียนพิมพ์แยกตัว)
+    s = re.sub(r'บริษัท|ห้างหุ้นส่วนจำกัด|จำกัด|\(มหาชน\)|\(สำนักงานใหญ่\)', ' ', s)
     return re.sub(r'\s+', ' ', s).strip()
 
 
@@ -66,7 +67,7 @@ ref = lambda: f"รอบที่ {rnd_no} ({rnd}){' มิใช่ยา' if 
 for r in range(1, rs.max_row + 1):
     a, b, c, d, e, f = (rs.cell(r, i).value for i in (1, 2, 3, 4, 5, 6))
     m_rnd = re.search(r'\d{1,2}/\d{1,2}/\d{2,4}', str(a or ''))
-    if m_rnd and 'เวชภัณฑ์' in str(a):
+    if m_rnd and re.search(r'เวชภัณฑ์|ส่งเอกสาร', str(a)):  # รอบ 5–6 พ.ย.69 หัวเป็น 'วันที่ ส่งเอกสาร …'
         rnd, rnd_no, sec, seq = m_rnd.group(), rnd_no + 1, '', None
         continue
     if str(d or '').strip() == 'มิใช่ยา' and e in (None, ''):
@@ -80,7 +81,7 @@ for r in range(1, rs.max_row + 1):
         comp, comp_cell, comp_ref = str(d).strip(), f'D{r}', ref()
     if c not in (None, ''):
         po, po_cell, po_ref = str(c).strip(), f'C{r}', ref()
-    if e in (None, '') or not isinstance(f, (int, float)) or 'ยอดรวม' in str(e):
+    if e in (None, '') or not isinstance(f, (int, float)) or re.search(r'ยอดรวม|รวมยอด', str(e)):
         continue
     bills.append(dict(row=r, bill=str(e).strip(), amt=f, comp=comp, comp_cell=comp_cell, comp_ref=comp_ref,
                       po=po, po_cell=po_cell, po_ref=po_ref, ref=ref()))
@@ -143,7 +144,7 @@ for b in bills:
         seen.add(b['po_cell'])
         reg_po, bill_po = b['po'] or '-', po_key(rr[0]['AW'])
         bill_ok = rr[0]['AW'] not in (None, '', '-')
-        bad_fmt = not re.fullmatch(r'\d+\.\d+(/\d+)?', reg_po)
+        bad_fmt = not re.fullmatch(r'(PO\s*)?\d+\.\d+(/\d+)?', str(reg_po).strip())
         if not (bad_fmt or (bill_ok and po_key(reg_po) != bill_po)):
             continue
         sys_po = sys_po_of_bill.get(bill_key(b['bill']))
