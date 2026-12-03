@@ -1,8 +1,9 @@
 // ใบเบิกออนไลน์ → ชีท 'เบิก ' (เฟส 1 ขั้น 4 · ADR-0028 · CONTEXT §ใบเบิกออนไลน์)
 // ตรรกะเลือก lot อยู่ src/lib/onlineReqPlan.js (pure) — ไฟล์นี้แค่อ่าน/เขียน DB + อ่านชีท (SheetJS อ่านอย่างเดียว)
 //
-//   node scripts/online-req.mjs --plan --file <สำเนา xlsm> --out <plan.json> [--date 2026-11-13] [--req REQ-…,REQ-…]
+//   node scripts/online-req.mjs --plan --file <สำเนา xlsm> --out <plan.json> [--date 2026-11-13] [--req REQ-…,REQ-…] [--decide "REQ|รหัส|lot:<lot> ; REQ|รหัส|<คำตัดสิน>"]
 //        → ใบ pending ที่ยังไม่ลงชีท (เฉพาะห้องยาG — pilot · ใส่ --req = ใบที่ระบุ ทุกหน่วยงาน) → แผนแถวเบิก + เลข บย. ถัดไป (ไม่เขียนอะไร)
+//          หมายเหตุผู้เบิก (รายการ/หัวใบ) ทุกข้อต้องมีคำตัดสินผ่าน --decide ก่อน — ยังไม่ตัดสิน online-req-write.ps1 ไม่ยอมเขียนชีท
 //   node scripts/online-req.mjs --writeback --plan <plan.json> [--commit]
 //        → หลังลงชีทแล้ว: receipt_no · sheet_entered_at · status approved · picked_allocation · audit
 //          ต้องรัน **ก่อน** import:master (กฎเลิกหักยอดจอง src/lib/reservation.js)
@@ -25,6 +26,7 @@ import { loadEnv, log, die, parseArgs, serialToThai } from './_shared.mjs'
 
 loadEnv()
 const { planRequisition, sheetDept, PLACEHOLDER, PILOT_DEPT } = await import('../src/lib/onlineReqPlan.js')
+const { wantsNewLot, parseDecisions, leftoverAtExpiry, preferLot } = await import('../src/lib/newLotRequest.js')
 const { normalizeCode, normalizeLot, toThaiDate } = await import('../src/lib/masterSheet.js')
 const { parseUnit } = await import('../src/lib/unitParser.js')
 
@@ -66,6 +68,39 @@ function readDispense(wb) {
   let last = 0
   for (let i = 6; i < Math.min(g.length, 12000); i++) if (txt(g[i][4]) || txt(g[i][6])) last = i + 1
   return { g, last }
+}
+
+// เรทหน่วยย่อย/วัน 90 วันก่อนวันแผนจากชีทเบิก — ไม่นับแถวที่ไม่ใช่การใช้จริง (NON_DEPARTMENTS ของ DispenseLogApp)
+const NOT_USAGE = ['เบิกเพิ่มจากความผิดพลาด', 'คืนยา', 'เบิกยาหมดอายุจากคลัง', 'เบิกเพื่อแลกเปลี่ยนคืนยา']
+function avgDayOf(g, code, date) {
+  const end = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000 + 25569
+  let sum = 0
+  for (let i = 6; i < g.length; i++) {
+    const r = g[i]
+    if (normalizeCode(r[4]) !== code || !(num(r[1]) >= end - 90 && num(r[1]) < end)) continue
+    if (NOT_USAGE.includes(txt(r[15])) || txt(r[11]) === 'บันทึกเท่านั้น') continue
+    sum += num(r[13]) * (parseUnit(txt(r[7])).packSize || 1)
+  }
+  return sum / 90
+}
+
+// หมายเหตุผู้เบิก 1 ข้อ: ขอ lot ใหม่ → แสดง lot ที่จ่ายได้ + ถ้าจ่าย lot ใหม่ lot เก่าค้างเท่าไรตอนหมดอายุ
+function printNote(n, it, pool, g, date) {
+  log(`  ${n.decision ? '✓' : '⛔ ต้องตัดสิน'} ${n.code || 'หัวใบ'} ${n.name || ''}: "${n.note}"${n.decision ? ` → ${n.decision}` : ''}`)
+  if (!n.code || !/lot|ล็อ?ต/i.test(n.note)) return
+  const t0 = new Date(date); t0.setHours(0, 0, 0, 0)
+  const lots = pool.filter(m => m.code === n.code && m.u > 0 && !m.status.includes('รอตรวจรับ') && (!m.expDate || m.expDate >= t0))
+    .map(m => { const { packSize, baseUnit } = parseUnit(m.unit); return { lot: m.lot, exp: m.exp, expDate: m.expDate, base: m.u * (packSize || 1), unit: baseUnit || m.unit } })
+  for (const l of lots) log(`      lot ${l.lot} exp ${l.exp || '-'} จ่ายได้ ${l.base} ${l.unit}`)
+  const newest = lots.filter(l => l.expDate).sort((a, b) => b.expDate - a.expDate)[0]
+  if (!newest) return
+  const want = n.lot || newest.lot
+  let need = num(it.approved_qty ?? it.requested_qty)
+  const after = preferLot([...lots].sort((a, b) => (a.expDate || Infinity) - (b.expDate || Infinity)), want)
+    .map(l => { const use = Math.min(l.base, need); need -= use; return { ...l, base: l.base - use } })
+  const avg = avgDayOf(g, n.code, date)
+  const left = leftoverAtExpiry(after, avg, t0)
+  log(`      ถ้าจ่าย lot ${want}: เรท ${avg.toFixed(2)}/วัน → ${left.length ? left.map(l => `lot ${l.lot} (exp ${l.exp}) ค้าง ${l.left} จาก ${l.base} ${l.unit} ตอนหมดอายุ`).join(' · ') : 'ทุก lot ใช้ทันก่อนหมดอายุ'}`)
 }
 
 function nextReceiptNo() {
@@ -215,7 +250,10 @@ if (A.has('--plan') && !A.has('--writeback')) {
   if (!reqs.length) { log('ไม่มีใบเบิกออนไลน์ห้องยาG ที่รอลงชีท'); process.exit(0) }
   const wb = XLSX.readFile(A.file, { sheets: ['Master', 'เบิก '] })
   let pool = readMaster(wb)
-  const { last } = readDispense(wb)
+  const { g, last } = readDispense(wb)
+  let decisions
+  try { decisions = parseDecisions(A.valueOf('--decide')) } catch (e) { die(e.message) }
+  const usedDecisions = new Set()
   const date = A.valueOf('--date') ? new Date(A.valueOf('--date') + 'T00:00:00') : new Date()
   let no = nextReceiptNo()
   // วันที่ local (ห้าม toISOString — เที่ยงคืนเวลาไทย = วันก่อนหน้าใน UTC ชีทจะลงวันที่ถอย 1 วัน)
@@ -223,8 +261,16 @@ if (A.has('--plan') && !A.has('--writeback')) {
   const out = { createdAt: new Date().toISOString(), file: A.file, expectLast: last, date: isoLocal, reqs: [], rows: [] }
   let rowNo = last + 1
   for (const r of reqs) {
+    const dec = (code) => { const k = `${r.req_number}|${code}`; if (decisions[k]) usedDecisions.add(k); return decisions[k] }
     const items = (r.requisition_items || []).slice().sort((a, b) => a.id - b.id)
-    const plan = planRequisition({ ...r, items }, pool, { today: date })
+      .map(it => ({ ...it, prefer_lot: dec(normalizeCode(it.drug_code))?.lot || '' }))
+    // หมายเหตุผู้เบิกทุกข้อ (ยกเว้น "ได้ยาไปแล้ว" จำนวน 0 = บันทึกเท่านั้น) ต้องมีคำตัดสินก่อนเขียนชีท
+    const notes = [{ code: '', name: '', note: txt(r.note) }, ...items.filter(it => num(it.requested_qty) !== 0)
+      .map(it => ({ code: normalizeCode(it.drug_code), name: it.drug_name, note: txt(it.item_note), it }))]
+      .filter(n => n.note).map(n => ({ ...n, lot: dec(n.code)?.lot || '', decision: dec(n.code)?.answer || '', newLot: wantsNewLot(n.note) }))
+    const poolBefore = pool
+    let plan
+    try { plan = planRequisition({ ...r, items }, pool, { today: date }) } catch (e) { die(`${r.req_number}: ${e.message}`) }
     // ใบที่ทุกรายการ "ได้ยาไปแล้ว" (จำนวน 0 — src/lib/alreadyGot.js) ไม่มีแถวชีท → ไม่ออกเลข บย. (เลขต้องมีแถว AD รองรับ)
     const receipt = plan.lines.length ? `บย.70/${String(no++).padStart(4, '0')}` : null
     const sheetRows = []
@@ -236,14 +282,18 @@ if (A.has('--plan') && !A.has('--writeback')) {
     const alreadyGot = items.filter(it => Number(it.requested_qty) === 0)
       .map(it => ({ code: it.drug_code, name: it.drug_name, unit: it.drug_unit, note: it.item_note }))
     const pdfExtra = alreadyGot.map(a => [a.code, a.name, a.unit, a.note].map(clean).join('|')).join(' ; ')
-    out.reqs.push({ id: r.id, req_number: r.req_number, department: r.department, req_type: r.req_type, updated_at: r.updated_at, receipt, sheetRows, items: plan.items, flags: plan.flags, alreadyGot, pdfExtra })
+    out.reqs.push({ id: r.id, req_number: r.req_number, department: r.department, req_type: r.req_type, updated_at: r.updated_at, receipt, sheetRows, items: plan.items, flags: plan.flags, alreadyGot, pdfExtra,
+      notes: notes.map(n => ({ code: n.code, name: n.name, note: n.note, newLot: n.newLot, decision: n.decision })) })
     printPlan(`${r.req_number} (${r.req_type || '-'}) → ${receipt || 'ไม่ออกเลข บย. (ได้ยาไปแล้วทั้งใบ)'}`, plan)
+    if (notes.length) { log('  หมายเหตุผู้เบิก:'); for (const n of notes) printNote(n, n.it || {}, poolBefore, g, date) }
     for (const a of alreadyGot) log(`  · ข้าม ${a.code} ${a.name}: ได้ยาไปแล้ว ไม่ลงชีท — ${a.note || '-'}`)
     if (pdfExtra && receipt) log(`  PDF ทั้ง 2 ฉบับใส่ -Extra "${pdfExtra}"`)
   }
+  for (const k of Object.keys(decisions)) if (!usedDecisions.has(k)) die(`--decide ไม่ตรงรายการในใบ: ${k}`)
   fs.writeFileSync(A.valueOf('--out'), JSON.stringify(out, null, 1), 'utf8')
+  const open = out.reqs.flatMap(r => r.notes).filter(n => !n.decision).length
   const ph = out.rows.filter(l => l.note.includes(PLACEHOLDER)).length
-  log(`\nแผน → ${A.valueOf('--out')} · แถวเบิก ${last + 1}–${rowNo - 1}${ph ? ` · ⚠ ยังมี ${PLACEHOLDER} ${ph} แถว ต้องเติมก่อนเขียนชีท` : ''}`)
+  log(`\nแผน → ${A.valueOf('--out')} · แถวเบิก ${last + 1}–${rowNo - 1}${ph ? ` · ⚠ ยังมี ${PLACEHOLDER} ${ph} แถว ต้องเติมก่อนเขียนชีท` : ''}${open ? ` · ⛔ หมายเหตุผู้เบิกยังไม่ตัดสิน ${open} ข้อ — ถาม user แล้วรันใหม่ด้วย --decide` : ''}`)
   process.exit(0)
 }
 

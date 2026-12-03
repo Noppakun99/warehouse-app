@@ -63,6 +63,7 @@
     "test:dmsic": "node src/lib/dmsicReport.test.js",
     "test:dispensecheck": "node src/lib/dispenseCheck.test.js",
     "test:alreadygot": "node src/lib/alreadyGot.test.js",
+    "test:newlot": "node src/lib/newLotRequest.test.js",
     "test:survey": "node src/lib/satisfactionSurvey.test.js",
     "test:reqedit": "node src/lib/reqEditRound.test.js",
     "test:qtyunit": "node scripts/check-qty-unit.mjs"

@@ -48,6 +48,8 @@ try {
   $rows = @($plan.rows)
   if ($rows.Count -eq 0) { throw 'แผนไม่มีแถว' }
   $EXPECT_LAST = [int]$plan.expectLast
+  # หมายเหตุผู้เบิกที่ยังไม่มีคำตัดสิน (online-req.mjs --decide) = หยุด (เคส Montelukast บย.70/0113) · แผนทำมือไม่มี reqs/notes = ข้ามด่านนี้
+  foreach ($rq in @($plan.reqs)) { foreach ($nt in @($rq.notes)) { if ($nt -and "$($nt.decision)".Trim() -eq '') { throw "$($rq.req_number) [$($nt.code)] หมายเหตุผู้เบิกยังไม่ตัดสิน: $($nt.note)" } } }
   $dp = $plan.date.Split('-')
   $dDate = (New-Object DateTime([int]$dp[0], [int]$dp[1], [int]$dp[2])).ToOADate()
   foreach ($p in $rows) {

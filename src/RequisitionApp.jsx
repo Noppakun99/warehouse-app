@@ -21,6 +21,7 @@ import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, default
 import { rankDrugs, matchDrugQuery } from './lib/drugSearchText';
 import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispenseCheck';
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
+import { NEW_LOT_PREFIX, wantsNewLot, newLotReason, toggleNewLotNote, hasLaterLot, missingNewLotReason } from './lib/newLotRequest';
 import { SORT_BY_LOG, SORT_BY_REQ, sortRowsByLog, sheetTitle, fmtDateCE, buildSheetHtml, toPackQty, fmtPackNote } from './lib/reqSheetFormat';
 import { buildPaginatedHtml } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
@@ -1426,7 +1427,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
   const updateQty   = (i, v) => setCart(p => {
     const u = [...p]; const pack = u[i].entryPack || 1;
     const n = parseInt(v); const keyed = Number.isFinite(n) ? Math.max(0, n) : 1;
-    const note = u[i].note || '';
+    const note = keyed === 0 && wantsNewLot(u[i].note) ? '' : (u[i].note || ''); // ได้ยาไปแล้ว = ไม่มี lot ให้ขอ
     const nextNote = keyed === 0 ? (note.trim() ? note : `${ALREADY_GOT_PREFIX} `)
       : (note.trim() === ALREADY_GOT_PREFIX ? '' : note);
     u[i] = { ...u[i], requestedQty: keyed * pack, note: nextNote };
@@ -1461,6 +1462,11 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
     const missingGot = missingAlreadyGotDetail(cart);
     if (missingGot.length) {
       setError(`รายการจำนวน 0 = ได้ยาไปแล้ว — กดเลือกจากประวัติเบิก หรือพิมพ์วันที่และจำนวนในหมายเหตุ:\n${missingGot.join('\n')}`);
+      return;
+    }
+    const missingReason = missingNewLotReason(cart);
+    if (missingReason.length) {
+      setError(`ขอ lot ใหม่ต้องบอกเหตุผลในหมายเหตุ:\n${missingReason.join('\n')}`);
       return;
     }
     submittingRef.current = true;
@@ -1614,6 +1620,8 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
               const splitNote = gotAlready ? '' : splitNoteOf(item);
               // preview: คาดว่าจะได้ lot อะไรบ้าง ตาม FEFO (lot ตรวจรับแล้ว) — authoritative recompute ตอน picking
               const alloc = item.fefoLots && !gotAlready ? allocateFefo(item.requestedQty, item.fefoLots) : null;
+              const newLotOn = !gotAlready && wantsNewLot(item.note);
+              const canNewLot = newLotOn || (alloc && hasLaterLot(alloc.allocation, item.fefoLots, parseExp));
               // ขนาดกล่องที่เลือกไม่ตรง lot ที่จะจ่าย → บอกเป็นกล่องจริง เช่น "2 กล่อง (500เม็ด)" แทน "เกินที่ขอ"
               const packMismatch = alloc && item.entryUnit && item.entryPack > 1 && alloc.allocation.some(a => a.packSize !== (item.entryInner || item.entryPack))
                 ? alloc.allocation.map(a => `${a.packs.toLocaleString()} ${packWord(item.unit)} (${a.unit})`).join(' + ')
@@ -1714,9 +1722,21 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
                   </div>
                 )}
 
+                {canNewLot && (
+                  <div className="mt-3">
+                    <button type="button" aria-pressed={newLotOn} onClick={() => { updateNote(i, toggleNewLotNote(item.note)); setError(''); }}
+                      className={`inline-flex items-center gap-1.5 text-sm font-medium rounded-xl border px-3 py-1.5 transition-colors ${newLotOn ? 'bg-[#1E90FF] border-[#1E90FF] text-white' : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-[#1E90FF]'}`}>
+                      <Package size={14} className="shrink-0" /> {NEW_LOT_PREFIX}
+                    </button>
+                    {newLotOn && (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">บอกเหตุผลในหมายเหตุด้านล่าง — คลังเป็นผู้ตัดสินว่าจ่าย lot ใหม่ได้หรือไม่</p>
+                    )}
+                  </div>
+                )}
+
                 {/* หมายเหตุรายการ — ซ่อนจนกดเปิด */}
                 {noteOpen ? (
-                  <input type="text" value={item.note || ''} onChange={e => updateNote(i, e.target.value)} autoFocus={!item.note}
+                  <input type="text" value={item.note || ''} onChange={e => updateNote(i, e.target.value)} autoFocus={!item.note || (newLotOn && !newLotReason(item.note))}
                     placeholder={gotAlready ? `${ALREADY_GOT_PREFIX} วันที่ จำนวน (เลขใบ)` : 'หมายเหตุรายการนี้...'} aria-label={`หมายเหตุ ${item.name}`}
                     className="w-full mt-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-slate-700 dark:text-slate-200 placeholder-slate-400 text-base focus:outline-none focus:ring-1 focus:ring-[#1E90FF]" />
                 ) : (

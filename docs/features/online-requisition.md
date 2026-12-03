@@ -56,11 +56,13 @@
 ## ตะกร้าผู้เบิก: ได้ยาไปแล้ว · เบิกเป็นลัง (24/11/2569)
 
 - **ได้ยาไปแล้ว** (นิยาม CONTEXT §ใบเบิกออนไลน์): ตะกร้าใส่ 0 → `AlreadyGotPicker` ดึง `fetchDeptRecentDispense(department, code, {days:90})` (db.js — `dispense_logs` สดเท่ารอบ `import:dispense` · AD `เลขรับใบเบิก` → `requisition_number`) · ส่งไม่ได้ถ้าไม่มีรายละเอียด · หน้าคลังป้าย "ได้ยาไปแล้ว ไม่ต้องจัด" · `online-req.mjs --plan` ข้ามรายการ 0 และใบที่ไม่มีแถวชีทไม่ออกเลข บย. · ⚠️ หน้าคลังใบที่มีแต่รายการได้ยาไปแล้วยังต้องผ่าน อนุมัติ→จัด→จ่าย (ไม่มีทางลัดปิดใบ)
+- **ขอ lot ใหม่ไว้สำรอง** ([newLotRequest.js](../../src/lib/newLotRequest.js) · 03/12/2569 เคส Montelukast บย.70/0113): ตะกร้ามีปุ่มเมื่อมี lot exp ช้ากว่า lot ที่จัดให้ → เติมคำนำหน้าใน `item_note` (ไม่มีคอลัมน์ DB) บังคับเหตุผลก่อนส่ง · คลังตัดสิน: `--plan` แสดงหมายเหตุผู้เบิกทุกข้อ + lot ที่จ่ายได้ + lot เก่าค้างเท่าไรตอนหมดอายุ (เรท 90 วันจากชีทเบิก) · รันแผนใหม่ด้วย `--decide "REQ|รหัส|lot:<lot> ; REQ|รหัส|<คำตัดสิน> ; REQ||<คำตัดสินหมายเหตุหัวใบ>"` · ยังไม่ตัดสินครบ `online-req-write.ps1` ไม่เขียนชีท · ใบที่จัดจ่ายในแอปเอง (ไม่ผ่านแผน) ยังใช้ FEFO เดิม เห็นหมายเหตุผู้เบิกอย่างเดียว
 - **เบิกเป็นลัง** (CONTEXT §ลัง): `inventory.case_size/case_word/case_unit` ราย lot → `caseOfLots` (reqType.js) → การ์ดยาบรรทัด `1 ลัง = N …` + ปุ่ม [หน่วยซื้อ | ลัง] · `entry_pack` = หน่วยย่อยต่อลัง · `entry_unit` = `ลัง (20 กระปุก)` → `entryQtyText`/`entryPackLabel` แสดงหน้าคลัง/ประวัติ/ใบพิมพ์ · ตะกร้าเทียบ lot ที่จะจ่ายกับ `entryInner` (ขนาดแพ็คในลัง) ไม่ใช่ `entryPack` · แผนลงชีทใช้ `requested_qty` หน่วยย่อย ไม่ต้องแก้
 
 ## ทดสอบ
 
 - `npm run test:dispensecheck` — golden test ของ `dispenseCheck.js` (37 assertions)
+- `npm run test:newlot` — golden test ของ `newLotRequest.js` + เลือก lot ที่อนุมัติ (21 assertions)
 - `npm run test:onlinereq` — golden test ของ `onlineReqPlan.js` (20 assertions)
 - `node scripts/online-req.mjs --backtest --file <สำเนา> --rows <ช่วงแถวเบิกที่ลงมือ>` — วางแผนใหม่จากยอดย้อนกลับแล้วเทียบ lot กับที่คนลงจริง
 - **ทดลองครบวงจรบนสำเนา 13/11/2569** (ใบทดสอบผู้ใช้ `test` ห้องยา G 2 ใบ: REQ-20261113-2883 น้ำเกลือ 7 รายการ · -7123 2 รายการ): แผน 14 แถว (บย.70/0077–0078) → ps1 เขียน + Save ผ่าน → diff: เบิก 14 แถวใหม่ · Master T/U/Y/Z/AB เฉพาะแถวที่จ่าย · AQ/AR/AC ไม่เปลี่ยน · ✅ ถูกต้อง → writeback dry-run ผ่าน → **ไม่ commit · ไม่วางกลับ** · ลบใบทดสอบผ่าน `deleteRequesterRequisition` (audit `requester_delete_requisition`) — เจอกับดักข้อ 1

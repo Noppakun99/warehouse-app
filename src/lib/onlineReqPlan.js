@@ -8,6 +8,7 @@
 
 import { allocateFefo, sortLotsForDispense, lotOrderNote } from './lotAllocation.js'
 import { parseUnit } from './unitParser.js'
+import { preferLot } from './newLotRequest.js'
 
 export const PLACEHOLDER = '[วันแจ้งสั่งซื้อ?]'
 
@@ -33,7 +34,8 @@ const addMonths = (today, n) => {
 }
 
 /**
- * @param req   { req_number, department, req_type, items: [{ id, drug_code, drug_name, requested_qty, approved_qty }] }
+ * @param req   { req_number, department, req_type, items: [{ id, drug_code, drug_name, requested_qty, approved_qty, prefer_lot? }] }
+ *              prefer_lot = lot ที่คลังอนุมัติตามหมายเหตุผู้เบิก (online-req.mjs --decide) → จ่าย lot นี้ก่อนลำดับปกติ
  *              requested_qty = หน่วยย่อยสุด (เหมือนแอป)
  * @param master [{ row, status, location, mainLog, code, name, unit, price, lot, exp, expDate, itemType, u, receiveDate, invoice, result }]
  *              exp = ข้อความเดียวกับ inventory.exp · expDate = Date|null · u = คงเหลือหลังจ่าย (หน่วย Master) · receiveDate = ตัวเลขเรียงได้
@@ -74,7 +76,9 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
       return { row: m.row, lot: txt(m.lot), exp: m.exp, unit: m.unit, location: m.location, itemType: txt(m.itemType),
         baseUnit: baseUnit || m.unit, packSize: ps, packs: num(m.u), base: num(m.u) * ps, src: m }
     })
-    const ordered = sortLotsForDispense(lots, (e) => lots.find(l => l.exp === e)?.src.expDate || null, t0)
+    const prefer = txt(it.prefer_lot)
+    if (prefer && !lots.some(l => l.lot === prefer)) throw new Error(`${code} ${it.drug_name}: lot ที่อนุมัติ ${prefer} ไม่มีของจ่ายได้ (มี ${lots.map(l => l.lot).join(', ') || '-'})`)
+    const ordered = preferLot(sortLotsForDispense(lots, (e) => lots.find(l => l.exp === e)?.src.expDate || null, t0), prefer)
     const alloc = allocateFefo(want, ordered)
     const orderNote = lotOrderNote(alloc.allocation, ordered, (e) => ordered.find(l => l.exp === e)?.src.expDate || null,
       (e) => fmtExp(ordered.find(l => l.exp === e)?.src.expDate || null) || e)
@@ -144,7 +148,8 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
     } else if (pendingQty > 0 && itemLines.length) {
       itemLines[itemLines.length - 1].notes.push(`รอตรวจรับอีก ${pendingQty} (บิล ${pendingBills.join(', ') || '-'})`)
     }
-    if (orderNote && itemLines.length) itemLines[0].notes.push(orderNote)
+    if (prefer && itemLines.length) itemLines[0].notes.push('จ่าย lot ใหม่ตามผู้เบิกขอ')
+    else if (orderNote && itemLines.length) itemLines[0].notes.push(orderNote)
     if (alloc.overBase > 0) flags.push(`ปัดเต็มหน่วยบรรจุ เกินที่ขอ ${alloc.overBase}`)
     if (taken.length > 1) flags.push(`แตก ${taken.length} แถว`)
 
