@@ -75,14 +75,17 @@ const cssStart = fn.indexOf('const css = `') + 'const css = `'.length
 const css = fn.slice(cssStart, fn.indexOf('`;', cssStart))
 if (cssStart < 20 || css.includes('${')) throw new Error('หา css ของ buildCoverHtml ไม่เจอ หรือมี ${} — แก้ตัวอ่านในสคริปต์นี้')
 
-const htmlFor = (n) => buildPaginatedHtml({ ...fixture, css, rows: fixture.rows.slice(0, n), autoPrint: false })
+// 'ลังN' = N แถวแรกหน่วยลังยาวจนตัด 2 บรรทัด (ใบ บย.70/0116 หน่วยลัง 2 แถวใน 6 รายการ ลายเซ็นตกหน้า 2 · user แจ้ง 03/12/2569)
+const wideUnits = (rows, k) => rows.map((r, i) => i < k ? r.replace(/(<td class="c">)[^<]*(<\/td>\s*<td class="r b">)/, '$1ลัง (20 × 1000เม็ด)$2') : r)
+const htmlFor = (n, mode = 'print') => buildPaginatedHtml({ ...fixture, css,
+  rows: wideUnits(fixture.rows.slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0), autoPrint: false })
 
 const browser = await chromium.launch()
 let fails = 0
 const measure = async (n, mode) => {
   const page = await browser.newPage({ viewport: { width: 820, height: 1200 } })
   const file = path.join(OUT, `chk_${mode}_${n}.html`)
-  fs.writeFileSync(file, htmlFor(n))
+  fs.writeFileSync(file, htmlFor(n, mode))
   await page.goto(pathToFileURL(file).href)
   await page.waitForFunction(() => [...document.querySelectorAll('.pno')].some(e => /หน้า \d+\/\d+/.test(e.textContent)), null, { timeout: 15000 })
   const pages = await page.evaluate(() => [...document.querySelectorAll('.page')].map(p => {
@@ -92,7 +95,7 @@ const measure = async (n, mode) => {
     return {
       nums: [...p.querySelectorAll('tbody tr:not(.blank)')].map(r => r.children[0].textContent.trim()),
       slack: br.bottom - bottom, fill: (bottom - br.top) / br.height,
-      overflow: b.scrollHeight - b.clientHeight, tight: p.classList.contains('tight'), tail: !!tl.innerHTML,
+      overflow: b.scrollHeight - b.clientHeight, snug: p.classList.contains('snug'), tight: p.classList.contains('tight'), tail: !!tl.innerHTML,
     }
   }))
   await page.close()
@@ -107,12 +110,13 @@ const measure = async (n, mode) => {
   if (!pages[pages.length - 1].tail) probs.push('หน้าสุดท้ายไม่มีส่วนลายเซ็น')
   if (n <= 6 && pages.length > 1) probs.push(`ใบ ${n} รายการได้ ${pages.length} หน้า`)
   if (probs.length) fails++
-  const split = pages.map(p => p.nums.length + (p.tight ? 't' : '')).join('/')
+  const split = pages.map(p => p.nums.length + (p.snug ? 's' : '') + (p.tight ? 't' : '')).join('/')
   console.log(`${probs.length ? '✗' : warns.length ? '⚠' : '✓'} ${String(n).padStart(2)} รายการ ${mode.padEnd(5)} ${pages.length} หน้า [${split}] ${[...probs, ...warns].join(' · ')}`)
 }
 
-console.log('แถวต่อหน้า [n/n/n] · t = หน้าสุดท้ายใช้ระยะลายเซ็นแบบแน่น (.tight)')
+console.log('แถวต่อหน้า [n/n/n] · s = หัวใบแบบชิด (.snug) · t = หน้าสุดท้ายใช้ระยะลายเซ็นแบบแน่น (.tight)')
 for (const n of SIZES.filter(n => n <= fixture.rows.length)) await measure(n, 'print')
+for (const [n, k] of [[6, 2], [6, 3], [5, 5]]) if (SIZES.includes(6)) await measure(n, `ลัง${k}`)
 
 if (pdfSizes.length) {
   const bundle = path.join(OUT, 'rse.js')

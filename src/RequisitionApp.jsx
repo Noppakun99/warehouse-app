@@ -2109,6 +2109,9 @@ async function buildCoverHtml(req, autoPrint = true) {
     .sig .who { padding-top: 4px; }
     .sig .nm { grid-column: 1 / -1; text-align: center; white-space: normal; }
     .ln.dt { margin-top: 18px; }
+    /* .snug = หัวหน้าแรกชิดขึ้น 2 บรรทัด (ชื่อ รพ. เสมอชื่อใบ · วันที่เสมอ "เรียน") เฉพาะใบที่ลายเซ็นจะตกหน้าใหม่ (บย.70/0116 03/12/2569) */
+    .snug .hosp { margin-top: -30px; }
+    .snug .hosp ~ p { margin-top: -28px; }
     /* .tight = ใช้เฉพาะหน้าสุดท้ายที่ลายเซ็นจะตกไปหน้าใหม่ (paginatedPrint.js) — วันที่ถึง (ลงชื่อ) ถัดไป 20+16 = 36px (ระยะเต็ม 62 · ก่อน 24/11/2569 32)
        ใบ บย.70/0098 55 รายการ: ระยะเต็มได้ 4 หน้า หน้า 3 ว่างเกือบทั้งหน้า · แบบนี้ได้ 3 หน้าทั้งพิมพ์และ PDF (user แจ้ง 25/11/2569) */
     .tight .blk { margin-bottom: 20px; }

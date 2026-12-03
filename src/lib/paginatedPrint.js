@@ -99,7 +99,10 @@ export function buildPaginatedHtml(o) {
     pg.querySelector('.ptail').innerHTML = C.tail;
     // ส่วนท้ายไม่พอดีหน้า → ลองระยะแบบแน่น (.page.tight ที่ใบกำหนดเองใน css) ก่อนยกแถวไปหน้าใหม่
     // ใบ บย.70/0098: หน้า 3 มี 6 แถวแล้วว่างทั้งหน้า หน้า 4 มี 3 แถว + ลายเซ็น (user แจ้ง 25/11/2569)
-    if (over(pg) && C.tail) { pg.classList.add('tight'); if (over(pg)) pg.classList.remove('tight'); }
+    // .snug (หัวใบชิด) ก่อน .tight (ช่องเซ็นแน่น): ใบ 6 รายการที่หน่วยลังตัด 2 บรรทัด 2 แถว เกินหน้าแค่ ~1px
+    // แต่ลายเซ็นตกหน้า 2 ว่างครึ่งหน้าทั้งคู่ (ใบ บย.70/0116 · user แจ้ง 03/12/2569)
+    if (over(pg) && C.tail) pg.classList.add('snug');
+    if (over(pg) && C.tail) { pg.classList.add('tight'); if (over(pg)) pg.classList.remove('snug', 'tight'); }
     if (over(pg) && C.tail) {
       pg.querySelector('.ptail').innerHTML = '';
       var moved = [];

@@ -12,14 +12,14 @@ try {
   $wb = $xl.Workbooks.Open($f)
   $xl.Calculation = -4135
   $ws = $wb.Worksheets.Item('Stock Card (Lot)')
-  $fx = $ws.Range('A8').Formula2
-  $n = ([regex]::Matches($fx, 'CHOOSE\(\{0,0,0,0,0\}')).Count
-  "found bad=$n"
-  if ($n -ne 1) { throw "unexpected count $n" }
-  $new = $fx.Replace('CHOOSE({0,0,0,0,0}', 'CHOOSE({1,2,3,4,5}')
-  $ws.Range('A8').Formula2 = $new
-  $chk = $ws.Range('A8').Formula2
-  "after: " + ([regex]::Match($chk, 'CHOOSE\(\{[^}]*\}')).Value
+  # A8 = CHOOSE({1,2,3,4,5}) · N8 = {1,2,3} (เพี้ยนเป็นศูนย์พร้อมกัน 03/12/2569 รอบวัดประยูร บย.70/0118)
+  $n = 0
+  foreach ($addr in 'A8','N8') {
+    $fx = "$($ws.Range($addr).Formula2)"
+    $new = $fx.Replace('{0,0,0,0,0}', '{1,2,3,4,5}').Replace('{0,0,0}', '{1,2,3}')
+    if ($new -ne $fx) { $n++; $ws.Range($addr).Formula2 = $new; "fixed $addr" }
+  }
+  if ($n -eq 0) { throw 'nothing to fix' }
   $xl.Calculation = -4105
   $ws.Calculate()
   $rows = foreach($r in 8..11){ ($(foreach($c in 'A','B','C','D','E','F','G','H','J','K'){ $ws.Range("$c$r").Text }) -join ' | ') }
