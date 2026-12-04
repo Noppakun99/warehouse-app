@@ -132,7 +132,7 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 3. **เช็ค skill** — ถ้างานตรงกับ skill ให้ใช้แทนเขียนใหม่
 4. **แก้เฉพาะที่ถาม** — ไม่ refactor รอบข้าง ไม่เพิ่ม feature ที่ไม่ได้ขอ
 5. **ตรวจ db.js** — เพิ่ม/แก้ field ใดๆ ต้องอัพเดต `src/lib/db.js`
-6. **Thai text** — UI ทั้งหมดเป็นภาษาไทย (ยกเว้น field/code/technical term)
+6. **Thai text** — UI ทั้งหมดเป็นภาษาไทย (ยกเว้น field/code/technical term) · **ตอบ/อธิบายในแชทเป็นภาษาไทยเสมอ** รวมคำถามเลือกตัวเลือก (AskUserQuestion) และสรุปงาน (user สั่ง 04/12/2569)
 7. **อัพเดตเอกสารอัตโนมัติ** — หลังเสร็จงาน ถ้าเอกสารยังไม่ครอบคลุม ให้สรุปเพิ่มในไฟล์ที่เหมาะสม (CLAUDE.md หรือ docs/)
 
 ### Verify ก่อนสรุป (CRITICAL)
