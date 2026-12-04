@@ -155,7 +155,14 @@ T = defaultdict(float)
 for _, v in cur:
     T[(str(g(v, 'F')), str(g(v, 'K')), round(num(g(v, 'J')), 4), str(g(v, 'M')))] += num(g(v, 'T'))
 miss = [(k, use.get(k, 0), T.get(k, 0)) for k in sorted(set(use) | set(T)) if abs(use.get(k, 0) - T.get(k, 0)) > 0.005]
-check(not miss, '4 จำนวนเบิกจากชีทเบิก = T ใน snapshot (รหัส+lot+ราคา+ชนิดรายการ)', f'ต่าง {len(miss)}' if miss else f'{len(use):,} คู่')
+# lot ที่ย้ายไปงวดถัดไปตามทะเบียนจัดซื้อ — ยอดเบิกในงวดนี้ไปนับใน T ของ Master เดือนถัดไป (สูตร T แถวนั้น +จำนวน)
+MOVED = {('พ.ย.69', '1570025', '1174', 110.0, 'ซื้อยา', 5.0): 'ย้ายไป ธ.ค.69 (user 04/12/2569) — เบิก 02/12 นับใน T ของ Master ธ.ค. (+5)'}
+for k, u, t in list(miss):
+    why = MOVED.get((a.month, *k, round(u - t, 4)))
+    if why:
+        miss.remove((k, u, t))
+        print(f'… 4 ยกเว้น {k}: ชีทเบิก {u:,.2f} / T {t:,.2f} — {why}')
+check(not miss,'4 จำนวนเบิกจากชีทเบิก = T ใน snapshot (รหัส+lot+ราคา+ชนิดรายการ)', f'ต่าง {len(miss)}' if miss else f'{len(use):,} คู่')
 for k, x, y in miss[:20]:
     print(f'     {k}: ชีทเบิก {x:,.2f} / T {y:,.2f}')
 zz = [(n, g(v, 'F'), g(v, 'H'), g(v, 'M'), num(g(v, 'Z')), num(g(v, 'T')) * num(g(v, 'J'))) for n, v in cur

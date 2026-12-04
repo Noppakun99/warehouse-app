@@ -66,6 +66,9 @@ rnd, rnd_no, sec, seq = '', 0, '', None
 ref = lambda: f"รอบที่ {rnd_no} ({rnd}){' มิใช่ยา' if sec else ''} ลำดับที่ {seq}"
 for r in range(1, rs.max_row + 1):
     a, b, c, d, e, f = (rs.cell(r, i).value for i in (1, 2, 3, 4, 5, 6))
+    # ท้ายชีท พ.ย.69 มีตาราง "สรุปยอดสั่งซื้อเวชภัญฑ์(มิใช่)ยา" ทวนบิลมิใช่ยาซ้ำ → อ่านถึงก่อนตารางสรุปเท่านั้น (04/12/2569)
+    if re.match(r'\s*สรุปยอดสั่งซื้อ', str(a or '')):
+        break
     m_rnd = re.search(r'\d{1,2}/\d{1,2}/\d{2,4}', str(a or ''))
     if m_rnd and re.search(r'เวชภัณฑ์|ส่งเอกสาร', str(a)):  # รอบ 5–6 พ.ย.69 หัวเป็น 'วันที่ ส่งเอกสาร …'
         rnd, rnd_no, sec, seq = m_rnd.group(), rnd_no + 1, '', None
