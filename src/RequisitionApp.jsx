@@ -2022,8 +2022,7 @@ async function buildCoverHtml(req, autoPrint = true) {
 
   const firstHead = `
     ${lineRight('เลขที่เบิก', fill(req.req_number, 'flex:none;width:52mm;font-weight:600'))}
-    <h2>${formTitle}</h2>
-    <div class="hosp">${COVER_FORM.hospital}</div>
+    <div class="ttl"><h2>${formTitle}</h2><div class="hosp">${COVER_FORM.hospital}</div></div>
     ${lineRight('วันที่', fill(thaiDate, 'flex:none;width:40mm'))}
     <p>เรียน ผู้อำนวยการ${COVER_FORM.hospital}</p>
     ${line('ข้าพเจ้า', fill(headName || req.requester_name || ''), 'ตำแหน่ง', fill(headName ? head.position : ''))}
@@ -2100,7 +2099,7 @@ async function buildCoverHtml(req, autoPrint = true) {
     /* บล็อกท้ายคอลัมน์ไม่ต้องเว้น + หัวใบชิดขึ้น — ใบ 6 รายการ (REQ-20261124-3837) ลายเซ็นเกินหน้า 40px ตกไปหน้า 2 พร้อม 3 แถวท้าย หน้า 1 ว่างครึ่งหน้า (user แจ้ง 24/11/2569) · ไม่แตะระยะช่องเซ็น */
     .col > .blk:last-child { margin-bottom: 0; }
     .pbody > .ln, .pbody > p { margin-bottom: 3px; }
-    .pbody > h2 { margin-bottom: 0; }
+    .ttl > h2 { margin-bottom: 0; }
     .indent { margin-left: 14px; }
     /* margin-top ของเส้นเซ็น = ที่ว่างให้เซ็นเหนือเส้น · วันที่เว้นจากชื่อ/ตำแหน่ง (user 23/11/2569: ช่องเซ็นแน่นเกิน) */
     .sig { display: grid; grid-template-columns: auto minmax(30px, 1fr) auto; column-gap: 6px; row-gap: 3px; align-items: baseline; margin: 22px 0 6px; }
@@ -2110,8 +2109,12 @@ async function buildCoverHtml(req, autoPrint = true) {
     .sig .nm { grid-column: 1 / -1; text-align: center; white-space: normal; }
     .ln.dt { margin-top: 18px; }
     /* .snug = หัวหน้าแรกชิดขึ้น 2 บรรทัด (ชื่อ รพ. เสมอชื่อใบ · วันที่เสมอ "เรียน") เฉพาะใบที่ลายเซ็นจะตกหน้าใหม่ (บย.70/0116 03/12/2569) */
-    .snug .hosp { margin-top: -30px; }
-    .snug .hosp ~ p { margin-top: -28px; }
+    /* ชื่อ รพ. อยู่ช่องขวาของ grid บรรทัดชื่อใบ — เดิม margin-top -30px ทับชื่อใบที่ยาว "ใบเบิกเวชภัณฑ์มิใช่ยา (ถุง / ขวด / ตลับ)" 17px
+       (บย.70/0126 04/12/2569) · ชื่อใบสั้นยังอยู่กลางหน้า ชื่อใบยาวเลื่อนซ้ายพอให้ชื่อ รพ. ไม่ทับ */
+    .snug .ttl { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 8px; align-items: baseline; }
+    .snug .ttl > h2 { grid-column: 2; }
+    .snug .hosp { grid-column: 3; white-space: nowrap; margin-bottom: 0; }
+    .snug .ttl ~ p { margin-top: -28px; }
     /* .tight = ใช้เฉพาะหน้าสุดท้ายที่ลายเซ็นจะตกไปหน้าใหม่ (paginatedPrint.js) — วันที่ถึง (ลงชื่อ) ถัดไป 20+16 = 36px (ระยะเต็ม 62 · ก่อน 24/11/2569 32)
        ใบ บย.70/0098 55 รายการ: ระยะเต็มได้ 4 หน้า หน้า 3 ว่างเกือบทั้งหน้า · แบบนี้ได้ 3 หน้าทั้งพิมพ์และ PDF (user แจ้ง 25/11/2569) */
     .tight .blk { margin-bottom: 20px; }

@@ -77,7 +77,10 @@ if (cssStart < 20 || css.includes('${')) throw new Error('หา css ของ b
 
 // 'ลังN' = N แถวแรกหน่วยลังยาวจนตัด 2 บรรทัด (ใบ บย.70/0116 หน่วยลัง 2 แถวใน 6 รายการ ลายเซ็นตกหน้า 2 · user แจ้ง 03/12/2569)
 const wideUnits = (rows, k) => rows.map((r, i) => i < k ? r.replace(/(<td class="c">)[^<]*(<\/td>\s*<td class="r b">)/, '$1ลัง (20 × 1000เม็ด)$2') : r)
+// 'ชื่อยาว' = หัวใบใช้ชื่อใบที่ยาวที่สุด (ถุง / ขวด / ตลับ) — .snug เคยดึงชื่อ รพ. ขึ้นมาทับชื่อใบ 17px (บย.70/0126 · 04/12/2569)
+const longTitle = [...fs.readFileSync(path.join(REPO, 'src/lib/printedReqForm.js'), 'utf8').matchAll(/\n    title: '([^']+)'/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0]
 const htmlFor = (n, mode = 'print') => buildPaginatedHtml({ ...fixture, css,
+  firstHead: mode === 'ชื่อยาว' ? fixture.firstHead.replace(/<h2>[^<]*<\/h2>/, `<h2>${longTitle}</h2>`) : fixture.firstHead,
   rows: wideUnits(fixture.rows.slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0), autoPrint: false })
 
 const browser = await chromium.launch()
@@ -92,7 +95,10 @@ const measure = async (n, mode) => {
     const b = p.querySelector('.pbody'); const br = b.getBoundingClientRect()
     const t = p.querySelector('table.grid').getBoundingClientRect(); const tl = p.querySelector('.ptail')
     const bottom = Math.max(t.bottom, tl.innerHTML ? tl.getBoundingClientRect().bottom : 0)
-    return {
+    const textBox = (el) => { if (!el) return null; const rg = document.createRange(); rg.selectNodeContents(el); return rg.getBoundingClientRect() }
+    const h2 = textBox(p.querySelector('h2')), hosp = textBox(p.querySelector('.hosp'))
+    const clash = h2 && hosp ? Math.min(h2.right, hosp.right) - Math.max(h2.left, hosp.left) > 1 && Math.min(h2.bottom, hosp.bottom) - Math.max(h2.top, hosp.top) > 4 : false
+    return { clash,
       nums: [...p.querySelectorAll('tbody tr:not(.blank)')].map(r => r.children[0].textContent.trim()),
       slack: br.bottom - bottom, fill: (bottom - br.top) / br.height,
       overflow: b.scrollHeight - b.clientHeight, snug: p.classList.contains('snug'), tight: p.classList.contains('tight'), tail: !!tl.innerHTML,
@@ -105,6 +111,7 @@ const measure = async (n, mode) => {
   pages.forEach((p, i) => {
     if (p.overflow > 0) probs.push(`หน้า ${i + 1} ล้น ${p.overflow}px`)
     if (p.slack < 3) probs.push(`หน้า ${i + 1} ชิดขอบล่าง ${p.slack.toFixed(1)}px (เส้นปิดโดนตัด)`)
+    if (p.clash) probs.push(`หน้า ${i + 1} ชื่อใบทับชื่อ รพ.`)
     if (i < pages.length - 1 && p.fill < 0.5) warns.push(`หน้า ${i + 1} ใช้ ${Math.round(p.fill * 100)}%`)
   })
   if (!pages[pages.length - 1].tail) probs.push('หน้าสุดท้ายไม่มีส่วนลายเซ็น')
@@ -117,6 +124,7 @@ const measure = async (n, mode) => {
 console.log('แถวต่อหน้า [n/n/n] · s = หัวใบแบบชิด (.snug) · t = หน้าสุดท้ายใช้ระยะลายเซ็นแบบแน่น (.tight)')
 for (const n of SIZES.filter(n => n <= fixture.rows.length)) await measure(n, 'print')
 for (const [n, k] of [[6, 2], [6, 3], [5, 5]]) if (SIZES.includes(6)) await measure(n, `ลัง${k}`)
+for (const n of [1, 6, 7]) if (SIZES.includes(n)) await measure(n, 'ชื่อยาว')
 
 if (pdfSizes.length) {
   const bundle = path.join(OUT, 'rse.js')
