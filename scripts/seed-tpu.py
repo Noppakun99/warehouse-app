@@ -6,6 +6,8 @@
 แหล่ง (เรียงความน่าเชื่อจากมากไปน้อย — ขัดกันเลือกตัวบนแต่ติดธง):
   1 บิล     — หมายเหตุ "TPU <เลข>" ใน Desktop\\บิลยา_ตรวจรับ\\_ดัชนีบิล.csv (เริ่มจด 16/11/2569)
   2 user    — Desktop\\ยอดคงคลัง\\TPU_GPUID.xlsx (user ลงเอง)
+             แถวที่มีคอลัมน์ N "หลักฐาน TPU" = ยืนยันจากเอกสารจริง (บิล/COA/ใบเสนอราคา/รูปตรวจรับ — 04/12/2569)
+             → ชนะทุกแหล่งแม้ check() ติดธงชื่อ (ชื่อยา Master เป็นชื่อการค้าเช่น Hista-oph) · ไม่ติดธงแหล่งขัดกัน
   3 ส่งแล้ว — ไฟล์ INVENTORY ที่เคยส่ง (8.4 · 23.4 · 30.4 · 15.6 · 13.8.69)
   4 ทำเอง   — พี่โบว์\\รายงาน5แฟ้ม\\ทำเอง_4.xlsx ชีท TPUID (รู้ว่ามีค่าผิดปน)
   5 จัดซื้อ — รายงาน5แฟ้ม_DMSIC\\Drug purchase report FY2569-2570.xlsx (TOR เว็บจัดซื้อ หัวหน้าส่ง 04/12/2569)
@@ -42,7 +44,7 @@ OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
 PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
 MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
 NON_DRUG = 'เวชภัณฑ์มิใช่ยา'
-PRIORITY = {'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4, 'จัดซื้อ': 5}
+PRIORITY = {'เอกสาร': 0, 'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4, 'จัดซื้อ': 5}
 FORM = {'Tablet': ('tablet',), 'Capsule': ('capsule',), 'Injection': ('injection', 'infusion')}
 
 
@@ -223,7 +225,8 @@ def collect():
         for idx in (10, 12, 11):  # TPUID · TTMT · TMT
             t = tpu_of(r[idx]) if len(r) > idx else ''
             if t:
-                cand[(code, company_of(r[8]))].append((t, 'user', 'TPU_GPUID.xlsx'))
+                ev = txt(r[13]) if len(r) > 13 else ''
+                cand[(code, company_of(r[8]))].append((t, 'เอกสาร', f'TPU_GPUID.xlsx เอกสาร: {ev}') if ev else (t, 'user', 'TPU_GPUID.xlsx'))
                 break
 
     for path, label in SENT_FILES:
@@ -302,17 +305,21 @@ def main():
         # เลือกตัวที่ผ่านการตรวจก่อน (เรียงตามความน่าเชื่อ) — ไม่มีตัวผ่านเลยเอาตัวบนสุดพร้อมธง
         checked = [(t, k, lab, check(p['name'], tmt.get(t))) for t, k, lab in distinct]
         ok = [c for c in checked if not c[3]]
-        if ok:
+        doc = [c for c in checked if c[1] == 'เอกสาร']
+        if doc:
+            chosen = doc[0]
+            flags += [f for f in chosen[3] if f in ('ไม่พบใน TMT', 'TMT ยกเลิกแล้ว')]
+        elif ok:
             chosen = ok[0]
         elif checked:
             chosen = checked[0]
             flags += chosen[3]
         tor = [d[0] for d in distinct if d[1] == 'จัดซื้อ']
-        if len(tor) > 1:
+        if not doc and len(tor) > 1:
             flags.append('TOR จัดซื้อได้หลาย TPU')
-        if len(distinct) > len(tor) >= 1 and chosen and chosen[0] not in tor:
+        if not doc and len(distinct) > len(tor) >= 1 and chosen and chosen[0] not in tor:
             flags.append('TOR จัดซื้อไม่ตรง')
-        if len(distinct) > 1:
+        if not doc and len(distinct) > 1:
             flags.append('หลายแหล่งไม่ตรงกัน')
         if not chosen:
             flags.append('ขาด TPU')
