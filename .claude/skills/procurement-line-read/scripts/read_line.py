@@ -4,7 +4,7 @@
 แล้วสคริปต์นี้หาไฟล์ล่าสุดใน Downloads + จำจุดที่อ่านแยกรายกลุ่ม
 
   python -B .claude/skills/procurement-line-read/scripts/read_line.py                  # จัดซื้อยา: ข้อความใหม่
-  python -B ... read_line.py --group หัวหน้า                                           # กลุ่มอื่น (จัดซื้อยา · หัวหน้า · neohos)
+  python -B ... read_line.py --group หัวหน้า                                           # กลุ่มอื่น (จัดซื้อยา · หัวหน้า · neohos · ห้องยา)
   python -B ... read_line.py --since 2026-11-24                                        # อ่านย้อนตั้งแต่วันที่
   python -B ... read_line.py --mark                                                    # อ่าน+ลงทะเบียนครบแล้ว → จำจุดที่อ่าน
   python -B ... read_line.py --status                                                  # บรรทัดเดียว (check-complete เรียก)
@@ -20,6 +20,7 @@ GROUPS = {
     'จัดซื้อยา': ('จัดซื้อยา', '_อ่านไลน์จัดซื้อยา.json', 'กลุ่มจัดซื้อยา'),
     'หัวหน้า': ('Papassara', '_อ่านไลน์หัวหน้า.json', 'แชทหัวหน้า (Bow Papassara)'),
     'neohos': ('NeoHos', '_อ่านไลน์NeoHos.json', 'กลุ่ม NeoHos รพ.ประชาธิปัตย์'),
+    'ห้องยา': ('ห้องยาธรรมดา', '_อ่านไลน์ห้องยา.json', 'กลุ่มห้องยาธรรมดาที่ไหนนน'),  # user เพิ่ม 04/12/2569
 }
 DAY = re.compile(r'^(\d{4})\.(\d{2})\.(\d{2}) วัน')
 MSG = re.compile(r'^(\d{2}):(\d{2}) (.*)$')

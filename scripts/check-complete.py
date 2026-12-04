@@ -384,12 +384,14 @@ if not rounds:
 head('บิลซื้อ ↔ ระบบติดตามการสั่งซื้อ (แท็บคลังยา)')
 try:
     import po_match
-    po_rows = po_match.call('api_bootstrap')['rows']
+    po_boot = po_match.call('api_bootstrap')
+    po_rows = po_boot['rows']
 except Exception as e:  # เน็ตคลังล่ม ต.ค.69 (memory internet-outage-oct69) — ตรวจไม่ได้ ≠ ครบ
     po_rows = None
     bad(f'เชื่อมระบบจัดซื้อไม่ได้ ({type(e).__name__}) — ตรวจข้อนี้ไม่ได้ ลองใหม่เมื่อเน็ตใช้ได้')
 if po_rows is not None:
-    po_out, po_todo = po_match.match(po_rows, po_match.bills_from_rows(recv_raw, po_match.po_since(po_rows)))
+    po_out, po_todo = po_match.match(po_rows, po_match.bills_from_rows(recv_raw, po_match.po_since(po_rows)),
+                                     items=po_boot.get('items', []), receipts=po_boot.get('receipts', []))
     for r in po_out:
         if po_match.is_problem(r['ผล']):
             bad(f"{r['เลขที่PO']} บิล {r.get('บิล(ชีท)', '') or '-'} — {r['ผล']}")
@@ -494,7 +496,7 @@ else:
 
 # 10b) ไลน์กลุ่มจัดซื้อยา — ข้อความที่ยังไม่อ่าน/ยังไม่ลงทะเบียน (user สั่ง 03/12/2569 · สกิล /procurement-line-read)
 #     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569 — ไลน์ PC ส่งออกอัตโนมัติไม่ได้ user ส่งออกเอง)
-head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
+head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos · ห้องยา (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
 try:
     import json, subprocess
     out = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.claude', 'skills',

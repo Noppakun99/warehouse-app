@@ -9,6 +9,8 @@ usage: python scripts/po_match.py [--file <recv.xlsm>] [--short-ok "45.05/2570,.
 - แล้วรัน import-po.mjs --commit อัปเดตตาราง purchase_order ให้หน้า "จัดตาม PO" ในแอป (--no-po-import = ข้าม) — ข้อนี้เขียน DB แม้ไม่ใส่ --commit
 - --commit = บันทึก "ยามาส่ง" (แท็บคลังยาเท่านั้น) ให้ PO สถานะ รอยามาส่ง ที่จับคู่ด้วยเลข PO + บิลเดียว + ยอดตรง
   ระบบไม่มีปุ่มย้อนกลับ → จับคู่จากยอด/หลายบิล/ยอดไม่ตรง ไม่ลงให้ ต้องแก้ข้อมูลก่อน
+- PO โหมด GPO (Receive_Mode=GPO · user สั่งเพิ่ม 04/12/2569): --commit ลง "บันทึกรับรายการ" ทีละบิลทันทีที่บิลมา (api_receiveItems)
+  จับคู่แถวชีทกับรายการใน PO ด้วยชื่อ · จับไม่ได้/จำนวนเกิน/หน่วยดูไม่ตรงกับยอดเงิน = ไม่ลง ให้ลงในหน้าเว็บเอง (gpo_plan)
 """
 import sys, os, re, csv, json, datetime, warnings, urllib.request, urllib.parse
 from collections import OrderedDict, defaultdict
@@ -21,7 +23,10 @@ OUT_DIR = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\ส่งบ
 OUT_CSV = os.path.join(OUT_DIR, '_POจัดซื้อ_จับคู่บิล.csv')
 ENV_LOCAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env.local')
 WAIT_DELIVERY = 'รอยามาส่ง'
+WAIT_PARTIAL = 'รับของบางส่วน (ค้างส่ง)'   # PO โหมด GPO รับไปบางรายการ
 WAIT_EGP = 'รอจัดทำ PO eGP'
+GPO_MODE = 'GPO'
+RECEIVER = 'นายนพคุณ ฉายขุนทด'   # ช่อง "ผู้รับของ (ลงชื่อ)" ของ api_receiveItems
 OVERDUE_DAYS = 10
 PO_RE = re.compile(r'(\d+)\.(\d+)/(\d{4})')
 
@@ -90,7 +95,61 @@ def bills_from_rows(rows, since):
         b['total'] += float(r[13] or 0)
         b['rows'].append(n)
         b['names'].append(str(r[3]).strip())
+        b.setdefault('lines', []).append({'row': n, 'name': str(r[3]).strip(), 'qty': float(r[9] or 0), 'unit': str(r[10] or '').strip()})
     return list(bills.values())
+
+
+def _num(v):
+    return int(v) if float(v).is_integer() else v
+
+
+def gpo_plan(p, ms, items, receipts, bill_total, po_total):
+    """PO โหมด GPO (รับทีละรายการ — หัวหน้าเพิ่ม 02/12/2569): แปลงแถวชีทของบิลที่ยังไม่ลงระบบ → lines ของ api_receiveItems ทีละบิล
+    จับคู่แถวชีทกับรายการใน PO ด้วยคำแรกของชื่อรายการ (+ ตัวเลขความแรงในชื่อรายการต้องอยู่ในชื่อแถวชีท) · จำนวน = คอลัมน์ J ตรงๆ
+    คืน (plan, left, err) — plan = [(bill, lines)] · left = {Item_ID: ค้างหลังลง} · err = เหตุที่ลงให้ไม่ได้ (ลงในหน้าเว็บเอง)"""
+    its = [i for i in items if i['PO_Number'] == p['PO_Number']]
+    if not its:
+        return [], {}, 'จัดซื้อยังไม่ได้ระบุรายการยาใน PO'
+    got = defaultdict(float)
+    done_bills = set()
+    for x in receipts:
+        if x['PO_Number'] == p['PO_Number']:
+            got[x['Item_ID']] += float(x['Qty_Received'] or 0)
+            done_bills.add(str(x['Bill_Number']).strip())
+    keys = {}
+    for i in its:
+        nm = str(i['Item_Name']).strip()
+        w = re.match(r'[A-Za-z]+', nm)
+        keys[i['Item_ID']] = ((w.group(0) if w else nm).lower(), re.findall(r'\d+(?:\.\d+)?', nm))
+    plan = []
+    for b, _ in ms:
+        if b['bill'] in done_bills:
+            continue
+        lines = OrderedDict()
+        for ln in b['lines']:
+            flat = re.sub(r'[^0-9a-z]', '', ln['name'].lower())
+            hit = [i for i in its if flat.startswith(keys[i['Item_ID']][0]) and all(d in ln['name'] for d in keys[i['Item_ID']][1])]
+            if len(hit) != 1:
+                return [], {}, f"แถว {ln['row']} {ln['name']} จับคู่รายการยาใน PO ได้ {len(hit)} รายการ"
+            i = hit[0]
+            l = lines.setdefault(i['Item_ID'], {'itemId': i['Item_ID'], 'qty': 0.0, 'name': i['Item_Name'],
+                                                'unit': i['Unit'], 'sheet': []})
+            l['qty'] += ln['qty']
+            l['sheet'].append(f"{ln['name']} {_num(ln['qty'])} x {ln['unit']}")
+        plan.append((b, list(lines.values())))
+        for l in lines.values():
+            got[l['itemId']] += l['qty']
+    left = {i['Item_ID']: float(i['Qty_Ordered'] or 0) - got[i['Item_ID']] for i in its}
+    over = [i['Item_Name'] for i in its if left[i['Item_ID']] < -1e-9]
+    if over:
+        return [], {}, f"จำนวนรับเกินจำนวนสั่ง: {', '.join(over)}"
+    # จำนวนคนละหน่วยกับ PO (ชีท = หน่วยบรรจุ · ระบบ = หน่วยที่จัดซื้อพิมพ์) จับได้จากยอดเงิน: ครบ PO แต่ยังค้าง หรือกลับกัน
+    complete = all(v < 1e-9 for v in left.values())
+    if abs(bill_total - po_total) < 0.005 and not complete:
+        return [], {}, 'ยอดบิลครบ PO แต่จำนวนยังค้าง — หน่วยในชีทอาจไม่ตรงหน่วยใน PO'
+    if bill_total < po_total - 0.005 and complete:
+        return [], {}, 'จำนวนครบทุกรายการแต่ยอดบิลไม่ถึงยอด PO — หน่วย/ราคาอาจไม่ตรง'
+    return plan, left, None
 
 
 def po_since(pos):
@@ -98,8 +157,10 @@ def po_since(pos):
     return min(datetime.date.fromisoformat(p['PO_Request_Date']) for p in pos if p['PO_Request_Date'])
 
 
-def match(pos, bills, short_ok=None):
-    """คืน (out, todo) — out = แถวผลจับคู่ (PO ทุกใบ + บิลที่ไม่มีคู่), todo = [(po, {bill, date, total})] ที่ลงระบบได้เลย
+def match(pos, bills, short_ok=None, items=(), receipts=()):
+    """คืน (out, todo) — out = แถวผลจับคู่ (PO ทุกใบ + บิลที่ไม่มีคู่), todo = [(po, {bill, date, total[, gpo]})] ที่ลงระบบได้เลย
+    items/receipts = รายการยา + ประวัติรับของ PO โหมด GPO (api_bootstrap) → todo มี 'gpo' = [(บิล, lines)] ลงทีละบิลด้วย api_receiveItems
+      (GPO ลงทันทีที่บิลมา ไม่รอครบ PO · ส่งไม่ครบแล้วบริษัทไม่ส่ง = "ปิดรับทั้งที่ยังค้าง" ในหน้าเว็บ --short-ok ไม่ใช้กับ GPO)
     short_ok = เลข PO ที่จัดซื้อยืนยันแล้วว่าบริษัทไม่ส่งส่วนที่เหลือ → ลงด้วยบิลที่ได้จริง (ไม่งั้นส่งบางส่วน = รอ)
     แถวบิลที่ไม่มีคู่: 'ผล' ขึ้นต้น 'บิลไม่มีคู่ในระบบ' · PO ก่อนเริ่มใช้ระบบ (เลขต่ำกว่าใบแรกในปีเดียวกัน) = 'ก่อนเริ่มใช้ระบบ' ไม่ใช่ปัญหา"""
     by_key = {po_key(p['PO_Number']): p for p in pos}
@@ -151,17 +212,37 @@ def match(pos, bills, short_ok=None):
         last_date = ms[-1][0]['date'] if ms else ''
         how_ok = all(h == 'เลข PO' for _, h in ms)
         how = ' / '.join(sorted({h for _, h in ms}))
+        gpo = p.get('Receive_Mode') == GPO_MODE
         if not ms:
             late = st == WAIT_DELIVERY and p['PO_Issued_Date'] and \
                 (today - datetime.date.fromisoformat(p['PO_Issued_Date'])).days > OVERDUE_DAYS
             res = ('รอยามาส่ง — เกินกำหนด' if late else 'รอยามาส่ง') if st == WAIT_DELIVERY else \
-                  ('ยังไม่ออก PO' if not p['PO_Issued_Date'] else 'ระบบมีบิลแต่ชีทไม่พบ' if p['Bill_Number'] else '-')
+                  ('ยังไม่ออก PO' if not p['PO_Issued_Date'] else
+                   'ระบบมีบิลแต่ชีทไม่พบ' if p['Bill_Number'] or st == WAIT_PARTIAL else '-')
         elif st == WAIT_EGP and not p['Bill_Number']:
             # จัดซื้อทำชุด PO ใหม่ (แก้ราคา/จำนวน) ระบบถอยสถานะกลับ — ชีทไม่ได้ผิด คลังรอจน PO ใหม่ถึง "รอยามาส่ง" แล้วค่อยลง
             # (หัวหน้า 17/11/2569 PO 033.05 · 142.05 — เดิมขึ้น "ระบบไม่ตรงชีท" ชวนเข้าใจผิดว่าชีทผิด)
             res = f'รอ PO ใหม่ — จัดซื้อถอยไป "{WAIT_EGP}" ยังลงยามาส่งไม่ได้' +                 (f' (ยอดบิลต่างจาก PO เดิม {diff:+,.2f})' if abs(diff) > 0.005 else '')
         elif diff > 0.005:
             res = f'ยอดบิลเกินยอด PO ({diff:+,.2f})'
+        elif gpo and st in (WAIT_DELIVERY, WAIT_PARTIAL):
+            plan, left, err = gpo_plan(p, ms, items, receipts, bill_total, po_total)
+            if not how_ok:
+                res = 'ต้องแก้ PO ในชีทก่อนลงระบบ'
+            elif err:
+                res = f'GPO ลงทีละรายการไม่ได้: {err} — ลงในหน้าเว็บเอง'
+            elif plan:
+                res = f'ต้องลงระบบ (GPO รับทีละรายการ {len(plan)} บิล)'
+                todo.append((p, {'bill': ' + '.join(b['bill'] for b, _ in plan), 'date': plan[-1][0]['date'],
+                                 'total': round(sum(b['total'] for b, _ in plan), 2), 'gpo': plan}))
+            else:
+                its = {i['Item_ID']: i for i in items if i['PO_Number'] == p['PO_Number']}
+                rest = ', '.join(f"{its[k]['Item_Name']} {_num(v)} {its[k]['Unit']}" for k, v in left.items() if v > 1e-9)
+                res = f'ส่งบางส่วน (GPO) ได้ {bill_total:,.2f} จาก {po_total:,.2f} บาท ({len(ms)} บิล) — ลงระบบแล้ว ค้าง {rest or "-"}'
+        elif gpo:
+            sys_bills = {str(x['Bill_Number']).strip() for x in receipts if x['PO_Number'] == p['PO_Number']}
+            res = ('ตรงกัน' + (' — แก้ PO ในชีท' if not how_ok else '')) if sys_bills == {b['bill'] for b, _ in ms} \
+                else 'ระบบไม่ตรงชีท (บิลที่รับรายการ GPO)'
         elif st == WAIT_DELIVERY:
             short_left = diff < -0.005
             if short_left and po_key(p['PO_Number']) not in short_ok:
@@ -209,12 +290,13 @@ def is_narcotic_po(row):
 def main():
     commit = '--commit' in sys.argv
     short_ok = [x for x in (arg('--short-ok') or '').split(',') if x.strip()]
-    pos = call('api_bootstrap')['rows']
+    boot = call('api_bootstrap')
+    pos = boot['rows']
     if any(po_key(x) not in {po_key(p['PO_Number']) for p in pos} for x in short_ok):
         sys.exit(f'STOP: --short-ok มีเลข PO ที่ไม่อยู่ในระบบ {short_ok}')
     since = po_since(pos)
     bills = read_bills(arg('--file', RECV_XLSM), since)
-    out, todo = match(pos, bills, short_ok)
+    out, todo = match(pos, bills, short_ok, boot.get('items', []), boot.get('receipts', []))
 
     cols = list(out[0].keys())
     with open(OUT_CSV, 'w', encoding='utf-8-sig', newline='') as f:
@@ -247,6 +329,9 @@ def main():
     print(f'ต้องลง "ยามาส่ง" {len(todo)} PO:' + ('' if commit else ' (dry-run — ใส่ --commit เพื่อบันทึก)'))
     for p, b in todo:
         print(f"  {p['PO_Number']} | {short(b['date'])} | {b['bill']} | {b['total']:,.2f}")
+        if 'gpo' in b:
+            receive_gpo(p, b['gpo'], commit)
+            continue
         if commit:
             rows = {r['PO_Number']: r for r in call('api_receiveGoods',
                                                     {'po': p['PO_Number'], 'deliveryDate': b['date'], 'bill': b['bill']})['rows']}
@@ -255,6 +340,26 @@ def main():
             print(f"    {'บันทึกแล้ว' if ok else 'ไม่ตรง!'} → {r['Current_Status']} | {r['Delivery_Date']} | {r['Bill_Number']}")
     if commit:
         print('รันอีกครั้ง (ไม่ใส่ --commit) เพื่ออัปเดตไฟล์ CSV ให้เป็นสถานะล่าสุด')
+
+
+def receive_gpo(p, plan, commit):
+    """ลง "บันทึกรับรายการ (GPO)" ทีละบิล — ฟังก์ชันเดียวกับปุ่มในหน้าเว็บ (api_receiveItems) แล้วอ่านประวัติรับกลับมาเทียบ"""
+    for b, lines in plan:
+        print(f"    บิล {b['bill']} วันที่ {short(b['date'])} ({b['total']:,.2f}):")
+        for l in lines:
+            print(f"      {l['name']} รับ {_num(l['qty'])} {l['unit']}  ← ชีท {' + '.join(l['sheet'])}")
+        if not commit:
+            continue
+        call('api_receiveItems', {'po': p['PO_Number'], 'date': b['date'], 'bill': b['bill'], 'name': RECEIVER,
+                                  'lines': [{'itemId': l['itemId'], 'qty': _num(l['qty'])} for l in lines]})
+        boot = call('api_bootstrap')
+        got = defaultdict(float)
+        for x in boot['receipts']:
+            if x['PO_Number'] == p['PO_Number'] and str(x['Bill_Number']).strip() == b['bill']:
+                got[x['Item_ID']] += float(x['Qty_Received'] or 0)
+        ok = all(abs(got[l['itemId']] - l['qty']) < 1e-9 for l in lines) and len(got) == len(lines)
+        st = next(r['Current_Status'] for r in boot['rows'] if r['PO_Number'] == p['PO_Number'])
+        print(f"    {'บันทึกแล้ว' if ok else 'ไม่ตรง!'} → {st}")
 
 
 def sync_po_snapshot():
