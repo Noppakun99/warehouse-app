@@ -493,24 +493,30 @@ else:
         ok(f'นัดล่วงหน้า {len(later)} รายการ · ใกล้สุด {be(min(later))}')
 
 # 10b) ไลน์กลุ่มจัดซื้อยา — ข้อความที่ยังไม่อ่าน/ยังไม่ลงทะเบียน (user สั่ง 03/12/2569 · สกิล /procurement-line-read)
-head('ไลน์กลุ่มจัดซื้อยา (Downloads\\[LINE]จัดซื้อยา.txt) ↔ อ่านแล้ว')
+#     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569 — ไลน์ PC ส่งออกอัตโนมัติไม่ได้ user ส่งออกเอง)
+head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
 try:
     import json, subprocess
     out = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.claude', 'skills',
-                          'procurement-line-read', 'scripts', 'read_line.py'), '--status'],
+                          'procurement-line-read', 'scripts', 'read_line.py'), '--status-all'],
                          capture_output=True, text=True, encoding='utf-8', timeout=60)
-    st = json.loads(out.stdout.strip().splitlines()[-1])
+    sts = [json.loads(x) for x in out.stdout.strip().splitlines()]
 except Exception:
-    st = None
-if st is None:
-    bad('อ่านไฟล์ส่งออกไลน์ไม่ได้ — ให้ user ส่งออกแชทกลุ่มจัดซื้อยาใหม่')
-else:
-    if st['unread']:
-        bad(f"มีข้อความยังไม่อ่าน {st['unread']} ข้อความ (อ่านถึง {st['last'] or '-'}) — /procurement-line-read")
+    sts = None
+if not sts:
+    bad('อ่านไฟล์ส่งออกไลน์ไม่ได้ — ให้ user ส่งออกแชทใหม่')
+for st in sts or []:
+    if not st['file']:
+        bad(f"{st['name']}: ไม่มีไฟล์ส่งออกใน Downloads — ขอ user ส่งออกแชท")
+        continue
+    if not st['last']:
+        bad(f"{st['name']}: ยังไม่ตั้งจุดเริ่มอ่าน — /procurement-line-read (--group {st['group']} --since … แล้ว --mark)")
+    elif st['unread']:
+        bad(f"{st['name']}: ข้อความยังไม่อ่าน {st['unread']} (อ่านถึง {st['last']}) — /procurement-line-read --group {st['group']}")
     else:
-        ok(f"อ่านครบถึง {st['last']}")
+        ok(f"{st['name']}: อ่านครบถึง {st['last']}")
     if st['exported'][:10] < today.isoformat():
-        print(f"  … ไฟล์ส่งออก {st['exported']} ไม่ใช่ของวันนี้ — ขอ user ส่งออกแชทใหม่")
+        print(f"  … {st['name']}: ไฟล์ส่งออก {st['exported']} ไม่ใช่ของวันนี้ — ขอ user ส่งออกแชทใหม่")
 
 # 11) รายงานแจ้งซื้อยารอบล่าสุด (A1 "UPDATE: วันที่ d/m/yy") ต้องมีสำเนาส่งหัวหน้า (สกิล purchase-request-report ขั้น 6b)
 #     รอบ 9/10/2569 publish แล้วไม่ได้ส่ง ไม่มีใครเห็น 5 วัน (scrutinize 15/10/2569) · สำเนาวันที่ ≥ วันรอบ = ส่งแล้ว
