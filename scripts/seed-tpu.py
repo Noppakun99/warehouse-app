@@ -8,6 +8,8 @@
   2 user    — Desktop\\ยอดคงคลัง\\TPU_GPUID.xlsx (user ลงเอง)
   3 ส่งแล้ว — ไฟล์ INVENTORY ที่เคยส่ง (8.4 · 23.4 · 30.4 · 15.6 · 13.8.69)
   4 ทำเอง   — พี่โบว์\\รายงาน5แฟ้ม\\ทำเอง_4.xlsx ชีท TPUID (รู้ว่ามีค่าผิดปน)
+  5 จัดซื้อ — รายงาน5แฟ้ม_DMSIC\\Drug purchase report FY2569-2570.xlsx (TOR เว็บจัดซื้อ หัวหน้าส่ง 04/12/2569)
+             ไม่มีรหัสยาคลัง → ผูกด้วยบริษัทเดียวกัน + ตัวยาตัวแรก/ความแรง/รูปแบบต้องตรง TMT (strict_ok) · ได้หลายตัวไม่เลือกให้
 
 ตรวจทุก TPU กับ MasterTMT_20260420 + l_ttmt_master (ใน Inventory_5แฟ้ม.xlsx):
   มีรหัสใน TMT ไหม · ยกเลิกแล้วไหม · ตัวยาตรงชื่อยาใน Master ไหม · ความแรงตรงไหม
@@ -37,9 +39,11 @@ SENT_FILES = [  # (ไฟล์, ป้าย) — เก่า → ใหม่
 ]
 SELF_FILE = os.path.join(BOW, 'รายงาน5แฟ้ม', 'ทำเอง_4.xlsx')
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
+PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
 MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
 NON_DRUG = 'เวชภัณฑ์มิใช่ยา'
-PRIORITY = {'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4}
+PRIORITY = {'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4, 'จัดซื้อ': 5}
+FORM = {'Tablet': ('tablet',), 'Capsule': ('capsule',), 'Injection': ('injection', 'infusion')}
 
 
 def txt(v):
@@ -135,6 +139,47 @@ def check(master_name, t):
     return flags
 
 
+def norm_company(c):
+    c = txt(c)
+    for w in ('ห้างหุ้นส่วนจำกัด', 'หจก.', 'บริษัท', 'บจก.', 'จำกัด', '(มหาชน)', 'มหาชน'):
+        c = c.replace(w, '')
+    return re.sub(r'[\s.()]', '', c).lower()
+
+
+def thai_core(s):
+    return re.sub(r'ยา|แคปซูล|เม็ด|ครีม|[^฀-๿]', '', s or '')
+
+
+def strict_ok(name, kind, t):
+    """ผูก TPU โดยไม่มีรหัสยา (ไฟล์จัดซื้อ) — check() หลวมเกิน (Methylergometrine Maleate ↔ Chlorphenamine maleate ผ่านเพราะคำ maleate)
+    จึงบังคับ: ตัวยาคำแรกของชื่อ Master อยู่ในตัวยา TMT · ความแรงต้องมีและตรง · ชนิด Tablet/Capsule/Injection ต้องตรงรูปแบบ · ยาไทยเทียบแกนชื่อ 3 ตัวแรก"""
+    if t is None or check(name, t):
+        return False
+    tmt_text = f"{t['ingredient']} {t['trade']} {t['fsn']}"
+    if t['herb'] or re.match(r'\s*[฀-๿]', name or ''):
+        core = thai_core(name)
+        return len(core) >= 2 and core[:3] in thai_core(tmt_text)
+    first = re.findall(r'[a-z]{4,}', re.sub(r'([a-z])([A-Z])', r'\1 \2', name or '').lower())
+    ing = re.findall(r'[a-z]{4,}', t['ingredient'].lower())
+    # คำต่อกัน (Diclofenacsodium) ขึ้นต้นด้วยคำตัวยา หรือคำตัวยาขึ้นต้น 6 ตัวเดียวกัน — prefix 5 เดิม hydrogen↔hydrochloride ชนกัน
+    if not first or not any(first[0].startswith(w) or w.startswith(first[0][:6]) for w in ing):
+        return False
+    form_text = (t['form'] + ' ' + t['fsn']).lower()
+    low = (name or '').lower()
+    if ('เคี้ยว' in low or 'chew' in low) != ('chewable' in form_text):
+        return False
+    if 'capsule' in low and 'capsule' not in form_text:
+        return False
+    ms = {float(n) for n, _ in STRENGTH.findall(name)}
+    ts = {float(n) for n, _ in STRENGTH.findall(t['strength'] + ' ' + t['fsn'])}
+    if ms and not (ms & ts):
+        return False
+    forms = FORM.get(kind)
+    if forms and not any(f in (t['form'] + ' ' + t['fsn']).lower() for f in forms):
+        return False
+    return True
+
+
 # ---------- ยาที่ต้องผูก (รหัส+บริษัท จาก Master + snapshot) ----------
 def load_pairs():
     wb = openpyxl.load_workbook(LIVE, read_only=True, data_only=True)
@@ -212,6 +257,24 @@ def collect():
     return cand, taxes
 
 
+def collect_purchase(pairs, tmt, cand):
+    if not os.path.exists(PUR_FILE):
+        print(f'  ⚠ ไม่พบไฟล์ {PUR_FILE}')
+        return
+    wb = openpyxl.load_workbook(PUR_FILE, read_only=True, data_only=True)
+    by_comp = defaultdict(set)
+    for sheet, hrow in (('รายการยา', 4), ('รายละเอียดการซื้อ', 1)):
+        it = wb[sheet].iter_rows(min_row=hrow, values_only=True)
+        ix = {txt(h): i for i, h in enumerate(next(it))}
+        for r in it:
+            t = tpu_of(r[ix['TPU']])
+            if t and t != '99':
+                by_comp[norm_company(r[ix['บริษัท']])].add(t)
+    for (code, comp), p in pairs.items():
+        for t in sorted(t for t in by_comp.get(norm_company(comp), ()) if strict_ok(p['name'], p['kind'], tmt.get(t))):
+            cand[(code, comp)].append((t, 'จัดซื้อ', 'TOR จัดซื้อ 69–70'))
+
+
 def main():
     print('อ่าน TMT/TTMT …')
     tmt = load_tmt()
@@ -221,6 +284,7 @@ def main():
     print(f'  ยา (รหัส+บริษัท) {len(pairs):,} คู่')
     print('อ่านแหล่ง TPU …')
     cand, taxes = collect()
+    collect_purchase(pairs, tmt, cand)
 
     by_code = defaultdict(set)
     for (code, comp), lst in cand.items():
@@ -243,6 +307,11 @@ def main():
         elif checked:
             chosen = checked[0]
             flags += chosen[3]
+        tor = [d[0] for d in distinct if d[1] == 'จัดซื้อ']
+        if len(tor) > 1:
+            flags.append('TOR จัดซื้อได้หลาย TPU')
+        if len(distinct) > len(tor) >= 1 and chosen and chosen[0] not in tor:
+            flags.append('TOR จัดซื้อไม่ตรง')
         if len(distinct) > 1:
             flags.append('หลายแหล่งไม่ตรงกัน')
         if not chosen:
@@ -262,6 +331,7 @@ def main():
             'ตัวยา TMT': t['ingredient'] if t else '', 'ความแรง TMT': t['strength'] if t else '', 'ผู้ผลิต TMT': t['mfr'] if t else '',
             'ตัวเลือกอื่น': ' · '.join(f'{x[0]} ({x[2]}{"/" + ",".join(x[3]) if x[3] else ""})' for x in checked if not chosen or x[0] != chosen[0]),
             'TPU รหัสเดียวกันบริษัทอื่น': hint,
+            'TPU จาก TOR จัดซื้อ': ' · '.join(tor),
         })
 
     os.makedirs(OUT_DIR, exist_ok=True)
