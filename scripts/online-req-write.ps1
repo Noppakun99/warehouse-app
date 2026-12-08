@@ -102,8 +102,6 @@ try {
     $key = "$($fA[$m,1])|$($kA[$m,1])|$("$($mA[$m,1])".Trim())"
     if ($key -ne $p.key) { throw "Master แถว $m คีย์ [$key] ไม่ตรงแผน [$($p.key)] — Master ขยับ ทำแผนใหม่" }
     if ([double]$jA[$m,1] -ne [double]$p.price) { throw "Master แถว $m ราคา $($jA[$m,1]) ไม่ตรงแผน $($p.price)" }
-    $twins = $tKeyRows["$($fA[$m,1])|$($kA[$m,1])|$([double]$jA[$m,1])|$("$($mA[$m,1])".Trim())"]
-    if ($twins.Count -gt 1) { throw "Master แถว $($twins -join '/') คีย์ T ซ้ำกัน (รหัส+lot+ราคา+ชนิดรายการ) — เบิกแล้วยอดลดทุกแถว · แก้ชนิดรายการแถวบิลใหม่เป็น ซื้อยา(2) ก่อน แล้วทำแผนใหม่" }
     $q = [double]$p.q
     $zero = ($q -eq 0)
     if (-not $zero -and "$($ws.Range("C$m").Value2)" -match 'รอตรวจรับ') { throw "Master แถว $m รอตรวจรับ — จ่ายไม่ได้" }
@@ -121,6 +119,28 @@ try {
     $base[$m].sumQ += $q
     $its += @{ r = $r; m = $m; q = $q; uB = $uBefore; note = [string]$p.note; no = [string]$p.no; dept = [string]$p.dept; key = $p.key; w = $p.w; x = $p.x }
     $r++
+  }
+  # คีย์ T ซ้ำหลายแถว: สูตร T (LET 17/11/2569) แบ่งยอดเบิก FIFO ตามลำดับแถว — แถวบนรับก่อนเต็ม max(S,0) แถวล่างสุดรับที่เหลือ
+  # จำลองแล้วต้องได้ยอดต่อแถวตรงแผน ไม่งั้นสูตรจะตัดแถวอื่น (เช่นแถวบนรอตรวจรับ/ไม่อยู่ในแผน) — 08/12/2569 แทนด่านเดิมที่ห้ามคีย์ซ้ำทั้งหมด
+  $tkDone = @{}
+  foreach ($m in @($base.Keys)) {
+    $tk = "$($fA[$m,1])|$($kA[$m,1])|$([double]$jA[$m,1])|$("$($mA[$m,1])".Trim())"
+    $twins = $tKeyRows[$tk]
+    if ($twins.Count -le 1 -or $tkDone.ContainsKey($tk)) { continue }
+    $tkDone[$tk] = $true
+    $left = 0.0; foreach ($i in $twins) { if ($base.ContainsKey($i)) { $left += $base[$i].sumQ } }
+    $bad = @()
+    for ($j = 0; $j -lt $twins.Count; $j++) {
+      $i = $twins[$j]
+      $uI = if ($base.ContainsKey($i)) { $base[$i].u0 } else { $ws.Range("U$i").Value2 }
+      if ($uI -isnot [double]) { throw "Master แถว $i (คีย์ T ซ้ำกับแถว $m) U ไม่ใช่ตัวเลข [$uI]" }
+      $take = if ($j -eq $twins.Count - 1) { $left } else { [Math]::Min([Math]::Max($uI, 0), $left) }
+      $left -= $take
+      $planQ = if ($base.ContainsKey($i)) { $base[$i].sumQ } else { 0.0 }
+      if ($take -ne $planQ) { $bad += "แถว $i สูตรจะตัด $take แผนให้ $planQ (U $uI · $("$($ws.Range("C$i").Value2)".Trim()))" }
+    }
+    if ($bad.Count -gt 0) { throw "Master แถว $($twins -join '/') คีย์ T ซ้ำ (รหัส+lot+ราคา+ชนิดรายการ) สูตร T ตัดแถวบนก่อน (FIFO) แต่แผนไม่ตรง: $($bad -join ' ; ') — ทำแผนให้ใช้แถวบนก่อน หรือถ้าแถวบนจ่ายไม่ได้ (รอตรวจรับ) แยกชนิดรายการแถวนั้นเป็น ซื้อยา(2)" }
+    Write-Log "คีย์ T ซ้ำ แถว $($twins -join '/') — แผนตรง FIFO"
   }
 
   foreach ($it in $its) {
@@ -158,6 +178,9 @@ try {
     }
     $vv = "$($wsB.Range("V$rx").Value2)".Trim()
     if ($vv -match 'เปลี่ยนบริษัท') {
+      # แบบย่อ /dispense-entry 02/12/2569: "เปลี่ยนบริษัท → บริษัท X จำกัด" → "เปลี่ยนบริษัท: X" · รูปแบบอื่นคงเดิม
+      $vm = [regex]::Match($vv, 'เปลี่ยนบริษัท → (?:บริษัท\s*)?(.+?)(?:\s*จำกัด(?:\s*\(มหาชน\))?)?$')
+      if ($vm.Success) { $vv = $vv.Substring(0, $vm.Index) + 'เปลี่ยนบริษัท: ' + $vm.Groups[1].Value.Trim() }
       $qq = "$($wsB.Range("Q$rx").Value2)".Trim()
       $newQ = if ($qq -ne '') { "$qq · $vv" } else { $vv }
       Set-CellV ($wsB.Range("Q$rx")) ([string]$newQ); Write-Log "V->Q $rx : $newQ"
@@ -171,7 +194,7 @@ try {
     $tA = [double]$ws.Range("T$m").Value2; $uA = [double]$ws.Range("U$m").Value2
     if ($tA -ne $b.t0 + $b.sumQ -or $uA -ne $b.u0 - $b.sumQ) { $fail += "Master แถว $m T $($b.t0)->$tA U $($b.u0)->$uA ไม่ลดตาม Σq $($b.sumQ)" }
   }
-  # แถวนอกแผนต้องไม่มี T เปลี่ยน (กันกรณีที่ด่านคีย์ซ้ำข้างบนไม่เห็น)
+  # แถวนอกแผนต้องไม่มี T เปลี่ยน (กันกรณีที่ด่านจำลอง FIFO ข้างบนไม่เห็น)
   $tAfter = $ws.Range("T1:T$mLast").Value2
   for ($i = 2; $i -le $mLast; $i++) {
     if ($base.ContainsKey($i)) { continue }
