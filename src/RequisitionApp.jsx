@@ -27,7 +27,7 @@ import { buildPaginatedHtml } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges } from './lib/db';
 import DrugSearchBar from './DrugSearchBar';
 
 // ============================================================
@@ -762,6 +762,9 @@ const packSummary = (fefoLots) => {
 
 // ---- Drug Search ----
 // addTo = { reqNumber, keys } — โหมดเพิ่มยาเข้าใบที่ส่งแล้ว (ตะกร้าแยกจากโมดอลแก้ใบ · keys = ยาในใบ ห้ามเพิ่มซ้ำ)
+// ยาตัดออกจากบัญชี (Master A) ที่ไม่มีของจ่ายได้และไม่มีของรอตรวจรับ = ห้ามเบิก (ยังมีของ = เบิกได้จนหมด)
+const discontinuedNoStock = (drug) => !!drug.discontinued && drug.availableBase <= 0 && !(drug.pendingBase > 0);
+
 function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHistory, onBack, addTo = null }) {
   const [q, setQ]              = useState('');
   const [rawResults, setRawResults] = useState([]);   // inventory data (no reservation)
@@ -815,6 +818,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
   const [warnMap, setWarnMap]  = useState({});   // key = lotKey → warning msg
   const [expandedMap, setExpandedMap] = useState({}); // drugKey → กางรายละเอียด lot ไหม
   const [drugNames, setDrugNames]   = useState([]);
+  const [ptcOutMap, setPtcOutMap]   = useState({}); // codeKey → แถวมติ PTC ตัดออกล่าสุด (formulary_change)
   const [showDropdown, setShowDropdown] = useState(false);
   const [toast, setToast] = useState(null);
   const searchRef = useRef(null);
@@ -862,6 +866,15 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     })();
   }, []);
 
+  // วันที่มติตัดออก — ป้ายขึ้นตามธง Master (receive_status) ส่วนวันที่มาจากทะเบียนมติ (ไม่มีแถวมติ = ป้ายไม่มีวันที่)
+  useEffect(() => {
+    fetchFormularyChanges().then(rows => {
+      const m = {};
+      rows.forEach(r => { const k = codeKey(r.drug_code); if (r.change_type === 'out' && k && !m[k]) m[k] = r; }); // เรียง ptc_date ล่าสุดก่อน
+      setPtcOutMap(m);
+    }).catch(() => {});
+  }, []);
+
   // Close dropdown on outside click
   useEffect(() => {
     const handler = (e) => { if (searchRef.current && !searchRef.current.contains(e.target)) setShowDropdown(false); };
@@ -899,7 +912,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     if (!term.trim()) { setRawResults([]); setLoading(false); return; }
     setLoading(true);
     if (supabase) {
-      const INV_COLS = 'id, code, name, unit, qty, lot, exp, location, invoice, item_type, main_log, case_size, case_word, case_unit';
+      const INV_COLS = 'id, code, name, unit, qty, lot, exp, location, invoice, item_type, main_log, case_size, case_word, case_unit, receive_status';
       // รายชื่อยาโหลดแล้ว → หาชื่อที่ตรงด้วย rankDrugs แล้วดึงแถวตามชื่อจริง (ilike ตัดช่องว่าง/แยกคำ/คำเรียกอื่นไม่ได้)
       // ยังโหลดไม่เสร็จ → ilike ชื่อ/รหัสแบบเดิม
       const nameRank = drugNames.length ? rankDrugs(drugNames.filter(n => n.reqType === reqType), term, 30).map(n => n.name) : null;
@@ -990,6 +1003,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
         const key = `${row.code}||${row.name}`;
         if (!grouped[key]) grouped[key] = { code: row.code, name: row.name, unit: row.unit, type: '', lots: [], mainLogs: [] };
         grouped[key].mainLogs.push({ main_log: row.main_log });
+        if (String(row.receive_status || '').includes('ตัดออก')) grouped[key].discontinued = true; // Master A (มติ PTC)
         const rowQty = parseFloat(row.qty) || 0;
         const isPending = pendingLotSet.has(`${codeKey(row.code)}|${row.lot}`);
         const expDate = parseExp(row.exp);
@@ -1036,6 +1050,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
   // ขอเกินคงเหลือ/ยาหมด/รอตรวจรับได้ — เตือนแต่ไม่ห้าม คลังจ่ายเท่าที่มี (CONTEXT §ใบเบิกออนไลน์ "ขอได้เสมอ")
   // chosen = ขนาดที่ผู้เบิกเลือก (drug.entry.options) — ยาขนาดเดียวไม่มี
   const addToCart = (drug, qty, chosen = null) => {
+    if (discontinuedNoStock(drug)) return; // ปุ่มถูกซ่อนแล้ว — กันซ้ำ
     const drugKey = drug.code + drug.name;
     const pack = chosen ? chosen.packSize : (drug.entry?.packSize || 1);
     const label = chosen ? chosen.label : (drug.entry?.label || drug.baseUnit);
@@ -1221,6 +1236,16 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                     <span className="text-sm text-slate-400 dark:text-slate-500">รหัส: {drug.code}</span>
                     {inCart && <span className="text-sm text-[#1E90FF] font-bold bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-full">ในตะกร้า: {inCart.requestedQty === 0 ? ALREADY_GOT_PREFIX : `${(inCart.requestedQty / (inCart.entryPack || 1)).toLocaleString()} ${cartUnitText(inCart)}`}</span>}
                   </div>
+                  {drug.discontinued && (() => {
+                    const ptc = ptcOutMap[codeKey(drug.code)];
+                    const when = ptc?.ptc_date ? isoToThaiBE(ptc.ptc_date) : '';
+                    return (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300 text-sm font-semibold">
+                        <AlertTriangle size={14} className="shrink-0" />
+                        ตัดออกจากบัญชี{when && ` · มติ PTC ${when}`}
+                      </p>
+                    );
+                  })()}
 
                   {/* คงเหลือรวมระดับยา — base unit เด่น + สรุปกล่องแยก packsize */}
                   {outOfStock ? (
@@ -1297,12 +1322,25 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                     </div>
                   )}
 
-                  {/* Add to cart — ยาหมดก็ขอได้ (เตือน ไม่ห้าม) · คีย์เป็นหน่วยคีย์ แสดงผลแปลงเป็นหน่วยย่อย */}
+                  {/* Add to cart — ยาหมดก็ขอได้ (เตือน ไม่ห้าม) · คีย์เป็นหน่วยคีย์ แสดงผลแปลงเป็นหน่วยย่อย
+                      ยกเว้นยาตัดออกจากบัญชีที่ไม่มีของเหลือ = ห้ามเบิก + บอกยาที่ใช้แทนจากหมายเหตุทะเบียนมติ (user สั่ง 08/12/2569) */}
                   {inReq ? (
                     <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 flex items-center gap-1.5">
                       <CheckCircle size={15} className="shrink-0 text-emerald-600" /> มีในใบแล้ว — แก้จำนวนที่บรรทัดเดิมในใบเบิก
                     </p>
-                  ) : (() => {
+                  ) : discontinuedNoStock(drug) ? (() => {
+                    const ptcNote = ptcOutMap[codeKey(drug.code)]?.note;
+                    return (
+                      <div className="mt-3 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg px-3 py-2.5">
+                        <p className="font-bold text-red-700 dark:text-red-300 flex items-center gap-1.5">
+                          <XCircle size={15} className="shrink-0" /> เบิกไม่ได้ — ยาตัดออกจากบัญชีและคลังไม่มียาเหลือ
+                        </p>
+                        <p className="mt-1 text-slate-700 dark:text-slate-200">
+                          {ptcNote ? <>มติ: <span className="font-semibold">{ptcNote}</span></> : 'สอบถามยาที่ใช้แทนได้ที่คลังยา'}
+                        </p>
+                      </div>
+                    );
+                  })() : (() => {
                     const opts = drug.entry?.options;
                     const chosen = opts ? (opts.find(o => o.packSize === packChoice[drugKey]) || opts.find(o => o.packSize === drug.entry.defaultPack)) : null;
                     const pack = chosen ? chosen.packSize : (drug.entry?.packSize || 1);
