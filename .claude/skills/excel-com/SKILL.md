@@ -22,7 +22,11 @@ description: ขั้นตอนบังคับ + กับดักทั�
 
 ## สคริปต์ตั้งต้น
 
-ยังไม่มีสคริปต์กลางใน repo — ของที่มี **ใช้เป็นตัวอย่างโครงเท่านั้น ห้ามรันตรง**:
+**สคริปต์กลางที่ใช้จริงได้** (ทำครบ 10 ขั้นข้างบนเอง — ใช้แทนเขียน ps1 ใหม่เมื่องานตรงประเภท):
+- **ลงตรวจรับ** → `scripts/inspection-entry.py` (plan → apply) + `scripts/inspection-write.ps1` (COM ไฟล์รับยา `รับยา` P/Q · ยอดคลัง `รับเข้า` P/Q + Master C/AX) — วิธีใช้อยู่ `/document-inbox` แถว `รูปตรวจรับยา\` (RSI นำร่อง 09/12/2569)
+- **ด่านตรวจหลังเขียน** → `scripts/xlsm_verify.py <orig> <work> --allow <allow.json>`: เซลล์ในแผนได้ค่าที่คาด · เซลล์อื่นต้องเป็นผลคำนวณตาม (สูตรข้อความเดิม หรืออยู่ในช่วง spill ของสูตร array เดิม) · Master AQ/AR/AC เปลี่ยน = ไม่ผ่าน · error `#`/"ไม่ถูกต้อง" เพิ่ม = ไม่ผ่าน · ค่าคงที่ `{…}` + VBA codepage/โมดูลเท่าเดิม — งาน COM อื่นใช้ด่านนี้ได้ (เขียน allow.json ตามแผน) · ใบย้ายที่เก็บใช้โหมด `--plan` เดิม
+
+ของที่เหลือ **ใช้เป็นตัวอย่างโครงเท่านั้น ห้ามรันตรง**:
 - [docs/handoff-2026-10-10-dashboard-scripts/loan_oct.src.ps1](../../../docs/handoff-2026-10-10-dashboard-scripts/loan_oct.src.ps1) — มีโหมด dry/commit + log utf8 + เช็ค EXCEL.EXE/ไฟล์ล็อก + `AutomationSecurity = 3` · ⚠️ **เปิดไฟล์ใน OneDrive ตรงและสำรองไว้ใน OneDrive** (ขัดขั้น 3 — เขียนก่อนกฎนี้ใช้จริง) + path เป็นของเครื่อง `C:\Users\Admin` · บั๊กที่เจอตอนเขียน: table `เบิกยา` เริ่มคอลัมน์ **B** · วันที่มีเศษเวลา ต้องเทียบเป็นตัวเลขไม่ใช่ string · PowerShell คลาย array 2 มิติ → `return ,($x)`
 - `%TEMP%\handoff-2026-10-09pm-scripts\cefa_1009.ps1` — แม่แบบลงบิล (skill `/bill-entry` ข้อ 3) · อยู่ใน temp อาจหายได้
 
