@@ -31,3 +31,4 @@ CLAUDE.md เป็นเอกสารหลัก — ดูภาพรว�
 | แผนปรับกระบวนการตาม INVS | [docs/handoff-invs-2026-08-24.md](./handoff-invs-2026-08-24.md) | สานงานโครงสร้างหน่วยงาน/ค้างจ่าย |
 | สร้างแอปมือถือ (2 คลิป) | [docs/reference-mobile-app-videos.md](./reference-mobile-app-videos.md) | ก่อน pilot เบิกออนไลน์ / คิดทำ native-PWA |
 | ดีไซน์เมนู + แผนผัง | [docs/reference-sidebar-map-design.md](./reference-sidebar-map-design.md) | ก่อนปรับเมนู/แผนผังอีกรอบ |
+| ไลฟ์ 9arm: RSI · loop · memory · รีวิว (ซับครบ + ผู้สมัคร loop คลังยา) | [docs/reference-9arm-live-ai-rsi.md](./reference-9arm-live-ai-rsi.md) | ทำ RSI/สคริปต์กลาง (คิวงาน #50) · ปรับ memory/สกิล/hook |

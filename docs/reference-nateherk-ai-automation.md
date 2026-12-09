@@ -261,6 +261,7 @@ skill ที่ธุรกิจจ่ายเงินให้จริง�
 - ใช้ Playwright ต่อ Chrome ที่ล็อกอินแล้วผ่าน CDP (`node scripts/gas.mjs chrome <url>`) แล้ว**ดัก response `/api/timedtext` ที่ player โหลดเอง** (json3: `events[].segs[].utf8`) — ยิง URL timedtext เองไม่มีลายเซ็นได้ 0 bytes
 - สคริปต์ `scripts/.yt-search.mjs` (ค้นหาคลิป) · `scripts/.yt-captions.mjs <outdir> <videoId…>` — อยู่เครื่องเดียว ไม่ได้ commit (พึ่งโปรไฟล์ Chrome ที่มี cookie)
 - **ง่ายกว่า — ใช้ yt-dlp ก่อน (ใช้ได้ 09/12/2569):** `python -m yt_dlp --skip-download --write-subs --write-auto-subs --sub-langs en --sub-format vtt -o "%(id)s.%(ext)s" <url>` ไม่ต้องเปิดเบราว์เซอร์ · ต้องเรียกผ่าน `python -m` (ไม่มีคำสั่ง `yt-dlp` ใน PATH) · ขึ้น WARNING ไม่มี JS runtime แต่ซับยังได้ · ไฟล์ .vtt มีบรรทัดซ้ำ/แท็กเวลา ต้องกรองก่อนอ่าน · ถ้า yt-dlp โดนบล็อกค่อยกลับไปใช้วิธี CDP ข้างบน
+- **คลิปเฉพาะสมาชิก (members-only) yt-dlp ได้ error "Join this channel"** (เจอ 09/12/2569 ไลฟ์ 9arm) → `scripts/yt-captions-cdp.cjs <videoId> <outDir>` ต่อ Chrome CDP port 9223 (`scripts/open-chrome.ps1` — โปรไฟล์ claude-chrome ล็อกอิน YouTube Premium/สมาชิก 9arm อยู่แล้ว) แล้ว `python -B scripts/yt-captions-flatten.py <json> <txt>` · ส่วนขยาย Claude in Chrome ต่อไม่ติดก็ใช้วิธีนี้ได้ · ไลฟ์ยาวใช้ซับ `th:asr` อัตโนมัติ (ชื่อคน/ศัพท์เพี้ยน เช่น Opus → "โอพาส/โอป้า")
 
 ## Skills vs Subagents (ย้ายมาจาก CLAUDE.md 26/11/2569 — ลด token)
 
