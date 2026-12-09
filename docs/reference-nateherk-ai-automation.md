@@ -260,6 +260,7 @@ skill ที่ธุรกิจจ่ายเงินให้จริง�
 - `youtubei/v1/get_transcript` ของ YouTube ตอบ **400** → ปุ่ม Show transcript ค้างสปินเนอร์ ใช้วิธีเปิด panel ไม่ได้แล้ว
 - ใช้ Playwright ต่อ Chrome ที่ล็อกอินแล้วผ่าน CDP (`node scripts/gas.mjs chrome <url>`) แล้ว**ดัก response `/api/timedtext` ที่ player โหลดเอง** (json3: `events[].segs[].utf8`) — ยิง URL timedtext เองไม่มีลายเซ็นได้ 0 bytes
 - สคริปต์ `scripts/.yt-search.mjs` (ค้นหาคลิป) · `scripts/.yt-captions.mjs <outdir> <videoId…>` — อยู่เครื่องเดียว ไม่ได้ commit (พึ่งโปรไฟล์ Chrome ที่มี cookie)
+- **ง่ายกว่า — ใช้ yt-dlp ก่อน (ใช้ได้ 09/12/2569):** `python -m yt_dlp --skip-download --write-subs --write-auto-subs --sub-langs en --sub-format vtt -o "%(id)s.%(ext)s" <url>` ไม่ต้องเปิดเบราว์เซอร์ · ต้องเรียกผ่าน `python -m` (ไม่มีคำสั่ง `yt-dlp` ใน PATH) · ขึ้น WARNING ไม่มี JS runtime แต่ซับยังได้ · ไฟล์ .vtt มีบรรทัดซ้ำ/แท็กเวลา ต้องกรองก่อนอ่าน · ถ้า yt-dlp โดนบล็อกค่อยกลับไปใช้วิธี CDP ข้างบน
 
 ## Skills vs Subagents (ย้ายมาจาก CLAUDE.md 26/11/2569 — ลด token)
 
