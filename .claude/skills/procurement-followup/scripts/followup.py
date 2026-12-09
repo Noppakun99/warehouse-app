@@ -334,6 +334,39 @@ def missing_detail(quote, short_amt):
     return f'{qf(hit[0]["จำนวน"])} x {hit[0]["ขนาดบรรจุ"]} ({short_amt:,.2f} บาท)'
 
 
+# ทุกข้อต้องระบุชื่อยาที่ตามทุกรายการ (user สั่ง 09/12/2569) — ใบเสนอราคาบริษัทเอกชนอ่านชื่อ/หน่วยไม่ได้ และชื่อในระบบอาจผิด
+# (PO 190.05 ระบบเขียน "ถุงยาขนาด 10g" ใบ PO = ตลับพลาสติก) → ชื่อ/หน่วยที่อ่านจากรูปใบ PO เก็บใน CSV นี้ ใช้ซ้ำทุกรอบ
+# มูลค่าในแถวต้องตรงแถวใบเสนอราคาลำดับเดียวกัน ไม่ตรง = ไม่ใช้ชื่อนั้น (กันลำดับเลื่อนหลัง po_docs --redo)
+PO_NAMES_CSV = os.path.join(po_docs.DOCS_DIR, '_ชื่อยาจากใบPO.csv')
+po_names = {}
+if os.path.exists(PO_NAMES_CSV):
+    with open(PO_NAMES_CSV, encoding='utf-8-sig', newline='') as f:
+        for r in csv.DictReader(f):
+            po_names[(r['เลขที่PO'].strip(), int(r['ลำดับ']))] = r
+
+
+def quote_line(po, i, it, warn, codes=()):
+    """'   - ยังไม่มา: <ชื่อ> <จำนวน> x <หน่วย> (<มูลค่า> บาท)' จากแถว i ของใบเสนอราคา + ชื่อ/หน่วยจาก PO_NAMES_CSV
+    ไม่มีใน CSV: ชื่อ TMT ของ GPO ขึ้นต้นด้วยคำแรกของชื่อยาใน Master ตัวเดียวใน codes → ใช้ชื่อ Master (สั้นกว่า)"""
+    amt = it.get('จำนวนเงิน')
+    ov = po_names.get((po, i + 1))
+    if ov and amt is not None and abs(float(ov['จำนวนเงิน'].replace(',', '')) - amt) >= 0.01:
+        warn.append(f'{po} ลำดับ {i + 1}: มูลค่าใน {os.path.basename(PO_NAMES_CSV)} ({ov["จำนวนเงิน"]}) ไม่ตรงใบเสนอราคา ({amt:,.2f}) — เช็คลำดับ')
+        ov = None
+    tmt = re.sub(r'[^a-z]', '', str(it.get('ชื่อ') or '').lower())
+    keys = [(c, re.match(r'[A-Za-z]+', str(names[c]).strip())) for c in codes]
+    same = [c for c, k in keys if k and len(k.group(0)) >= 5 and tmt.startswith(k.group(0).lower()[:6])]
+    name = ((ov or {}).get('ชื่อยา', '').strip() or (names[same[0]] if len(same) == 1 else '')
+            or str(it.get('ชื่อ') or '').split(',')[0].strip())
+    unit = (ov or {}).get('หน่วย', '').strip() or str(it.get('ขนาดบรรจุ') or '').strip()
+    if not name:
+        name = '[ชื่อยา?]'
+        warn.append(f'{po} ลำดับ {i + 1} (จำนวน {qf(it.get("จำนวน") or 0)}' + (f' · {amt:,.2f} บาท' if amt is not None else '')
+                    + f'): ใบเสนอราคาไม่มีชื่อ — Read รูปใบ PO แล้วเติมแถวใน {PO_NAMES_CSV} ก่อนส่ง')
+    qty = qf(it.get('จำนวน') or 0) + (f' x {unit}' if unit else '')
+    return f'   - ยังไม่มา: {name} {qty}' + (f' ({amt:,.2f} บาท)' if amt is not None else '')
+
+
 pos = [p for p in (pr.load_po() or []) if p['issued'] is not None]
 head_blocks, partial_warn = [], []
 for p in sorted(pos, key=lambda p: po_paper.get(p['เลขที่PO'], p['issued'])):
@@ -362,11 +395,20 @@ for p in sorted(pos, key=lambda p: po_paper.get(p['เลขที่PO'], p['is
     n_total = n_all or len(set(codes) | set(got_codes))
     if not partial:
         lines.append(f'   มียาทั้งหมด {n_total} รายการ · ยังไม่มาทั้ง {n_total} รายการ')
+        if n_all:
+            lines += [quote_line(p['เลขที่PO'], i, it, partial_warn, codes) for i, it in enumerate(quote['items'])]
+        else:
+            lines += [f'   - ยังไม่มา: {names[c]}' for c in codes]
     else:
         n_miss = n_total - len(got_codes)
         lines.append(f'   มียาทั้งหมด {n_total} รายการ · มาส่งแล้ว {len(got_codes)} รายการ ('
                      + ' · '.join(names.get(c, c) for c in got_codes) + f') · ยังไม่มา {n_miss} รายการ')
-        if len(miss) != n_miss or not miss:   # ชื่อย่อในระบบจัดซื้อจับคู่รหัสไม่ครบ (ISMO 30/11/2569) / มาไม่ครบจำนวน
+        # จับรหัสยาที่ยังไม่มาไม่ได้ แต่ขาด 1 รายการ = หาแถวใบเสนอราคาที่มูลค่าเท่ายอดที่ยังขาด (PO 196.05 Amikacin 09/12/2569)
+        hit = [(i, x) for i, x in enumerate((quote or {}).get('items', []))
+               if x.get('จำนวนเงิน') is not None and abs(x['จำนวนเงิน'] - (po_amt - got_amt)) < 0.01] if not miss and n_miss == 1 else []
+        if len(hit) == 1:
+            lines.append(quote_line(p['เลขที่PO'], hit[0][0], hit[0][1], partial_warn, codes))
+        elif len(miss) != n_miss or not miss:   # ชื่อย่อในระบบจัดซื้อจับคู่รหัสไม่ครบ (ISMO 30/11/2569) / มาไม่ครบจำนวน
             partial_warn.append(f'{p["เลขที่PO"]} "{p["label"]}": ยังไม่มา {n_miss} รายการตามใบเสนอราคา แต่จับรหัสได้ {len(miss)} '
                                 f'({", ".join(names[c] for c in miss) or "-"}) · ยอดยังขาด {po_amt - got_amt:,.2f} บาท — '
                                 'เปิดใบ PO เทียบ แล้วเพิ่ม PO_ALIAS ใน pr.py')
