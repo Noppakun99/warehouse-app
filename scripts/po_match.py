@@ -103,6 +103,13 @@ def _num(v):
     return int(v) if float(v).is_integer() else v
 
 
+# ชื่อรายการใน PO (คำแรก ตัวเล็ก) → คำแรกของชื่อในชีทที่เป็นยาเดียวกัน (PO 211.05 ระบบเขียน Epinephrine · ชีท Adrenaline 09/12/2569)
+GPO_SYNONYM = {'epinephrine': ('adrenaline',)}
+# หน่วยใน PO ≠ หน่วยในชีท: (คำแรกชื่อใน PO, หน่วย PO, หน่วยชีท) → จำนวนหน่วยชีทต่อ 1 หน่วย PO · จำนวนที่ลง = คอลัมน์ J ÷ ค่านี้
+# ไม่อยู่ในตาราง = ลงจำนวนคอลัมน์ J ตรงๆ (ชีท 30เม็ด vs PO ขวด นับเท่ากัน) · เพิ่มแถวเมื่อ user ยืนยันขนาดบรรจุ
+GPO_PACK = {('epinephrine', 'กล่อง', 'amp'): 50}   # Adrenaline 1mg/ml GPO 1 กล่อง = 50 amp (user ยืนยัน 09/12/2569 · PO 211.05)
+
+
 def gpo_plan(p, ms, items, receipts, bill_total, po_total):
     """PO โหมด GPO (รับทีละรายการ — หัวหน้าเพิ่ม 02/12/2569): แปลงแถวชีทของบิลที่ยังไม่ลงระบบ → lines ของ api_receiveItems ทีละบิล
     จับคู่แถวชีทกับรายการใน PO ด้วยคำแรกของชื่อรายการ (+ ตัวเลขความแรงในชื่อรายการต้องอยู่ในชื่อแถวชีท) · จำนวน = คอลัมน์ J ตรงๆ
@@ -128,13 +135,17 @@ def gpo_plan(p, ms, items, receipts, bill_total, po_total):
         lines = OrderedDict()
         for ln in b['lines']:
             flat = re.sub(r'[^0-9a-z]', '', ln['name'].lower())
-            hit = [i for i in its if flat.startswith(keys[i['Item_ID']][0]) and all(d in ln['name'] for d in keys[i['Item_ID']][1])]
+            hit = [i for i in its if any(flat.startswith(k) for k in (keys[i['Item_ID']][0],) + GPO_SYNONYM.get(keys[i['Item_ID']][0], ()))
+                   and all(d in ln['name'] for d in keys[i['Item_ID']][1])]
             if len(hit) != 1:
                 return [], {}, f"แถว {ln['row']} {ln['name']} จับคู่รายการยาใน PO ได้ {len(hit)} รายการ"
             i = hit[0]
             l = lines.setdefault(i['Item_ID'], {'itemId': i['Item_ID'], 'qty': 0.0, 'name': i['Item_Name'],
                                                 'unit': i['Unit'], 'sheet': []})
-            l['qty'] += ln['qty']
+            pack = GPO_PACK.get((keys[i['Item_ID']][0], str(i['Unit']).strip(), ln['unit']))
+            if pack and ln['qty'] % pack:
+                return [], {}, f"แถว {ln['row']} {ln['name']} {_num(ln['qty'])} {ln['unit']} ไม่ลงตัว 1 {i['Unit']} = {pack} {ln['unit']}"
+            l['qty'] += ln['qty'] / pack if pack else ln['qty']
             l['sheet'].append(f"{ln['name']} {_num(ln['qty'])} x {ln['unit']}")
         plan.append((b, list(lines.values())))
         for l in lines.values():
