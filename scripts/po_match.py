@@ -1,5 +1,5 @@
 """จับคู่ PO ในระบบติดตามการสั่งซื้อ (Apps Script ของจัดซื้อ) กับบิลในชีท 'รับยา' (read-only)
-usage: python scripts/po_match.py [--file <recv.xlsm>] [--short-ok "45.05/2570,..."] [--commit]
+usage: python scripts/po_match.py [--file <recv.xlsm>] [--stock <ยอดคลัง.xlsm>] [--short-ok "45.05/2570,..."] [--commit]
 - PO ส่งหลายบิล: ลงครั้งเดียวเมื่อยอดบิลรวม = ยอด PO → เลขบิล "A (1,234.50), B (567.00)" (ยอดรวม VAT ต่อบิล — หัวหน้าสั่ง 16/11/2569) วันที่ = วันรับบิลสุดท้าย · ยังไม่ครบ = "ส่งบางส่วน" รอ
 - --short-ok = PO ที่จัดซื้อยืนยันว่าบริษัทไม่ส่งส่วนที่เหลือแล้ว → ลงด้วยบิลที่ได้จริง (ห้ามใส่เองโดยไม่มีคำยืนยันจากจัดซื้อ)
 - ดึง PO ทุกใบจากระบบ → จับคู่บิลด้วยเลข PO ในคอลัมน์ I (7.05/2570 = PO 007.05/2570)
@@ -95,7 +95,7 @@ def bills_from_rows(rows, since):
         b['total'] += float(r[13] or 0)
         b['rows'].append(n)
         b['names'].append(str(r[3]).strip())
-        b.setdefault('lines', []).append({'row': n, 'name': str(r[3]).strip(), 'qty': float(r[9] or 0), 'unit': str(r[10] or '').strip()})
+        b.setdefault('lines', []).append({'row': n, 'code': str(r[1] or '').strip(), 'name': str(r[3]).strip(),'qty': float(r[9] or 0), 'unit': str(r[10] or '').strip()})
     return list(bills.values())
 
 
@@ -105,9 +105,26 @@ def _num(v):
 
 # ชื่อรายการใน PO (คำแรก ตัวเล็ก) → คำแรกของชื่อในชีทที่เป็นยาเดียวกัน (PO 211.05 ระบบเขียน Epinephrine · ชีท Adrenaline 09/12/2569)
 GPO_SYNONYM = {'epinephrine': ('adrenaline',)}
-# หน่วยใน PO ≠ หน่วยในชีท: (คำแรกชื่อใน PO, หน่วย PO, หน่วยชีท) → จำนวนหน่วยชีทต่อ 1 หน่วย PO · จำนวนที่ลง = คอลัมน์ J ÷ ค่านี้
-# ไม่อยู่ในตาราง = ลงจำนวนคอลัมน์ J ตรงๆ (ชีท 30เม็ด vs PO ขวด นับเท่ากัน) · เพิ่มแถวเมื่อ user ยืนยันขนาดบรรจุ
-GPO_PACK = {('epinephrine', 'กล่อง', 'amp'): 50}   # Adrenaline 1mg/ml GPO 1 กล่อง = 50 amp (user ยืนยัน 09/12/2569 · PO 211.05)
+# หน่วยใน PO ≠ หน่วยในชีท: ใช้ชีท `ขนาดลัง` (ตาราง CaseSize ใน ยอดคลังยา_69.xlsm — แหล่งเดียวกับแอป/pr.py · CONTEXT §ลัง)
+# คีย์ รหัส+บริษัท+หน่วยซื้อ · คอลัมน์ `เรียกว่า` ตรงหน่วยใน PO → จำนวนที่ลง = คอลัมน์ J ÷ `จำนวนต่อลัง`
+# ไม่มีในชีท / เรียกว่าไม่ตรงหน่วย PO = ลงจำนวนคอลัมน์ J ตรงๆ (ชีท 30เม็ด vs PO ขวด นับเท่ากัน) · เพิ่มขนาดใหม่ = แก้ชีท (excel-com) ไม่ใช่แก้ที่นี่
+# ตัวอย่างแรก: Adrenaline 1501113 GPO amp 50 เรียกว่า กล่อง (user ยืนยัน 09/12/2569 · PO 211.05)
+STOCK_XLSM = r'C:\Users\PRH0000484\OneDrive\ยอดคลังยา_69.xlsm'
+_case = None
+
+
+def case_sizes():
+    """{(รหัส, บริษัท, หน่วยซื้อ): (จำนวนต่อลัง, เรียกว่า)} จากชีท ขนาดลัง — อ่านครั้งเดียวเมื่อมี PO GPO ต้องจับคู่"""
+    global _case
+    if _case is None:
+        wb = openpyxl.load_workbook(arg('--stock', STOCK_XLSM), read_only=True, data_only=True)
+        rows = list(wb['ขนาดลัง'].iter_rows(values_only=True))
+        wb.close()
+        h = [str(x or '').strip() for x in rows[0]]
+        ci, co, ui, ni, wi = (h.index(k) for k in ('รหัส', 'บริษัท', 'หน่วยซื้อ', 'จำนวนต่อลัง', 'เรียกว่า'))
+        _case = {(str(r[ci]).strip(), str(r[co] or '').strip(), str(r[ui] or '').strip()): (float(r[ni]), str(r[wi] or '').strip())
+                 for r in rows[1:] if r[ci] not in (None, '') and r[ni] not in (None, '')}
+    return _case
 
 
 def gpo_plan(p, ms, items, receipts, bill_total, po_total):
@@ -142,9 +159,10 @@ def gpo_plan(p, ms, items, receipts, bill_total, po_total):
             i = hit[0]
             l = lines.setdefault(i['Item_ID'], {'itemId': i['Item_ID'], 'qty': 0.0, 'name': i['Item_Name'],
                                                 'unit': i['Unit'], 'sheet': []})
-            pack = GPO_PACK.get((keys[i['Item_ID']][0], str(i['Unit']).strip(), ln['unit']))
+            cs = case_sizes().get((ln['code'], b['company'], ln['unit'])) if ln['unit'] != str(i['Unit']).strip() else None
+            pack = cs[0] if cs and cs[1] == str(i['Unit']).strip() else None
             if pack and ln['qty'] % pack:
-                return [], {}, f"แถว {ln['row']} {ln['name']} {_num(ln['qty'])} {ln['unit']} ไม่ลงตัว 1 {i['Unit']} = {pack} {ln['unit']}"
+                return [], {}, f"แถว {ln['row']} {ln['name']} {_num(ln['qty'])} {ln['unit']} ไม่ลงตัว 1 {i["Unit"]} = {_num(pack)} {ln["unit"]} (ชีท ขนาดลัง)"
             l['qty'] += ln['qty'] / pack if pack else ln['qty']
             l['sheet'].append(f"{ln['name']} {_num(ln['qty'])} x {ln['unit']}")
         plan.append((b, list(lines.values())))
