@@ -188,6 +188,8 @@ const ACTION_LABELS = {
   line_expiry_alert:            { label: 'แจ้งเตือนยาใกล้หมดอายุ (LINE)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   email_expiry_alert:           { label: 'แจ้งเตือนยาใกล้หมดอายุ (Email)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   line_quota_low:               { label: 'โควตาแจ้งเตือน LINE ใกล้หมด', color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'    },
+  line_daily_summary:           { label: 'สรุปคลังยาประจำวัน (LINE)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
+  line_new_requisition:         { label: 'แจ้งใบเบิกออนไลน์ใหม่ (LINE)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   // งานค้างจากไลน์ (ADR-0022/0023) — เขียนโดย edge function line-tasks
   // ⚠️ มีแค่ที่นี่ที่เดียวโดยเจตนา ไม่เข้า NOTIFY_ACTIONS/NOTIF_LABELS (ข้อยกเว้นของ Critical Rule #12):
   //    หน้า linetask เป็น admin-only + กดเปลี่ยนสถานะรัวได้ (task→done→task) → เข้ากระดิ่งจะ spam
@@ -398,6 +400,27 @@ function formatDetails(action, details, recordCount) {
     case 'export_excel':
     case 'export_pdf':
       return d.file ? `ไฟล์: ${d.file}` : '-';
+
+    // บอท LINE "คลังยา" — details มี snapshot ทั้งคลัง (ไว้เทียบวันถัดไป) ห้ามตก default ที่ต่อทุก key
+    case 'line_daily_summary':
+      return [
+        d.sent ? 'ส่งแล้ว' : `ส่งไม่สำเร็จ${d.reason || d.error ? ` (${d.reason || d.error})` : ''}`,
+        d.mode === 'baseline' && 'ครั้งแรก (เก็บฐาน)',
+        d.near_expiry != null && `ใกล้หมดอายุ ${d.near_expiry} lot`,
+        d.expired != null && `หมดอายุ ${d.expired} lot`,
+        d.stage_changes ? `เปลี่ยนขั้น ${d.stage_changes}` : null,
+        d.return_due ? `ถึงกำหนดคืน ${d.return_due}` : null,
+        d.stockout != null && `จ่ายได้หมด ${d.stockout} รหัส${d.stockout_new ? ` (เพิ่งหมด ${d.stockout_new})` : ''}`,
+        d.pending_bills ? `รอตรวจรับ ${d.pending_bills} บิล` : null,
+      ].filter(Boolean).join(' · ');
+
+    case 'line_new_requisition':
+      return [
+        d.sent ? 'ส่งแล้ว' : `ส่งไม่สำเร็จ${d.reason || d.error ? ` (${d.reason || d.error})` : ''}`,
+        d.req_number && `เลขที่: ${d.req_number}`,
+        d.req_department,
+        d.items != null && `${d.items} รายการ`,
+      ].filter(Boolean).join(' · ');
 
     case 'clear_req_cart':
       return recordCount != null ? `${recordCount.toLocaleString()} รายการในตะกร้า` : '-';

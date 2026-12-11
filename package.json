@@ -67,6 +67,7 @@
     "test:newlot": "node src/lib/newLotRequest.test.js",
     "test:survey": "node src/lib/satisfactionSurvey.test.js",
     "test:reqedit": "node src/lib/reqEditRound.test.js",
+    "test:dailysummary": "node src/lib/dailySummary.test.js",
     "test:qtyunit": "node scripts/check-qty-unit.mjs"
   },
   "dependencies": {

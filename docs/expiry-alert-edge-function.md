@@ -95,8 +95,23 @@ Edge Function เดียวกันส่งได้ทั้ง email + LIN
 | body | ช่องทาง | ใช้โดย |
 |---|---|---|
 | `{}` หรือ `{"channel":"email"}` | email | cron `expiry-alert-weekdays` (แอปไม่ได้เรียกฟังก์ชันนี้ — ไม่มีปุ่ม ตรวจ 17 ส.ค. 2026: `src/` invoke แค่ `line-quota`/`scan-invoice`) |
-| `{"channel":"line"}` | LINE | cron `expiry-alert-line-weekly` |
+| `{"channel":"line"}` | LINE รายสัปดาห์ (รายการหมดอายุเต็ม) | ~~cron `expiry-alert-line-weekly`~~ **ยกเลิกแล้ว 11/12/2569** (แทนด้วยสรุปรายวัน) — เรียกมือยังได้ |
+| `{"channel":"summary"}` | LINE สรุปคลังยาประจำวัน | cron `expiry-alert-line-daily` (11/12/2569) |
+| `{"channel":"requisition","id":<id>}` | LINE ใบเบิกออนไลน์ใหม่ | trigger `trg_notify_new_requisition_line` (11/12/2569) |
 | `{"channel":"both"}` | ทั้งคู่ | ทดสอบ manual |
+
+### สรุปรายวัน + ใบเบิกใหม่ (บอท "คลังยา" — user ตั้ง 09/12/2569 · deploy + เปิดใช้ 11/12/2569)
+
+แทนข้อความหมดอายุ LINE วันจันทร์ — **อีเมลรายสัปดาห์ + อีเมลด่วนคงเดิม** · logic ล้วน [`_shared/dailySummary.js`](../supabase/functions/_shared/dailySummary.js) (golden test `npm run test:dailysummary`) · SQL [`line_daily_summary_cron.sql`](../line_daily_summary_cron.sql)
+
+- **`summary`** — cron 08:00 ทุกวัน · ฟังก์ชันข้ามวันปิด (`closedReason`) ไม่ใช้รอบรายสัปดาห์ · กันส่งซ้ำวันเดียวกัน = อ่าน audit `line_daily_summary` `details->>sent=eq.true` (มี `date` วันนี้ = ข้าม · อ่านไม่ได้ = ไม่ส่ง fail-closed) · `force:true` ส่งซ้ำได้
+  - เนื้อหา: ยอดรวม + **เฉพาะที่แย่ลงตั้งแต่สรุปครั้งก่อน** — lot เข้าขั้น ≤365/180/90/30/หมดอายุ (key `code|lot|exp` รวม qty แถวซ้ำ) · ถึงกำหนดคืนบริษัทใหม่/เพิ่งเลยกำหนด · ยา**เพิ่งหมด** (ครั้งก่อนมีของจ่ายได้ วันนี้ 0 — ไม่นับยาตัดออก + ยา `สั่งเมื่อขอ` จาก `drug_reorder_config` เหมือน Rule #13 · user เลือก 11/12 เพราะ 58/61 รหัสเป็นสั่งเมื่อขอ) · ของรอตรวจรับ ยอดรวม + ≤10 บิลค้างนานสุด · ใบเบิกออนไลน์รอลงชีท (เงื่อนไข `online-req.mjs --pending`)
+  - ยอดครั้งก่อน (snapshot `{stages, instock, returnDue}` ~6 KB) เก็บใน `audit_logs.details.snapshot` ของแถวที่**ส่งสำเร็จ**เท่านั้น — ไม่มีตารางใหม่ (ADR-0016) · ครั้งแรก = `mode: baseline` ยอดรวมอย่างเดียว
+- **`requisition`** — trigger AFTER INSERT ON `requisitions` → `net.http_post` (ยิงหลัง commit ไม่ปนธุรกรรม) · **ทุกเวลารวมวันหยุด** · ข้ามใบ rejected/cancelled/ไม่พบ · กันซ้ำด้วย audit `line_new_requisition` `details->>req_id`
+  - ⚠️ trigger = `SECURITY DEFINER` + `search_path ''` + จับทุก error เป็น WARNING — `submit_requisition` เป็น INVOKER (anon อ่าน vault ไม่ได้) และ trigger ล้ม = หน่วยงานส่งใบไม่ได้ · ทดสอบ 11/12 ด้วย DO-block `SET LOCAL ROLE anon` + rollback: ส่งใบผ่าน คิว pg_net +1
+  - ⚠️ **ทุก INSERT ลง `requisitions` ยิงบอท** รวม E2E test ที่เขียนลงระบบจริง
+- โควตา: กลุ่ม 3 คน × (~22 สรุป + ~30 ใบเบิก) ≈ 160/300 ต่อเดือน · helper `pushWithQuota` กติกาเดียวกับบล็อก LINE รายสัปดาห์ (โควตาไม่พอ = ไม่ยิง + `line_quota_low`)
+- ทดสอบ: `{"channel":"summary","dryRun":true}` คืน `summaryText` (+ `summarySkip` ถ้าวันนี้จะไม่ส่ง) · `{"channel":"requisition","id":<id>,"dryRun":true}`
 
 ### รอบการส่ง — ฟังก์ชันตัดสินเอง ไม่ใช่ cron (สำคัญ)
 

@@ -15,6 +15,7 @@
 | `ap_workflow_migration.sql` | +8 columns ใน receive_logs สำหรับ AP tracking (ap_stage, inspected_at/by, ap_batch_id, ap_sent/posted_at/by) | ใช้งาน |
 | `ap_acknowledge_migration.sql` | +2 columns (acknowledged_at, acknowledged_by) สำหรับจัดซื้อกด "รับบิลแล้ว" | ใช้งาน |
 | `audit_retention_policy.sql` | pg_cron job ลบ audit log เก่า | ใช้งาน |
+| `line_daily_summary_cron.sql` | cron `expiry-alert-line-daily` (สรุปคลังยา LINE 08:00) + trigger `trg_notify_new_requisition_line` AFTER INSERT ON `requisitions` → `notify_new_requisition_line()` (SECURITY DEFINER · error = WARNING ไม่ล้มการส่งใบ) ยิง expiry-alert `{"channel":"requisition","id"}` · part 2 = unschedule `expiry-alert-line-weekly` · [docs/expiry-alert-edge-function.md](expiry-alert-edge-function.md) §สรุปรายวัน | ✅ **part 1 + part 2 รันแล้ว 11/12/2569** (MCP — unschedule LINE รายสัปดาห์แล้ว) |
 | `stock_ledger_migration.sql` | ตาราง `stock_ledger` — ทะเบียนคงคลังรายเดือน (ADR-0007) | รอ deploy + seed |
 | `stock_count_migration.sql` | ตาราง `stock_count_session` + `stock_count_item` — ตรวจนับคงคลัง (ADR-0008). ทั้งคู่มี `created_at TIMESTAMPTZ DEFAULT NOW()` (ใช้แสดง "นับเมื่อไหร่" — เวลาจริง). `stock_count_item.note` = หมายเหตุรายบรรทัด (per-lot) แยกจาก `stock_count_session.note` (หมายเหตุรอบ) | ใช้งาน |
 | `reorder_orders_migration.sql` | ตาราง `reorder_orders` — สถานะ "สั่งแล้ว" ของ ReorderApp (ย้ายจาก localStorage → DB, sync ข้ามเครื่อง). 1 แถว = 1 รหัสยา; untick = ลบแถว | ใช้งาน (apply prod 2026-07-04 ผ่าน MCP + verify round-trip) |

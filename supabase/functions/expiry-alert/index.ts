@@ -13,6 +13,7 @@
 
 import nodemailer from "npm:nodemailer@6.9.16";
 import { isUsageRow } from "../_shared/usageRow.js";
+import { stageOf, diffSnapshot, buildSummaryText, buildRequisitionText } from "../_shared/dailySummary.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -509,7 +510,7 @@ function qtyWithUnit(qty: string, unit: string): string {
 interface InvRow {
   code: string; location: string; type: string; name: string;
   lot: string; exp: string; qty: string; unit: string;
-  supplier: string; receive_status?: string;
+  supplier: string; receive_status?: string; invoice?: string;
 }
 interface DetailEntry {
   supplier_current: string;
@@ -850,6 +851,97 @@ async function sendLine(text: string): Promise<{ ok: boolean; error?: string }> 
 }
 
 // ============================================================
+// บอท "คลังยา" สรุปรายวัน + ใบเบิกออนไลน์ใหม่ (user ตั้ง 09/12/2569)
+//   channel "summary"     — cron 08:00 ทุกวัน ฟังก์ชันข้ามวันที่คลังปิดเอง (closedReason)
+//   channel "requisition" — trigger AFTER INSERT ON requisitions ยิง {channel, id} ทันทีทุกเวลา
+// logic ล้วนอยู่ _shared/dailySummary.js (golden test: npm run test:dailysummary)
+// ============================================================
+const JSON_HEADERS = { ...CORS, "Content-Type": "application/json" };
+const jsonResponse = (obj: unknown) => new Response(JSON.stringify(obj), { headers: JSON_HEADERS });
+
+/** Date (เที่ยงคืน) → YYYY-MM-DD — ใช้เป็นส่วนหนึ่งของ key lot ใน snapshot */
+function ymdOf(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** YYYY-MM-DD → d/m/yyyy (รูปแบบเดียวกับ fmtDate) */
+function ymdLabel(ymd: string): string {
+  const m = String(ymd || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${parseInt(m[3])}/${parseInt(m[2])}/${m[1]}` : "-";
+}
+
+/**
+ * push เข้ากลุ่ม + เช็คโควตา + ลง audit ทุกเส้นทาง — กติกาเดียวกับบล็อก LINE รายสัปดาห์ใน handler
+ * snapshot ใส่เฉพาะตอนส่งสำเร็จ (สรุปครั้งหน้าเทียบกับ "สิ่งที่กลุ่มเห็นจริง" เท่านั้น)
+ */
+async function pushWithQuota(
+  text: string, action: string, details: Record<string, unknown>, recordCount: number | null, snapshot?: unknown,
+): Promise<Record<string, unknown>> {
+  const ymdNow = todayBangkokYmd();
+  const quota = await lineQuotaStatus();
+  if (quota.remain != null && quota.members != null && quota.remain < quota.members) {
+    await insertAudit(action, {
+      ...details, date: ymdNow, sent: false, reason: "โควตา LINE ไม่พอ",
+      quota_remain: quota.remain, group_members: quota.members,
+    }, recordCount);
+    await insertAudit("line_quota_low", {
+      date: ymdNow, sends_left: 0,
+      quota_limit: quota.limit, quota_used: quota.used, quota_remain: quota.remain,
+      group_members: quota.members, exhausted: true, skipped_announcement: true,
+      bot: "expiry",
+    }, 0);
+    return { sent: false, error: "โควตา LINE ไม่พอสำหรับกลุ่มนี้" };
+  }
+  const r = await sendLine(text);
+  const sendsLeftAfter = quota.remain != null && quota.members
+    ? Math.floor(quota.remain / quota.members) - 1
+    : null;
+  console.log(`LINE ${action}: ${r.ok ? "ok" : "FAIL"}${r.error ? " · " + r.error : ""}`);
+  if (r.ok && sendsLeftAfter != null && sendsLeftAfter <= QUOTA_WARN_SENDS) {
+    await insertAudit("line_quota_low", {
+      date: ymdNow, sends_left: sendsLeftAfter,
+      quota_limit: quota.limit, quota_used: quota.used, quota_remain: quota.remain,
+      group_members: quota.members, exhausted: sendsLeftAfter <= 0,
+      bot: "expiry",
+    }, sendsLeftAfter);
+  }
+  await insertAudit(action, {
+    ...details, date: ymdNow, sent: r.ok, error: r.ok ? undefined : r.error,
+    sends_left_after: sendsLeftAfter, quota_remain_before: quota.remain, group_members: quota.members,
+    ...(r.ok && snapshot ? { snapshot } : {}),
+  }, recordCount);
+  return r.ok ? { sent: true } : { sent: false, error: r.error };
+}
+
+/** ใบเบิกออนไลน์ใหม่ → ข้อความเข้ากลุ่มทันที (ทุกเวลา รวมวันหยุด — user เลือก 09/12/2569) */
+async function runNewRequisition(idRaw: unknown, dryRun: boolean, force: boolean): Promise<Record<string, unknown>> {
+  const result: Record<string, unknown> = { ok: true, channel: "requisition" };
+  const id = Number(idRaw);
+  if (!Number.isInteger(id) || id <= 0) return { ...result, ok: false, error: "id ต้องเป็นตัวเลข" };
+  const rows = await fetchTable(
+    "requisitions", "id,req_number,department,requester_name,req_type,status,created_at,requisition_items(id)", `id=eq.${id}`,
+  );
+  const q = rows[0];
+  if (!q) return { ...result, skip: `ไม่พบใบเบิก id ${id} (ถอนใบแล้ว?)` };
+  if (q.status === "rejected" || q.status === "cancelled") return { ...result, skip: `ใบสถานะ ${q.status}` };
+  // กันส่งซ้ำ (trigger ยิงซ้ำ/คนยิงมือ) — นับเฉพาะแถวที่ส่งสำเร็จ
+  if (!force && !dryRun) {
+    const sent = await fetchTable("audit_logs", "id", `action=eq.line_new_requisition&details->>req_id=eq.${id}&details->>sent=eq.true&limit=1`);
+    if (sent.length > 0) return { ...result, skip: `ใบ ${q.req_number} แจ้งไปแล้ว` };
+  }
+  const items = Array.isArray(q.requisition_items) ? q.requisition_items.length : 0;
+  const text = buildRequisitionText({
+    department: q.department, reqNumber: q.req_number, reqType: q.req_type,
+    items, requester: q.requester_name, createdAt: q.created_at,
+  });
+  if (dryRun) return { ...result, dryRun: true, text };
+  result.line = await pushWithQuota(text, "line_new_requisition", {
+    req_id: id, req_number: q.req_number, req_department: q.department, items,
+    forced: force || undefined,
+  }, items);
+  return result;
+}
+
+// ============================================================
 // Main handler
 // ============================================================
 Deno.serve(async (req) => {
@@ -857,20 +949,54 @@ Deno.serve(async (req) => {
 
   try {
     // 0. อ่าน channel จาก body — "email" (default, cron รายวัน) | "line" (cron สัปดาห์ละครั้ง) | "both" (manual)
+    //    | "summary" (สรุปรายวัน LINE 08:00) | "requisition" + id (ใบเบิกออนไลน์ใหม่ — trigger)
     //    body {} → email (backward-compat กับ cron เดิม + ปุ่มในแอป)
     let channel = "email";
     let force = false;
     let dateOverride = "";
     let dryRun = false;
+    let reqId: unknown = null;
     try {
       const body = await req.json();
       if (body && typeof body.channel === "string") channel = body.channel;
       if (body && body.force === true) force = true;              // ข้ามการเช็ควันทำการ (ทดสอบ/ส่งย้อน)
       if (body && typeof body.date === "string") dateOverride = body.date;  // ทดสอบวันอื่น
       if (body && body.dryRun === true) dryRun = true;            // คืนผลคำนวณ ไม่ส่งอีเมล/LINE ไม่ลง audit
+      if (body && body.id != null) reqId = body.id;               // channel requisition — id ใบเบิก
     } catch { /* body ว่าง/ไม่ใช่ JSON → email ตาม default */ }
+
+    // ใบเบิกใหม่ไม่ต้องใช้ข้อมูลคลัง — แยกทางก่อนดึง inventory
+    if (channel === "requisition") return jsonResponse(await runNewRequisition(reqId, dryRun, force));
+
     const doEmail = channel === "email" || channel === "both";
     let   doLine  = channel === "line"  || channel === "both";
+    const doSummary = channel === "summary";
+
+    // สรุปรายวัน: ไม่ใช้รอบรายสัปดาห์ — ส่งทุกวันทำการ วันละครั้ง (กันซ้ำด้วย audit)
+    let summaryPrev: any = null;
+    let summaryMode = "baseline";
+    let summarySkip = "";
+    if (doSummary) {
+      const ymd = dateOverride || todayBangkokYmd();
+      const closed = force ? null : await closedReason(ymd);
+      if (closed) summarySkip = `ไม่ส่ง: ${ymd} คลังปิด (${closed})`;
+      try {
+        const hist = await fetchTable(
+          "audit_logs", "id,details,created_at",
+          "action=eq.line_daily_summary&details->>sent=eq.true&order=created_at.desc&limit=10",
+        );
+        if (!summarySkip && !force && hist.some((r: any) => r?.details?.date === todayBangkokYmd())) {
+          summarySkip = `ไม่ส่ง: วันนี้ (${todayBangkokYmd()}) ส่งสรุปไปแล้ว`;
+        }
+        summaryPrev = hist.find((r: any) => r?.details?.snapshot) || null;
+        summaryMode = summaryPrev ? "diff" : "baseline";
+      } catch (e) {
+        // อ่านประวัติไม่ได้ = ไม่รู้ว่าวันนี้ส่งไปหรือยัง → ไม่ส่ง (fail-closed กันส่งซ้ำกินโควตา)
+        summaryMode = "no_history";
+        if (!summarySkip && !force) summarySkip = `ไม่ส่ง: อ่านประวัติสรุปไม่ได้ (${String(e)})`;
+      }
+      if (summarySkip && !dryRun) return jsonResponse({ ok: true, channel, summarySkip });
+    }
 
     // รอบการส่ง — ฟังก์ชันตัดสินเอง ไม่ผูกกับ cron (วันเลื่อนตามวันหยุดราชการ cron ล็อกวันไม่ได้
     // โครงสร้างเดียวกับ requisition-announce)
@@ -880,7 +1006,7 @@ Deno.serve(async (req) => {
     const result: Record<string, unknown> = { ok: true, channel };
     let doMainEmail    = doEmail;
     let doExpiredEmail = doEmail;
-    if (!force) {
+    if (!force && !doSummary) {
       const ymd = dateOverride || todayBangkokYmd();
       const closed = await closedReason(ymd);
       if (closed) {
@@ -924,7 +1050,7 @@ Deno.serve(async (req) => {
     usageFrom.setMonth(usageFrom.getMonth() - 6);
     const usageFromStr = usageFrom.toISOString().slice(0, 10);
     const [invRows, recRows, dispRows, policyRows] = await Promise.all([
-      fetchTable("inventory", "code,location,type,name,lot,exp,qty,unit,supplier,receive_status", "order=location"),
+      fetchTable("inventory", "code,location,type,name,lot,exp,qty,unit,supplier,receive_status,invoice", "order=location"),
       fetchTable("receive_logs", "drug_code,lot,bill_number,supplier_current,drug_swap_policy,swap_tier_detail,swap_condition_am,supplier_changed,receive_date", "order=receive_date.desc.nullslast"),
       fetchTable("dispense_logs", "drug_code,qty_out,dispense_date,item_type,department", `dispense_date=gte.${usageFromStr}`),
       fetchTable("swap_return_policy", "company,return_months,can_return,differs_by_item"),
@@ -1088,6 +1214,151 @@ Deno.serve(async (req) => {
     // LINE ใช้ threshold แคบกว่า (365) = subset ของ nearExpiry email (400) — filter ไม่ต้อง re-loop
     const lineNear = nearExpiry.filter(it => daysLeft(it.expDate, today) <= LINE_WARNING_DAYS);
     const lineTotal = expired.length + lineNear.length;
+
+    // ── สรุปรายวัน (channel summary) — ใช้ชุดข้อมูลเดียวกับบอทเดิม แล้วจบตรงนี้ ไม่ไหลไปอีเมล/LINE รายสัปดาห์ ──
+    if (doSummary) {
+      const lotKey = (r: InvRow) =>
+        `${String(r.code || "").trim().toLowerCase()}|${String(r.lot || "-").trim().toLowerCase() || "-"}`;
+      const numQty = (r: InvRow) => parseFloat(String(r.qty || "0").replace(/,/g, "")) || 0;
+
+      // 1. ขั้นอายุคงเหลือราย lot (code|lot|exp) — แถวซ้ำ lot เดียวกันรวม qty (ห้าม dedupe ทิ้ง — src/CLAUDE.md Do Not)
+      const stages: Record<string, string | number> = {};
+      const lotInfo: Record<string, { item: AlertItem; qty: number }> = {};
+      for (const it of [...expired, ...lineNear]) {
+        const st = stageOf(daysLeft(it.expDate, today));
+        if (st == null) continue;
+        const key = `${lotKey(it.r)}|${ymdOf(it.expDate)}`;
+        stages[key] = st;
+        if (lotInfo[key]) lotInfo[key].qty += numQty(it.r);
+        else lotInfo[key] = { item: it, qty: numQty(it.r) };
+      }
+
+      // 2. คงเหลือจ่ายได้ต่อรหัส (key = รหัส หรือชื่อถ้ารหัสเป็น '-' แบบ stockKeys ใน db.js) · ไม่นับยาตัดออก
+      const stock = new Map<string, { code: string; name: string; avail: number; pending: boolean; disc: boolean }>();
+      for (const row of invRows as InvRow[]) {
+        const sk = (row.code && row.code !== "-") ? String(row.code).trim() : String(row.name || "").trim();
+        if (!sk) continue;
+        const g = stock.get(sk) || { code: String(row.code || "-"), name: String(row.name || "-"), avail: 0, pending: false, disc: false };
+        const status = String(row.receive_status || "");
+        if (status.includes("ตัดออก")) g.disc = true;
+        if (status.includes("รอตรวจรับ")) g.pending = true;
+        else g.avail += Math.max(0, numQty(row));
+        stock.set(sk, g);
+      }
+      // ยา "สั่งเมื่อขอ" ปกติไม่มีของอยู่แล้ว (แผนไทย/TB/ยาสนับสนุน) — 58/61 รหัสของยอดจ่ายได้หมดวันแรก
+      // ตัดออกแบบเดียวกับหน้าสั่งซื้อ (Rule #13) · user เลือก 11/12/2569 · โหลดไม่ได้ = ไม่ตัด (ยอดเกินดีกว่าเงียบ)
+      const onRequest = new Set<string>();
+      try {
+        const cfg = await fetchTable("drug_reorder_config", "code,exclude_status", "exclude_status=not.is.null");
+        for (const c of cfg) if (String(c.exclude_status || "").includes("สั่งเมื่อขอ")) onRequest.add(String(c.code || "").trim());
+      } catch (_e) { /* noop */ }
+      const active = [...stock.entries()].filter(([k, g]) => !g.disc && !onRequest.has(k));
+      const instock = active.filter(([, g]) => g.avail > 0).map(([k]) => k);
+      const stockout = active.filter(([, g]) => g.avail <= 0).map(([k]) => k);
+
+      // 3. ถึงกำหนดคืนบริษัทราย code|lot — มีแถวไหนเลยกำหนด = overdue
+      const rdMap: Record<string, string> = {};
+      const rdInfo: Record<string, ReturnDueItem> = {};
+      for (const it of returnDue) {
+        const k = lotKey(it.r);
+        if (!rdInfo[k]) rdInfo[k] = it;
+        if (it.overdue || rdMap[k] === "overdue") rdMap[k] = "overdue";
+        else rdMap[k] = "due";
+      }
+
+      // 4. ของรอตรวจรับ — group บิล (invoice|supplier) · วันรับ = receive_date เก่าสุดใน receive_logs ของ lot ในบิล
+      const pendingRows = (invRows as InvRow[]).filter(r => String(r.receive_status || "").includes("รอตรวจรับ"));
+      const pendingCodes = new Set(pendingRows.map(r => (r.code && r.code !== "-") ? String(r.code).trim() : String(r.name || "").trim()));
+      const bills = new Map<string, { bill: string; company: string; recv: string | null; items: number }>();
+      for (const r of pendingRows) {
+        const bill = String(r.invoice || "").trim() || "-";
+        const d = detailMap[lotKey(r)];
+        // inventory.supplier มักเป็น "-" ตามตัวอักษร → ต้องเช็ค "-" ด้วย ไม่ใช่แค่ค่าว่าง
+        const known = (v: unknown) => { const s = String(v || "").trim(); return s && s !== "-" ? s : ""; };
+        const company = known(r.supplier) || known(d?.supplier_current) || "-";
+        const bk = `${bill}|${company}`;
+        const g = bills.get(bk) || { bill, company, recv: null, items: 0 };
+        g.items++;
+        const rd = d?.receive_date ? String(d.receive_date).slice(0, 10) : "";
+        if (rd && (!g.recv || rd < g.recv)) g.recv = rd;
+        bills.set(bk, g);
+      }
+      const todayYmdUtc = ymdOf(today);   // today = เที่ยงคืน UTC (08:00 ไทย = วันเดียวกัน)
+      const waitOf = (ymd: string | null) => ymd
+        ? Math.floor((new Date(todayYmdUtc + "T00:00:00Z").getTime() - new Date(ymd + "T00:00:00Z").getTime()) / 86400000)
+        : null;
+      const pendingOldest = [...bills.values()]
+        .map(b => ({ bill: b.bill, company: b.company, receivedLabel: b.recv ? ymdLabel(b.recv) : "-", waitDays: waitOf(b.recv), items: b.items }))
+        .sort((a, b) => (b.waitDays ?? -1) - (a.waitDays ?? -1));
+
+      // 5. ใบเบิกออนไลน์รอลงชีท — เงื่อนไขเดียวกับ scripts/online-req.mjs --pending
+      let pendingReqs: number | null = null;
+      try {
+        const reqs = await fetchTable("requisitions", "id",
+          "sheet_entered_at=is.null&status=not.in.(rejected,cancelled)&created_at=gte.2026-11-13");
+        pendingReqs = reqs.length;
+      } catch (_e) { /* นับไม่ได้ → ข้อความบอก "นับไม่ได้" */ }
+
+      const cur = { stages, instock, stockout, returnDue: rdMap };
+      const diff = summaryMode === "diff" ? diffSnapshot(summaryPrev.details.snapshot, cur) : null;
+      const stageChanges = (diff?.stageChanges || []).map((c: { key: string; to: string | number }) => {
+        const info = lotInfo[c.key];
+        const row = info.item.r;
+        return {
+          name: row.name || "-", lot: row.lot || "-",
+          qtyLabel: qtyWithUnit(String(info.qty), row.unit),
+          expLabel: fmtDate(info.item.expDate), daysLeft: daysLeft(info.item.expDate, today), to: c.to,
+          tags: `${isDiscontinued(row) ? " [ตัดออกจากบัญชี]" : ""}${info.item.noReturn ? " [บริษัทไม่รับคืน]" : ""}`,
+        };
+      }).sort((a: { daysLeft: number }, b: { daysLeft: number }) => a.daysLeft - b.daysLeft);
+      const returnDueNew = (diff?.returnDueNew || []).map((x: { key: string }) => {
+        const it = rdInfo[x.key];
+        return {
+          name: it.r.name || "-", lot: it.r.lot || "-", company: it.company,
+          deadlineLabel: fmtDate(it.deadline), daysToDeadline: it.daysToDeadline, overdue: rdMap[x.key] === "overdue",
+        };
+      });
+      const stockoutNew = (diff?.stockoutNew || []).map((k: string) => {
+        const g = stock.get(k)!;
+        return { name: g.name, code: g.code, hasPending: g.pending };
+      });
+      const expiredLots = Object.values(stages).filter(s => s === "expired").length;
+      const summary = {
+        dateLabel: fmtDate(today),
+        mode: summaryMode,
+        prevDateLabel: ymdLabel(summaryPrev?.details?.date),
+        nearDays: LINE_WARNING_DAYS,
+        expiredCount: expiredLots,
+        nearCount: Object.keys(stages).length - expiredLots,
+        stageChanges,
+        returnDueCount: Object.keys(rdMap).length,
+        returnDueNew,
+        stockoutCount: stockout.length,
+        stockoutNew,
+        pendingCodes: pendingCodes.size,
+        pendingBills: bills.size,
+        pendingOldest,
+        pendingReqs,
+        topN: LINE_TOP_N,
+      };
+      const text = buildSummaryText(summary);
+      const counts = {
+        mode: summaryMode,
+        expired: summary.expiredCount, near_expiry: summary.nearCount, stage_changes: stageChanges.length,
+        return_due: summary.returnDueCount, return_due_new: returnDueNew.length,
+        stockout: summary.stockoutCount, stockout_new: stockoutNew.length,
+        pending_codes: summary.pendingCodes, pending_bills: summary.pendingBills, pending_reqs: pendingReqs,
+      };
+      if (dryRun) {
+        return jsonResponse({ ok: true, channel, dryRun: true, summarySkip: summarySkip || undefined, ...counts, summaryText: text, textLength: text.length });
+      }
+      const sent = await pushWithQuota(text, "line_daily_summary", {
+        ...counts,
+        simulated_date: dateOverride || undefined,
+        forced: force || undefined,
+      }, stageChanges.length + returnDueNew.length + stockoutNew.length, cur);
+      return jsonResponse({ ok: true, channel, ...counts, line: sent });
+    }
 
     // dryRun = ดูผลก่อนส่งจริง (ตรวจป้ายไม่รับคืนเทียบ scripts/return-policy-check.mjs) — ไม่ส่ง ไม่ลง audit
     if (dryRun) {

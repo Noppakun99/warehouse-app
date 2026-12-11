@@ -69,6 +69,7 @@ npm run test:countpriority # Golden tests สำหรับ src/lib/countPriori
 npm run test:stockcard   # Golden tests สำหรับ src/lib/stockCard.js — การ์ดคลัง lot: running balance ต่อ lot + drift detection (165 assertions)
 npm run test:vendorexchange # Golden tests สำหรับ src/lib/vendorExchange.js — รอบเปลี่ยน/คืนบริษัท: จับคู่ขาส่ง↔ขารับ หา "ของลอย" — จับคู่ 2 ชั้น: เลขที่รอบ VX ก่อน แล้ว fallback ไปเดา (50 assertions, ADR-0024)
 npm run test:announce # Golden tests สำหรับ supabase/functions/_shared/announceSchedule.js — ปฏิทินรอบเบิก-รับ + วันหยุด (116 assertions) ⚠️ test อยู่ที่ src/lib/announceSchedule.test.js แต่ source อยู่ใน supabase/functions/_shared/ (import ข้ามโฟลเดอร์)
+npm run test:dailysummary # Golden tests สำหรับ supabase/functions/_shared/dailySummary.js — บอท LINE "คลังยา" สรุปรายวัน (ขั้นอายุ · diff snapshot · ข้อความ) + ใบเบิกใหม่ (65 assertions) ⚠️ source อยู่ใน supabase/functions/_shared/ แบบเดียวกับ test:announce
 npm run test:loanimport # Golden tests สำหรับ src/lib/loanImport.js — นำเข้า CSV ยืม-คืนยา: derive ทิศทาง + diff กับของในระบบ (47 assertions)
 npm run test:receivesheet  # Golden tests สำหรับ src/lib/receiveSheet.js — อ่านชีท 'รับยา' จาก .xlsm (102 assertions)
 npm run test:mastersheet   # Golden tests สำหรับ src/lib/masterSheet.js — อ่านชีท Master + ชีทขนาดลัง รวม เรียกว่า/หน่วยในลัง (60 assertions)
