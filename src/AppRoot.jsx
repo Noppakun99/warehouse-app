@@ -318,7 +318,7 @@ export default function AppRoot() {
         content = <CompanyPolicyApp key={subKey} selection={policySelection} onSelectionChange={setPolicySelection} onOpenDrug={openDrug} onRefresh={refreshPage} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'dead-stock':
-        content = <DeadStockApp key={subKey} onOpenDrug={openDrug} onRefresh={refreshPage} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <DeadStockApp key={subKey} onOpenDrug={openDrug} onRefresh={refreshPage} onGoBack={goBack} canGoBack={canGoBack} auth={auth} />;
         break;
       case 'temperature':
         content = <TemperatureLogApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;

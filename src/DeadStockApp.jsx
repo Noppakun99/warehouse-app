@@ -4,17 +4,18 @@
 // → ตัวเลขบนหน้านี้ต้องเท่ากับรายงาน (ตรวจ 18/11/2569: แจ้ง 22 รายการ 122,452.82 · เฝ้าดู 21 รายการ 79,594.39)
 // หน้าตาตาม docs/mockups/dead-stock.html (user เคาะ 01/12/2569 — ภาษาดีไซน์เดียวกับหน้าเบิกยาเจ้าหน้าที่):
 //   แถบสรุป 4 ชิปกดกรอง → ชิปชนิดยา → รายการ (ตาราง ≥1024 / การ์ด) ↔ หน้ารายละเอียดยา (หัว+KPI · ข้อเสนอ · ราย lot · แถบล่าง "เปิดบัตรยา")
-// อ่านอย่างเดียว ไม่มี mutation → ไม่มี audit log · docs/features/dead-stock.md
+// อ่านอย่างเดียว ไม่มี mutation · ปุ่มพิมพ์ PDF/Excel ที่หัวหน้า (11/12/2569) ใช้ shown ชุดเดียวกับจอ — Excel ลง audit export_excel · docs/features/dead-stock.md
 // ============================================================
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Search, Loader2, AlertTriangle, ChevronRight, ArrowLeft, Users, Gavel, Lightbulb, Undo2, NotebookText } from 'lucide-react';
+import { Search, Loader2, AlertTriangle, ChevronRight, ArrowLeft, Users, Gavel, Lightbulb, Undo2, NotebookText, Printer, FileDown } from 'lucide-react';
 import BackButton from './BackButton';
-import { fetchDeadStockData } from './lib/db';
+import Toast from './Toast';
+import { fetchDeadStockData, resolveAuditUserName } from './lib/db';
 import { buildCompanyPolicyIndex, parseExpDate, returnPolicyLabel, unitLabel } from './lib/drugProfile';
 import { buildDeadStock, stockLotsFromInventory, firstReceiveMap, ymThai, REPORT_MONTHS, WATCH_MONTHS, summarizeByType, typeOf } from './lib/deadStock';
+import { PTC_OK, printDeadStock, exportDeadStockExcel } from './lib/deadStockExport';
 
 const HISTORY_START = '2025-10'; // เดือนแรกที่มีข้อมูลเบิกในระบบ (ตรงกับ CLI)
-const PTC_OK = 'เสนอพิจารณาออกได้';
 
 const fmtThaiDate = (d) => (d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear() + 543}` : '-');
 const fmtIsoThai = (iso) => {
@@ -287,8 +288,10 @@ function DrugDetail({ r, onBack, onOpenDrug }) {
   );
 }
 
-export default function DeadStockApp({ onOpenDrug, onRefresh, onGoBack, canGoBack }) {
+export default function DeadStockApp({ onOpenDrug, onRefresh, onGoBack, canGoBack, auth = {} }) {
   const [state, setState] = useState({ loading: true, error: '', res: null });
+  const [exporting, setExporting] = useState(false);
+  const [toast, setToast] = useState(null);
   const [tier, setTier] = useState('report');
   const [q, setQ] = useState('');
   const [typeF, setTypeF] = useState(''); // '' = ทุกชนิด
@@ -337,6 +340,25 @@ export default function DeadStockApp({ onOpenDrug, onRefresh, onGoBack, canGoBac
   const openDrugRow = (key) => { listScroll.current = window.scrollY; setOpenKey(key); window.scrollTo(0, 0); };
   const backToList = () => { setOpenKey(null); requestAnimationFrame(() => window.scrollTo(0, listScroll.current)); };
 
+  // พิมพ์/Excel ใช้ shown ชุดเดียวกับรายการบนจอ (Rule #6) — บรรทัดตัวกรองบอกว่าเป็นชุดไหน
+  const filterNote = [
+    STRIP.find(c => c.key === tier)?.label,
+    typeF && `ชนิด ${typeF}`,
+    q.trim() && `คำค้น "${q.trim()}"`,
+  ].filter(Boolean).join(' · ');
+  const handlePrint = () => printDeadStock(shown, { filterNote, asOfYm: res.lastCompleteYm, printedBy: resolveAuditUserName(auth) });
+  const handleExcel = async () => {
+    setExporting(true);
+    try {
+      await exportDeadStockExcel(shown, { filterNote, asOfYm: res.lastCompleteYm, auth });
+    } catch (e) {
+      setToast({ tone: 'error', title: 'ส่งออก Excel ไม่สำเร็จ', message: e.message || 'เกิดข้อผิดพลาด' });
+    } finally {
+      setExporting(false);
+    }
+  };
+  const canExport = res && !opened && shown.length > 0;
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-800">
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 sticky top-0 z-20">
@@ -349,8 +371,21 @@ export default function DeadStockApp({ onOpenDrug, onRefresh, onGoBack, canGoBac
               {res ? `ไม่มีเบิกใช้จริงติดต่อกัน นับถึงเดือน ${ymThai(res.lastCompleteYm)}` : 'ยาที่ไม่มีการเบิกใช้หลายเดือน — เร่งใช้ คืนบริษัท หรือเสนอ PTC'}
             </p>
           </button>
+          {res && !opened && (
+            <div className="ml-auto flex items-center gap-2 shrink-0">
+              <button type="button" onClick={handlePrint} disabled={!canExport} title="พิมพ์ / บันทึก PDF ตามตัวกรองที่เลือก"
+                className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40">
+                <Printer size={16} /><span className="hidden sm:inline">พิมพ์ PDF</span>
+              </button>
+              <button type="button" onClick={handleExcel} disabled={!canExport || exporting} title="ส่งออก Excel ตามตัวกรองที่เลือก (รายการยา + ราย lot)"
+                className="inline-flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40">
+                {exporting ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}<span className="hidden sm:inline">Excel</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
+      {toast && <Toast {...toast} onClose={() => setToast(null)} />}
 
       <div className={`max-w-7xl mx-auto px-4 pt-4 ${opened ? '' : 'pb-6'}`}>
         {state.loading && (
