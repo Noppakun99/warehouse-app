@@ -189,7 +189,7 @@ const ACTION_LABELS = {
   email_expiry_alert:           { label: 'แจ้งเตือนยาใกล้หมดอายุ (Email)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   line_quota_low:               { label: 'โควตาแจ้งเตือน LINE ใกล้หมด', color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'    },
   line_daily_summary:           { label: 'สรุปคลังยาประจำวัน (LINE)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
-  line_new_requisition:         { label: 'แจ้งใบเบิกออนไลน์ใหม่ (LINE)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
+  line_new_requisition:         { label: 'แจ้งใบเบิกออนไลน์ใหม่ (LINE + อีเมล)', color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   // งานค้างจากไลน์ (ADR-0022/0023) — เขียนโดย edge function line-tasks
   // ⚠️ มีแค่ที่นี่ที่เดียวโดยเจตนา ไม่เข้า NOTIFY_ACTIONS/NOTIF_LABELS (ข้อยกเว้นของ Critical Rule #12):
   //    หน้า linetask เป็น admin-only + กดเปลี่ยนสถานะรัวได้ (task→done→task) → เข้ากระดิ่งจะ spam
@@ -260,6 +260,7 @@ const ACTION_LABELS = {
   import_drug_tpu_map:          { label: 'นำเข้า TPU ของยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   import_vendor_tax_id:         { label: 'นำเข้าเลขภาษีบริษัท',       color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   delete_vendor_tax_id:         { label: 'ถอนเลขภาษีบริษัท',         color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
+  delete_drug_tpu_map:          { label: 'ถอน TPU ของยา',            color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
   // ── Stock Count (ADR-0008) ──
   create_stock_count:           { label: 'ตรวจนับคงคลัง',           color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   create_annual_count:          { label: 'เริ่มรอบตรวจนับประจำปี',   color: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'},
@@ -416,7 +417,9 @@ function formatDetails(action, details, recordCount) {
 
     case 'line_new_requisition':
       return [
-        d.sent ? 'ส่งแล้ว' : `ส่งไม่สำเร็จ${d.reason || d.error ? ` (${d.reason || d.error})` : ''}`,
+        d.sent ? 'LINE ส่งแล้ว' : `LINE ส่งไม่สำเร็จ${d.reason || d.error ? ` (${d.reason || d.error})` : ''}`,
+        d.email_sent === true && 'อีเมลส่งแล้ว',
+        d.email_sent === false && `อีเมลส่งไม่สำเร็จ${d.email_error ? ` (${d.email_error})` : ''}`,
         d.req_number && `เลขที่: ${d.req_number}`,
         d.req_department,
         d.items != null && `${d.items} รายการ`,
@@ -624,7 +627,7 @@ export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack }) {
     { label: 'จ่ายยา',     keys: ['import_dispense', 'update_dispense', 'delete_dispense'] },
     { label: 'คืนยา',      keys: ['insert_return', 'confirm_return', 'update_return', 'delete_return', 'flag_swap_return', 'swap_return_action', 'seed_swap_policy'] },
     { label: 'ยืม-คืนยา',  keys: ['insert_drug_loan', 'return_drug_loan', 'update_drug_loan', 'delete_drug_loan', 'import_drug_loan', 'create_loan_slip', 'cancel_loan_slip', 'reconcile_loan_slip'] },
-    { label: 'คลัง/Inventory', keys: ['import_inventory', 'move_location', 'reconcile_location_move', 'create_stock_count', 'create_annual_count', 'close_annual_count', 'add_annual_count_lot', 'add_unknown_count_item', 'update_stock_count', 'clear_stock_count_item', 'refresh_annual_count_qty', 'followup_stock_count', 'delete_stock_count', 'seed_ledger', 'close_ledger_period', 'reopen_ledger_period', 'add_ledger_adjustment', 'import_drug_tpu_map', 'import_vendor_tax_id', 'delete_vendor_tax_id', 'create_temperature_log', 'update_temperature_log', 'delete_temperature_log', 'import_temperature_log'] },
+    { label: 'คลัง/Inventory', keys: ['import_inventory', 'move_location', 'reconcile_location_move', 'create_stock_count', 'create_annual_count', 'close_annual_count', 'add_annual_count_lot', 'add_unknown_count_item', 'update_stock_count', 'clear_stock_count_item', 'refresh_annual_count_qty', 'followup_stock_count', 'delete_stock_count', 'seed_ledger', 'close_ledger_period', 'reopen_ledger_period', 'add_ledger_adjustment', 'import_drug_tpu_map', 'import_vendor_tax_id', 'delete_vendor_tax_id', 'delete_drug_tpu_map', 'create_temperature_log', 'update_temperature_log', 'delete_temperature_log', 'import_temperature_log'] },
     { label: 'ส่งบัญชี (AP)', keys: ['ap_acknowledge', 'ap_unacknowledge', 'ap_mark_inspected', 'ap_uninspect', 'ap_send_batch', 'ap_unsend_batch', 'ap_mark_posted', 'ap_unpost', 'ap_reset_batch', 'print_ap_batch', 'print_ack_batch', 'export_ap_batch'] },
     { label: 'วิเคราะห์สั่งซื้อ', keys: ['analysis_run', 'analysis_view', 'delete_analysis_run', 'update_reorder_config', 'import_reorder_config', 'import_purchase_request', 'import_purchase_order', 'mark_ordered', 'unmark_ordered', 'print_po', 'reconcile_excel'] },
     { label: 'บัญชียา (PTC)', keys: ['add_formulary_change', 'update_formulary_change', 'delete_formulary_change'] },

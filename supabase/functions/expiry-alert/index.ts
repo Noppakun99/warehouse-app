@@ -5,6 +5,7 @@
 //   supabase secrets set GMAIL_USER=...
 //   supabase secrets set GMAIL_APP_PASSWORD=...   (App Password 16 หลัก ไม่ใช่ password Gmail ปกติ)
 //   supabase secrets set ALERT_EMAILS=a@example.com,b@example.com
+//   supabase secrets set REQ_ALERT_EMAILS=a@example.com,b@example.com   (อีเมลแจ้งใบเบิกออนไลน์ใหม่ · ว่าง = ไม่ส่ง)
 //   supabase secrets set WARNING_DAYS=487   (= 16 เดือน ให้ตรงกับโมดอลในแอป ดู Rule #6)
 //
 // Trigger:
@@ -26,6 +27,8 @@ const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const GMAIL_USER   = Deno.env.get("GMAIL_USER")!;
 const GMAIL_PASS   = Deno.env.get("GMAIL_APP_PASSWORD")!;
 const ALERT_EMAILS = (Deno.env.get("ALERT_EMAILS") || "").split(",").map(s => s.trim()).filter(Boolean);
+// ผู้รับอีเมล "ใบเบิกออนไลน์ใหม่" (แยกจาก ALERT_EMAILS — user สั่ง 11/12/2569) · ว่าง = ไม่ส่งอีเมล ส่งแค่ LINE
+const REQ_ALERT_EMAILS = (Deno.env.get("REQ_ALERT_EMAILS") || "").split(",").map(s => s.trim()).filter(Boolean);
 const WARNING_DAYS = parseInt(Deno.env.get("WARNING_DAYS") || "400");
 
 // LINE Messaging API — push เข้ากลุ่ม staff (ควบคู่ email; email คือ fallback ถาวร)
@@ -933,10 +936,35 @@ async function runNewRequisition(idRaw: unknown, dryRun: boolean, force: boolean
     department: q.department, reqNumber: q.req_number, reqType: q.req_type,
     items, requester: q.requester_name, createdAt: q.created_at,
   });
-  if (dryRun) return { ...result, dryRun: true, text };
+  if (dryRun) return { ...result, dryRun: true, text, emailRecipients: REQ_ALERT_EMAILS.length };
+  // อีเมลก่อน LINE แล้วลงผลใน audit แถวเดียวกับ LINE · อีเมลล้มห้าม throw (LINE ยังต้องออก)
+  const email: Record<string, unknown> = {};
+  if (REQ_ALERT_EMAILS.length > 0) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: "smtp.gmail.com", port: 465, secure: true,
+        auth: { user: GMAIL_USER, pass: GMAIL_PASS },
+        // ค่าเริ่มต้น nodemailer รอได้หลายนาที — Gmail ค้างแล้วจะถ่วง LINE เกิน timeout ของ trigger (60 วิ)
+        connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
+      });
+      await transporter.sendMail({
+        from: GMAIL_USER,
+        to: REQ_ALERT_EMAILS.join(", "),
+        subject: `[ใบเบิกออนไลน์ใหม่] ${q.department || "-"} ${q.req_number || ""} · ${items} รายการ`,
+        text: `${text}\n\nดูรายละเอียดและจัดยาในแอปคลังยา`,
+      });
+      email.email_sent = true;
+    } catch (e) {
+      email.email_sent = false;
+      email.email_error = String(e);
+      console.log(`อีเมลใบเบิก ${q.req_number}: FAIL · ${String(e)}`);
+    }
+    email.email_recipients = REQ_ALERT_EMAILS.length;
+  }
+  result.email = REQ_ALERT_EMAILS.length > 0 ? email : "skip: ไม่ได้ตั้ง REQ_ALERT_EMAILS";
   result.line = await pushWithQuota(text, "line_new_requisition", {
     req_id: id, req_number: q.req_number, req_department: q.department, items,
-    forced: force || undefined,
+    forced: force || undefined, ...email,
   }, items);
   return result;
 }

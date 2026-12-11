@@ -43,6 +43,7 @@ supabase secrets set GMAIL_USER=noppakun.kao1234@gmail.com
 supabase secrets set GMAIL_APP_PASSWORD=abcdefghijklmnop
 supabase secrets set ALERT_EMAILS=noppakun.kao1234@gmail.com,nasamax2000gtr@gmail.com,lovelovetai1@gmail.com,angelmatsu888888@gmail.com
 supabase secrets set WARNING_DAYS=400
+supabase secrets set REQ_ALERT_EMAILS=kaokkk3@gmail.com,noppakun.kao1234@gmail.com   # อีเมลใบเบิกออนไลน์ใหม่ (11/12/2569) · ว่าง = ส่งแค่ LINE
 ```
 
 > `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY` มีอยู่แล้วใน secrets (default)
@@ -97,7 +98,7 @@ Edge Function เดียวกันส่งได้ทั้ง email + LIN
 | `{}` หรือ `{"channel":"email"}` | email | cron `expiry-alert-weekdays` (แอปไม่ได้เรียกฟังก์ชันนี้ — ไม่มีปุ่ม ตรวจ 17 ส.ค. 2026: `src/` invoke แค่ `line-quota`/`scan-invoice`) |
 | `{"channel":"line"}` | LINE รายสัปดาห์ (รายการหมดอายุเต็ม) | ~~cron `expiry-alert-line-weekly`~~ **ยกเลิกแล้ว 11/12/2569** (แทนด้วยสรุปรายวัน) — เรียกมือยังได้ |
 | `{"channel":"summary"}` | LINE สรุปคลังยาประจำวัน | cron `expiry-alert-line-daily` (11/12/2569) |
-| `{"channel":"requisition","id":<id>}` | LINE ใบเบิกออนไลน์ใหม่ | trigger `trg_notify_new_requisition_line` (11/12/2569) |
+| `{"channel":"requisition","id":<id>}` | LINE + อีเมล ใบเบิกออนไลน์ใหม่ | trigger `trg_notify_new_requisition_line` (11/12/2569) |
 | `{"channel":"both"}` | ทั้งคู่ | ทดสอบ manual |
 
 ### สรุปรายวัน + ใบเบิกใหม่ (บอท "คลังยา" — user ตั้ง 09/12/2569 · deploy + เปิดใช้ 11/12/2569)
@@ -110,6 +111,7 @@ Edge Function เดียวกันส่งได้ทั้ง email + LIN
 - **`requisition`** — trigger AFTER INSERT ON `requisitions` → `net.http_post` (ยิงหลัง commit ไม่ปนธุรกรรม) · **ทุกเวลารวมวันหยุด** · ข้ามใบ rejected/cancelled/ไม่พบ · กันซ้ำด้วย audit `line_new_requisition` `details->>req_id`
   - ⚠️ trigger = `SECURITY DEFINER` + `search_path ''` + จับทุก error เป็น WARNING — `submit_requisition` เป็น INVOKER (anon อ่าน vault ไม่ได้) และ trigger ล้ม = หน่วยงานส่งใบไม่ได้ · ทดสอบ 11/12 ด้วย DO-block `SET LOCAL ROLE anon` + rollback: ส่งใบผ่าน คิว pg_net +1
   - ⚠️ **ทุก INSERT ลง `requisitions` ยิงบอท** รวม E2E test ที่เขียนลงระบบจริง
+  - **อีเมลด้วย (user สั่ง 11/12/2569)** — ผู้รับจาก secret `REQ_ALERT_EMAILS` (แยกจาก `ALERT_EMAILS` ของอีเมลหมดอายุ) · ส่งอีเมลก่อน LINE เนื้อหาเดียวกับข้อความ LINE (`buildRequisitionText`) · subject `[ใบเบิกออนไลน์ใหม่] <หน่วยงาน> <เลขใบ> · N รายการ` · ผลลง audit แถวเดียวกับ LINE (`email_sent` / `email_error` / `email_recipients`) · **อีเมลล้มไม่ throw** (LINE ยังออก) · secret ว่าง = ข้ามอีเมล · กันซ้ำยังดูแค่ LINE `sent=true` → `force` ส่งซ้ำทั้งอีเมลและ LINE · dryRun คืน `emailRecipients`
 - โควตา: กลุ่ม 3 คน × (~22 สรุป + ~30 ใบเบิก) ≈ 160/300 ต่อเดือน · helper `pushWithQuota` กติกาเดียวกับบล็อก LINE รายสัปดาห์ (โควตาไม่พอ = ไม่ยิง + `line_quota_low`)
 - ทดสอบ: `{"channel":"summary","dryRun":true}` คืน `summaryText` (+ `summarySkip` ถ้าวันนี้จะไม่ส่ง) · `{"channel":"requisition","id":<id>,"dryRun":true}`
 
@@ -271,6 +273,7 @@ response ควรได้ `{ ok:true, line:{ sent:true, ... } }`. ถ้า `l
 | เปลี่ยน warningDays (email) | `supabase secrets set WARNING_DAYS=300` |
 | เปลี่ยน warningDays (LINE) | `supabase secrets set LINE_WARNING_DAYS=365` |
 | เพิ่ม/ลด email | `supabase secrets set ALERT_EMAILS=a@x.com,b@y.com` |
+| เพิ่ม/ลด email ใบเบิกใหม่ | `supabase secrets set REQ_ALERT_EMAILS=a@x.com,b@y.com` (ว่าง = ไม่ส่งอีเมล) |
 | เปลี่ยนกลุ่ม LINE | `supabase secrets set LINE_GROUP_ID=<groupId ใหม่>` |
 | ปิด LINE ชั่วคราว | `SELECT cron.unschedule('expiry-alert-line-weekly');` (email ยังทำงาน) |
 | เปลี่ยนเวลา/ความถี่ cron | แก้ใน Dashboard SQL: `unschedule` แล้ว `schedule` ใหม่ |
