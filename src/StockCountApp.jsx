@@ -474,7 +474,6 @@ function CountTab({ auth }) {
   const [loading, setLoading] = useState(false)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(null)
   const [locations, setLocations] = useState([])
   const [lastCount, setLastCount] = useState({})   // { code: { t, label, mismatch } } — นับล่าสุดต่อยา
   // draft ค้างจาก session ก่อน — แสดง banner ให้เลือกกู้คืน/ทิ้ง (ไม่ auto-restore เงียบ, ADR-0008 2026-07-03 ข้อ 5)
@@ -523,9 +522,14 @@ function CountTab({ auth }) {
     } catch { /* quota เต็ม/private mode — ไม่ block งานนับ */ }
   }, [lines, addedDrugs, zeroLots, note, countDate, pendingDraft, draftKey])
 
+  const [confirmRestore, setConfirmRestore] = useState(false) // ConfirmModal แทน window.confirm
   const restoreDraft = () => {
     // กันทับงานปัจจุบัน — ผู้ใช้อาจเริ่มนับรอบใหม่ไปแล้วโดยยังไม่ตอบ banner
-    if (lines.length && !window.confirm('กู้คืนงานค้างจะแทนที่รายการที่กำลังนับอยู่ — ดำเนินการต่อ?')) return
+    if (lines.length) { setConfirmRestore(true); return }
+    applyDraft()
+  }
+  const applyDraft = () => {
+    setConfirmRestore(false)
     setLines(pendingDraft.lines || [])
     setAddedDrugs(pendingDraft.addedDrugs || [])
     setZeroLots(pendingDraft.zeroLots || {})
@@ -645,7 +649,9 @@ function CountTab({ auth }) {
         { counted_at: countDate || today, note, status: 'done' },
         toSave, auth,
       )
-      setSaved(res)
+      setToast(res.mismatches
+        ? { tone: 'warning', message: `บันทึกรอบตรวจนับแล้ว — ${res.mismatches} รายการนับได้ไม่ตรงยอดระบบ` }
+        : { tone: 'success', message: 'บันทึกรอบตรวจนับแล้ว — นับได้ตรงยอดระบบทุกรายการ' })
       setLines([]); setAddedDrugs([]); setZeroLots({}); setNote('')
     } catch (e) {
       setToast({ tone: 'error', message: 'บันทึกไม่สำเร็จ: ' + (e?.message || e) })
@@ -664,6 +670,16 @@ function CountTab({ auth }) {
   return (
     <div className="space-y-4">
       {toast && <Toast message={toast.message} tone={toast.tone} onClose={clearToast} />}
+      <ConfirmModal
+        open={confirmRestore}
+        title="กู้คืนงานนับค้าง"
+        message="กู้คืนงานค้างจะแทนที่รายการที่กำลังนับอยู่ — ดำเนินการต่อ?"
+        warning={`รายการที่นับอยู่ตอนนี้ ${lines.length} รายการจะหายไป`}
+        confirmText="กู้คืน"
+        tone="danger"
+        onConfirm={applyDraft}
+        onClose={() => setConfirmRestore(false)}
+      />
       {pendingDraft && (
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl p-3 flex flex-wrap items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
           <AlertTriangle size={17} className="shrink-0" />
@@ -672,14 +688,6 @@ function CountTab({ auth }) {
             <button onClick={restoreDraft} className="px-3 py-1 rounded-lg bg-amber-500 text-white text-xs font-semibold hover:bg-amber-600">กู้คืน</button>
             <button onClick={discardDraft} className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800/60 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-100 dark:hover:bg-amber-950/70">ทิ้ง</button>
           </div>
-        </div>
-      )}
-
-      {saved && (
-        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-3 flex items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
-          <CheckCircle size={18} />
-          บันทึกรอบตรวจนับแล้ว ({saved.mismatches} รายการไม่ตรง)
-          <button onClick={() => setSaved(null)} className="ml-auto text-emerald-600 hover:text-emerald-800"><X size={16} /></button>
         </div>
       )}
 
@@ -2354,15 +2362,17 @@ function HistoryTab({ auth }) {
     finally { setBusy(false) }
   }
 
-  const deleteSession = async (s) => {
-    if (!window.confirm(`ลบรอบตรวจนับวันที่ ${fmtThaiDate(s.counted_at)} ทั้งหมด?`)) return
+  const [confirmDelSession, setConfirmDelSession] = useState(null) // ConfirmModal แทน window.confirm
+  const deleteSession = (s) => setConfirmDelSession(s)
+  const doDeleteSession = async () => {
+    const s = confirmDelSession
     setBusy(true)
     try {
       await deleteStockCountSession(s.id, auth)
       setSessions(prev => prev.filter(x => x.id !== s.id))
       if (openId === s.id) setOpenId(null)
     } catch (e) { setToast({ tone: 'error', message: 'ลบไม่สำเร็จ: ' + (e?.message || e) }) }
-    finally { setBusy(false) }
+    finally { setBusy(false); setConfirmDelSession(null) }
   }
 
   if (loading) return <p className="text-slate-400 dark:text-slate-500 text-sm">กำลังโหลด...</p>
@@ -2851,6 +2861,17 @@ function HistoryTab({ auth }) {
         loading={busy}
         onConfirm={() => confirmClear && doClearItem(confirmClear)}
         onClose={() => setConfirmClear(null)}
+      />
+      <ConfirmModal
+        open={!!confirmDelSession}
+        title="ลบรอบตรวจนับ"
+        message={confirmDelSession ? `ลบรอบตรวจนับวันที่ ${fmtThaiDate(confirmDelSession.counted_at)} ทั้งหมด?` : ''}
+        warning="ผลนับทุกรายการในรอบนี้จะถูกลบ กู้คืนไม่ได้"
+        confirmText="ลบรอบ"
+        tone="danger"
+        loading={busy}
+        onConfirm={doDeleteSession}
+        onClose={() => setConfirmDelSession(null)}
       />
     </div>
   )

@@ -2,7 +2,7 @@
 // admin: ดู ledger ต่องวด + seed งวดตั้งต้นจาก master CSV + ปิด/เปิดงวด
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  Layers, Upload, Lock, Unlock, RefreshCw, X, CheckCircle, AlertTriangle, Search, PlusCircle, FileDown,
+  Layers, Upload, Lock, Unlock, RefreshCw, X, AlertTriangle, Search, PlusCircle, FileDown,
   ChevronUp, ChevronDown, ChevronsUpDown,
 } from 'lucide-react';
 import {
@@ -13,6 +13,8 @@ import { exportToExcel } from './lib/exportExcel';
 import { seedFromMasterCsv } from './lib/ledgerSeed';
 import BackButton from './BackButton';
 import UploadSuccessModal from './UploadSuccessModal';
+import Toast from './Toast';
+import ConfirmModal from './ConfirmModal';
 
 const fmtBaht = (n) => new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 const fmtNum = (n) => new Intl.NumberFormat('th-TH').format(n || 0);
@@ -328,7 +330,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ key: null, dir: 'asc' }); // คลิกหัวตาราง sort
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [successPopup, setSuccessPopup] = useState(null); // { message, fileName } — popup ยืนยันหลังนำเข้างวดเสร็จ
 
   const isAdmin = auth?.role === 'admin';
@@ -389,7 +391,6 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const toggleSort = (key) => setSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' });
 
   const onSeeded = async (p, n, fileName) => {
-    setMsg(`นำเข้างวด ${periodLabel(p)} สำเร็จ (${fmtNum(n)} แถว)`);
     setSuccessPopup({
       message: `นำเข้างวด ${periodLabel(p)} จำนวน ${fmtNum(n)} แถว เรียบร้อยแล้ว`,
       fileName,
@@ -399,38 +400,45 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   };
 
   const onAdjustAdded = async () => {
-    setMsg(`เพิ่มแถวปรับยอดในงวด ${periodLabel(period)} แล้ว`);
+    setMsg({ text: `เพิ่มแถวปรับยอดในงวด ${periodLabel(period)} แล้ว`, tone: 'success' });
     await loadPeriod(period);
   };
 
-  const handleClose = async () => {
+  // ConfirmModal แทน window.confirm / window.prompt
+  const [confirmLock, setConfirmLock] = useState(false);
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
+
+  const handleClose = () => { if (period && isAdmin) setConfirmLock(true); };
+  const doClose = async () => {
     if (!period || !isAdmin) return;
-    if (!window.confirm(`ล็อกงวด ${periodLabel(period)}?\nยอดงวดนี้จะถูก freeze แก้ไม่ได้ (นำเข้าทับไม่ได้จนกว่าจะปลดล็อก).`)) return;
-    setBusy(true); setMsg('');
+    setConfirmLock(false);
+    setBusy(true); setMsg(null);
     try {
       const r = await closeLedgerPeriod(period, auth);
-      setMsg(`ล็อกงวด ${periodLabel(period)} แล้ว (${fmtNum(r.closed)} แถว)`);
+      setMsg({ text: `ล็อกงวด ${periodLabel(period)} แล้ว (${fmtNum(r.closed)} แถว)`, tone: 'success' });
       await loadPeriod(period);
     } catch (e) {
-      setMsg('ล็อกงวดไม่สำเร็จ: ' + (e.message || e));
+      setMsg({ text: 'ล็อกงวดไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleReopen = async () => {
+  const handleReopen = () => { if (period && isAdmin) { setReopenReason(''); setReopenOpen(true); } };
+  const doReopen = async () => {
     if (!period || !isAdmin) return;
-    // บังคับเหตุผล (หลักบัญชี: แก้งบย้อนหลังต้องมีร่องรอย) → ลง audit
-    const reason = window.prompt(`ปลดล็อกงวด ${periodLabel(period)}?\nจะกลับมาแก้/นำเข้าทับได้อีกครั้ง.\n\nระบุเหตุผลการปลดล็อก (บันทึกลง audit):`);
-    if (reason == null) return;                 // กด Cancel
-    if (!reason.trim()) { setMsg('ปลดล็อกงวดไม่สำเร็จ: ต้องระบุเหตุผล'); return; }
-    setBusy(true); setMsg('');
+    // บังคับเหตุผล (หลักบัญชี: แก้งบย้อนหลังต้องมีร่องรอย) → ลง audit · ปุ่มยืนยันปิดจนกว่าจะพิมพ์เหตุผล
+    const reason = reopenReason;
+    if (!reason.trim()) return;
+    setReopenOpen(false);
+    setBusy(true); setMsg(null);
     try {
       await reopenLedgerPeriod(period, auth, reason.trim());
-      setMsg(`ปลดล็อกงวด ${periodLabel(period)} แล้ว`);
+      setMsg({ text: `ปลดล็อกงวด ${periodLabel(period)} แล้ว`, tone: 'success' });
       await loadPeriod(period);
     } catch (e) {
-      setMsg('ปลดล็อกงวดไม่สำเร็จ: ' + (e.message || e));
+      setMsg({ text: 'ปลดล็อกงวดไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
     } finally {
       setBusy(false);
     }
@@ -485,11 +493,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
       </div>
 
       <div className="max-w-[1600px] mx-auto px-3 sm:px-6 py-4 space-y-4">
-        {msg && (
-          <div className="flex items-center gap-2 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/60 rounded-xl px-4 py-3 text-teal-800 dark:text-teal-300 text-sm font-medium">
-            <CheckCircle size={16} className="text-teal-600 shrink-0" /> {msg}
-          </div>
-        )}
+        <Toast message={msg?.text} tone={msg?.tone} onClose={() => setMsg(null)} />
 
         {!loading && !period && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-8 text-center">
@@ -593,6 +597,32 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
         )}
       </div>
 
+      <ConfirmModal
+        open={confirmLock}
+        title={period ? `ล็อกงวด ${periodLabel(period)}` : 'ล็อกงวด'}
+        message="ยอดงวดนี้จะถูก freeze แก้ไม่ได้"
+        warning="นำเข้าทับไม่ได้จนกว่าจะปลดล็อก"
+        confirmText="ล็อกงวด"
+        onConfirm={doClose}
+        onClose={() => setConfirmLock(false)}
+      />
+      <ConfirmModal
+        open={reopenOpen}
+        tone="danger"
+        title={period ? `ปลดล็อกงวด ${periodLabel(period)}` : 'ปลดล็อกงวด'}
+        message="จะกลับมาแก้/นำเข้าทับได้อีกครั้ง"
+        confirmText="ปลดล็อกงวด"
+        confirmDisabled={!reopenReason.trim()}
+        onConfirm={doReopen}
+        onClose={() => setReopenOpen(false)}
+      >
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600 dark:text-slate-300">เหตุผลการปลดล็อก (บันทึกลงประวัติการใช้งาน) *</span>
+          <textarea value={reopenReason} onChange={e => setReopenReason(e.target.value)} rows={3} autoFocus
+            placeholder="เช่น แก้ยอดตามบิลที่ลงตกหล่น"
+            className="mt-1 w-full rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-red-300 dark:focus:ring-red-800" />
+        </label>
+      </ConfirmModal>
       <UploadSuccessModal
         open={!!successPopup}
         title="นำเข้างวดจาก Master CSV สำเร็จ"

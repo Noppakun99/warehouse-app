@@ -417,6 +417,42 @@ export async function insertDispenseRows(rows, auth = {}, fileName = null) {
   return rows.length
 }
 
+// normalize lot/invoice — ลบ space, -, /, . แล้ว lowercase
+const normInvKey = (s) => (s || '').trim().replace(/[\s\-/.]/g, '').toLowerCase()
+
+/** ปรับ qty ใน inventory ตาม delta (+คืน / -เบิก) — match code (ilike) + lot (normalize) เลือกแถว qty มากสุด
+ *  ย้ายมาจาก DispenseLogApp (11/12/2569) ให้ mutation ผ่าน db.js */
+export async function adjustInventory(code, lot, delta) {
+  if (!delta || !code || !lot || !supabase) return
+  const nCode = normInvKey(code)
+  const nLot = normInvKey(lot)
+  const { data } = await supabase.from('inventory').select('id, qty, lot').ilike('code', nCode)
+  if (!data || data.length === 0) return
+  const matched = data.filter(r => normInvKey(r.lot) === nLot)
+  if (matched.length === 0) return
+  const num = (q) => parseFloat(String(q || '0').replace(/,/g, '')) || 0
+  const inv = matched.reduce((a, b) => (num(b.qty) > num(a.qty) ? b : a))
+  const updated = Math.max(0, num(inv.qty) + delta)
+  await supabase.from('inventory').update({ qty: String(updated) }).eq('id', inv.id)
+}
+
+/** ลบรายการเบิก 1 แถว + audit `delete_dispense` + คืน qty กลับ inventory
+ *  นับจากแถวที่ลบได้จริง — ลบซ้ำ (แถวหายไปแล้ว) ต้องไม่คืนยอดเข้า inventory ซ้ำ
+ *  @returns {Promise<boolean>} true = ลบแล้ว · false = ไม่มีแถวให้ลบ (ถูกลบไปก่อน) · throw เมื่อ error */
+export async function deleteDispenseLog(row, auth = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  const { data: deleted, error } = await supabase.from('dispense_logs').delete().eq('id', row.id).select('id')
+  if (error) throw error
+  if (!deleted?.length) return false
+  await insertAuditLog({
+    action: 'delete_dispense', table_name: 'dispense_logs',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+    details: { dispense_log_id: row.id, drug_name: row.drug_name, drug_code: row.drug_code, lot: row.lot, qty: row.qty_out },
+  })
+  if (row.drug_code && row.lot && row.qty_out) await adjustInventory(row.drug_code, row.lot, row.qty_out)
+  return true
+}
+
 export async function importReceiveLogs(csvText, auth = {}) {
   if (!supabase) throw new Error('Supabase not configured')
   const lines = csvText.split('\n').filter(l => l.trim())

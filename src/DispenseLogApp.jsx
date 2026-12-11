@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase';
 import SearchableSelect from './SearchableSelect';
 import DrugSearchBar, { DrugTypeBadge } from './DrugSearchBar';
 import BackButton from './BackButton';
+import ConfirmModal from './ConfirmModal';
 import {
   RefreshCcw, Search, X,
   FileSpreadsheet, ChevronDown, ChevronUp, AlertCircle,
@@ -15,7 +16,7 @@ import {
 } from 'recharts';
 import { exportToExcel } from './lib/exportExcel';
 import { unitLabel } from './lib/drugProfile';
-import { normalizeLotSearch, insertAuditLog, resolveAuditUserName, resolveDispenseDepartment } from './lib/db';
+import { normalizeLotSearch, insertAuditLog, resolveAuditUserName, resolveDispenseDepartment, adjustInventory, deleteDispenseLog } from './lib/db';
 import { openExcelSync } from './lib/excelSyncEvent';
 import FilterSheet, { FilterButton } from './FilterSheet';
 import { PERIODS, periodRange, activePeriod, dayLabel, rankBy, pgOrValue } from './lib/historyPeriods';
@@ -212,34 +213,6 @@ export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBa
       {showSummary      && <DispenseSummaryModal initial={viewFilters} onClose={() => setShowSummary(false)} />}
     </div>
   );
-}
-
-// ============================================================
-// Inventory helper — ปรับ qty ตาม delta (+คืน / -เบิก)
-// ============================================================
-// normalize lot/invoice — ลบ space, -, /, . แล้ว lowercase
-const normKey = (s) => (s || '').trim().replace(/[\s\-\/\.]/g, '').toLowerCase();
-
-async function adjustInventory(code, lot, delta) {
-  if (!delta || !code || !lot || !supabase) return;
-  const nCode = normKey(code);
-  const nLot  = normKey(lot);
-  // fetch ทุก row ของ code นี้ แล้ว filter lot ฝั่ง client ด้วย normKey
-  const { data } = await supabase
-    .from('inventory')
-    .select('id, qty, lot')
-    .ilike('code', nCode);
-  if (!data || data.length === 0) return;
-  const matched = data.filter(r => normKey(r.lot) === nLot);
-  if (matched.length === 0) return;
-  // เลือก row ที่มี qty มากสุด
-  const inv = matched.reduce((a, b) =>
-    (parseFloat(String(b.qty||'0').replace(/,/g,''))||0) >
-    (parseFloat(String(a.qty||'0').replace(/,/g,''))||0) ? b : a
-  );
-  const current = parseFloat(String(inv.qty || '0').replace(/,/g, '')) || 0;
-  const updated = Math.max(0, current + delta);
-  await supabase.from('inventory').update({ qty: String(updated) }).eq('id', inv.id);
 }
 
 // ============================================================
@@ -628,24 +601,23 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
 
   useEffect(() => { onFiltersChange?.({ dept: deptFilter, dateFrom, dateTo }); }, [onFiltersChange, deptFilter, dateFrom, dateTo]);
 
-  const handleDelete = async (row, e) => {
+  const [confirmDel, setConfirmDel] = useState(null); // แถวที่รอยืนยันลบ (ConfirmModal แทน window.confirm)
+  const [deleting, setDeleting] = useState(false);
+  const handleDelete = (row, e) => {
     e.stopPropagation();
-    if (!window.confirm(`ลบรายการ "${row.drug_name}" วันที่ ${fmtDateBE(row.dispense_date)} ใช่หรือไม่?\nระบบจะคืนยอดคงเหลือ ${row.qty_out || 0} หน่วยกลับ inventory`)) return;
-    if (!supabase) return;
-    // นับจากแถวที่ลบได้จริง — ลบซ้ำ (แถวหายไปแล้ว) ต้องไม่คืนยอดเข้า inventory ซ้ำ
-    const { data: deleted, error } = await supabase.from('dispense_logs').delete().eq('id', row.id).select('id');
+    setConfirmDel(row);
+  };
+  const doDelete = async () => {
+    const row = confirmDel;
+    if (!row || !supabase) { setConfirmDel(null); return; }
+    setDeleting(true);
+    try { await deleteRow(row); } finally { setDeleting(false); setConfirmDel(null); }
+  };
+  const deleteRow = async (row) => {
+    let ok = false;
+    try { ok = await deleteDispenseLog(row, auth); } catch { /* ลบไม่ได้ = โหลดใหม่ให้เห็นสถานะจริง (พฤติกรรมเดิม) */ }
     setDrugRows(prev => prev.filter(r => r.id !== row.id));
-    if (error || !deleted?.length) { reloadAll(); return; }
-    await insertAuditLog({
-      action: 'delete_dispense', table_name: 'dispense_logs',
-      user_name: resolveAuditUserName(auth), department: auth?.department || '-',
-      details: { dispense_log_id: row.id, drug_name: row.drug_name, drug_code: row.drug_code, lot: row.lot, qty: row.qty_out },
-    });
-    // คืน qty กลับ inventory
-    if (row.drug_code && row.lot && row.qty_out) {
-      await adjustInventory(row.drug_code, row.lot, row.qty_out);
-    }
-    setExpanded(null);
+    if (ok) setExpanded(null);
     reloadAll();
   };
 
@@ -947,6 +919,10 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
 
   return (
     <>
+      <ConfirmModal open={!!confirmDel} tone="danger" title="ลบรายการเบิก"
+        message={confirmDel ? `ลบรายการ "${confirmDel.drug_name}" วันที่ ${fmtDateBE(confirmDel.dispense_date)} ใช่หรือไม่?` : ''}
+        warning={confirmDel ? `ระบบจะคืนยอดคงเหลือ ${confirmDel.qty_out || 0} หน่วยกลับ inventory` : ''}
+        confirmText="ลบรายการ" loading={deleting} onConfirm={doDelete} onClose={() => setConfirmDel(null)} />
       {/* Title bar — sidebar (AppShell) คุม navigation; เหลือ title + action */}
       <div className="sticky top-0 z-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 flex items-center gap-2">
         <BackButton onGoBack={onGoBack} canGoBack={canGoBack} />

@@ -23,6 +23,7 @@ import {
   sortRegistry, validateFormularyEntry, windowFromYmd, NEW_DRUG_FILTERS, countNewDrugFilters, summarizeNewDrugDispense,
 } from './lib/formularyChange';
 import ConfirmModal from './ConfirmModal';
+import Toast from './Toast';
 
 // ── สี/ไอคอนต่อรายการในคิว ────────────────────────────────────────────
 const SEVERITY = {
@@ -1330,7 +1331,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
   const [list, setList] = useState([]);
   const [confirmReq, setConfirmReq] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null); // { ok, text }
+  const [msg, setMsg] = useState(null); // { tone, text } — popup แจ้งผล (Toast)
   const department = auth?.department;
   const receiver = (auth?.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : (auth?.username || '');
 
@@ -1344,7 +1345,8 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
     return () => { alive = false; stop(); };
   }, [department, auth?.id]);
 
-  if (!list.length && !msg) return null;
+  const toast = <Toast message={msg?.text} tone={msg?.tone} onClose={() => setMsg(null)} />;
+  if (!list.length) return msg ? toast : null;
 
   const toReceive = list.filter(needsReceiveConfirm).length;
   const confirm = async () => {
@@ -1354,14 +1356,13 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
     try {
       await confirmReceivedRequisition(req.id, receiver, auth);
       closed = true;
-      setMsg({ ok: true, text: `ยืนยันรับยา ${req.req_number} แล้ว` });
+      setMsg({ tone: 'success', text: `ยืนยันรับยา ${req.req_number} แล้ว` });
     } catch (e) {
       closed = e.message === ALREADY_RECEIVED_MSG;
-      setMsg({ ok: closed, text: closed ? `${req.req_number} — ${e.message}` : `ยืนยันรับยาไม่สำเร็จ: ${e.message}` });
+      setMsg(closed ? { tone: 'info', text: `${req.req_number} — ${e.message}` } : { tone: 'error', text: `ยืนยันรับยาไม่สำเร็จ: ${e.message}` });
     }
     setSaving(false); setConfirmReq(null);
     if (closed) setList(prev => prev.filter(r => r.id !== req.id));
-    setTimeout(() => setMsg(null), 5000);
   };
 
   return (
@@ -1378,11 +1379,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
         </button>
       </div>
 
-      {msg && (
-        <p className={`mt-3 text-sm flex items-center gap-1.5 ${msg.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-600 dark:text-red-400'}`}>
-          {msg.ok ? <CircleCheck size={15} className="shrink-0" /> : <AlertTriangle size={15} className="shrink-0" />} {msg.text}
-        </p>
-      )}
+      {toast}
 
       <ul className="mt-3 space-y-3">
         {list.map(req => {

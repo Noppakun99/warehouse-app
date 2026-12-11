@@ -7,6 +7,7 @@ import { fetchDrugDetails, normalizeLotSearch, scanInvoiceImage, insertScannedBi
 import DrugSearchBar from './DrugSearchBar';
 import SearchableSelect from './SearchableSelect';
 import BackButton from './BackButton';
+import Toast from './Toast';
 import {
   RefreshCcw, Search, X,
   FileSpreadsheet, ChevronDown, ChevronUp, AlertCircle,
@@ -3346,14 +3347,6 @@ function ApWorkflow({ auth, onBack }) {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setSelected(new Set()); }, [subTab]);
-  // auto-dismiss แจ้งเตือน — success 3 วินาที / error 5 วินาที / migration alert 15 วินาที
-  useEffect(() => {
-    if (!msg && !error) return;
-    const longMigrate = error && error.includes('migration');
-    const delay = longMigrate ? 15000 : (error ? 5000 : 3000);
-    const t = setTimeout(() => { setMsg(''); setError(''); }, delay);
-    return () => clearTimeout(t);
-  }, [msg, error]);
 
   const applyFilters = (list, baseDateKey, applyStage = false) => {
     const q = search.trim().toLowerCase();
@@ -3698,10 +3691,10 @@ function ApWorkflow({ auth, onBack }) {
         {tabBtn('history', 'ประวัติการตั้งหนี้',  batches.length,   <History size={16}/>)}
       </div>
 
-      {(msg || error) && (
-        <ToastPopup type={error ? 'error' : 'success'} message={error || msg}
-          onClose={() => { setMsg(''); setError(''); }}/>
-      )}
+      {/* popup ปิดเองตามแถบนับถอยหลัง — แจ้งให้รัน migration อยู่นาน 15 วิ */}
+      <Toast tone={error ? 'error' : 'success'} message={error || msg}
+        duration={error?.includes('migration') ? 15000 : undefined}
+        onClose={() => { setMsg(''); setError(''); }}/>
 
       {inspectModalBills && (
         <InspectChecklistModal
@@ -4034,22 +4027,6 @@ function SortToolbar({ sortKey, sortDir, toggleSort, allSelected, onToggleAll, t
           เลือกทั้งหมด ({totalSelected}/{totalBills})
         </label>
       )}
-    </div>
-  );
-}
-
-function ToastPopup({ type = 'success', message, onClose }) {
-  const isError = type === 'error';
-  const Icon = isError ? AlertCircle : CheckCircle2;
-  return (
-    <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] animate-in slide-in-from-top duration-200">
-      <div className={`flex items-start gap-3 px-4 py-3 rounded-xl shadow-2xl border-2 max-w-md min-w-[280px] ${isError ? 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800/60 text-red-800 dark:text-red-300' : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300'}`}>
-        <Icon size={20} className={`shrink-0 mt-0.5 ${isError ? 'text-red-600' : 'text-emerald-600'}`}/>
-        <div className="flex-1 text-sm font-medium leading-relaxed whitespace-pre-line">{message}</div>
-        <button onClick={onClose} className={`shrink-0 -mr-1 -mt-1 p-1 rounded hover:bg-white/40 dark:hover:bg-white/10 ${isError ? 'text-red-600' : 'text-emerald-600'}`}>
-          <X size={16}/>
-        </button>
-      </div>
     </div>
   );
 }

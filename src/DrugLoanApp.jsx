@@ -4,6 +4,7 @@ import {
   AlertTriangle, CheckCircle2, Pencil,
 } from 'lucide-react';
 import BackButton from './BackButton';
+import ConfirmModal from './ConfirmModal';
 import { exportToExcel } from './lib/exportExcel';
 import {
   fetchDrugLoans, insertDrugLoan, updateDrugLoan, deleteDrugLoan, importDrugLoans, fetchOpenLoanSlips,
@@ -205,10 +206,15 @@ export default function DrugLoanApp({ auth = {}, onRefresh, onGoBack, canGoBack 
     setReturnRows(outstanding.filter(x => loanGroupKey(x) === key && !openReturn.has(Number(x.id))));
   };
 
-  const handleDelete = async (r) => {
-    if (!window.confirm(`ลบรายการ "${r.drug_name}" lot ${r.lot || '-'} ?`)) return;
+  const [confirmDel, setConfirmDel] = useState(null); // แถวที่รอยืนยันลบ (ConfirmModal แทน window.confirm)
+  const [deleting, setDeleting] = useState(false);
+  const handleDelete = (r) => setConfirmDel(r);
+  const doDelete = async () => {
+    const r = confirmDel;
+    setDeleting(true);
     try { await deleteDrugLoan(r.id, auth); await load(); }
     catch (e) { setErr(e?.message || 'ลบไม่สำเร็จ'); }
+    finally { setDeleting(false); setConfirmDel(null); }
   };
 
   const overdueBadge = (r) => {
@@ -231,6 +237,9 @@ export default function DrugLoanApp({ auth = {}, onRefresh, onGoBack, canGoBack 
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <ConfirmModal open={!!confirmDel} tone="danger" title="ลบรายการยืม-คืน"
+        message={confirmDel ? `ลบรายการ "${confirmDel.drug_name}" lot ${confirmDel.lot || '-'} ใช่หรือไม่?` : ''}
+        confirmText="ลบรายการ" loading={deleting} onConfirm={doDelete} onClose={() => setConfirmDel(null)} />
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 sticky top-0 z-30">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">

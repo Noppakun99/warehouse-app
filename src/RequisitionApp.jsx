@@ -27,6 +27,7 @@ import { buildPaginatedHtml } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
+import Toast from './Toast';
 import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges } from './lib/db';
 import DrugSearchBar from './DrugSearchBar';
 
@@ -1081,8 +1082,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       return [...prev, { code: drug.code, name: drug.name, unit: drug.baseUnit, lot: null, drugType: drug.type || '', availableBase: drug.availableBase, fefoLots: drug.fefoLots || [], requestedQty: safeQty, entryPack: pack, entryLabel: label, entryUnit, entryInner: chosen?.caseInner || null, entryHint: chosen ? null : (drug.entry?.hint || null), note: '', addedAt: new Date().toISOString() }];
     });
     setQtyMap(p => ({ ...p, [drugKey]: 1 }));
-    setToast({ name: drug.name, type: drug.type || '', qty: safeQty / pack, unit: entryUnit ? label : entryText(label) });
-    setTimeout(() => setToast(null), 3000);
+    setToast({ name: drug.name, type: drug.type || '', qty: safeQty / pack, unit: entryUnit ? label : entryText(label), at: Date.now() });
   };
 
   // accent color bar ซ้ายของ card ตาม drug type
@@ -1101,13 +1101,8 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-800">
       {/* Toast notification */}
       {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-green-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 max-w-sm w-full mx-4">
-          <CheckCircle size={20} className="shrink-0" />
-          <div className="flex-1 min-w-0">
-            <p className="font-bold text-sm truncate">{toast.name}</p>
-            <p className="text-xs text-green-100">{toast.type && `${toast.type} · `}{addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน <span className="font-bold text-white">{toast.qty.toLocaleString()} {toast.unit}{/* qty-unit-ok ห่อ entryText ตอน setToast */}</span></p>
-          </div>
-        </div>
+        <Toast key={toast.at} title={toast.name} duration={3000} onClose={() => setToast(null)}
+          message={`${toast.type ? `${toast.type} · ` : ''}${addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน ${toast.qty.toLocaleString()} ${toast.unit}` /* qty-unit-ok ห่อ entryText ตอน setToast */} />
       )}
 
       <PageHeader onBack={onBack} title={addTo ? `เพิ่มยาเข้าใบ ${addTo.reqNumber}` : info.name} subtitle={info.department}>
@@ -2272,7 +2267,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [editWarn, setEditWarn]         = useState(''); // เตือนขอเกินคงเหลือ (ไม่บล็อก — กดบันทึกซ้ำ = ยืนยัน)
   const [overAck, setOverAck]           = useState(''); // ชุดยอดที่เกินซึ่งผู้เบิกเห็นคำเตือนแล้ว · จำนวนเปลี่ยน = เตือนใหม่
   const [saving, setSaving]             = useState(false);
-  const [actionMsg, setActionMsg]       = useState('');
+  const [actionMsg, setActionMsg]       = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [itemSearch, setItemSearch]     = useState('');
   const [drugSearch, setDrugSearch]     = useState('');
   const [dateFrom, setDateFrom]         = useState('');
@@ -2361,29 +2356,27 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
     setSaving(true);
     try {
       await deleteRequesterRequisition(confirmModal.req.id, auth);
-      setActionMsg('ลบใบเบิกสำเร็จ — เจ้าหน้าที่คลังยารับทราบแล้ว');
+      setActionMsg({ text: 'ลบใบเบิกสำเร็จ — เจ้าหน้าที่คลังยารับทราบแล้ว', tone: 'success' });
       setConfirmModal(null);
       load();
     } catch (e) {
-      setActionMsg(e.message === REQUESTER_LOCKED_MSG ? e.message : 'เกิดข้อผิดพลาด: ' + e.message);
+      setActionMsg(e.message === REQUESTER_LOCKED_MSG ? { text: e.message, tone: 'warning' } : { text: 'เกิดข้อผิดพลาด: ' + e.message, tone: 'error' });
       if (e.message === REQUESTER_LOCKED_MSG) { setConfirmModal(null); load(); }
     }
     setSaving(false);
-    setTimeout(() => setActionMsg(''), 4000);
   };
 
   const handleConfirmReceived = async (req) => {
     setReceiving(true);
     try {
       await confirmReceivedRequisition(req.id, info.name, auth);
-      setActionMsg('ยืนยันรับยาสำเร็จ');
+      setActionMsg({ text: 'ยืนยันรับยาสำเร็จ', tone: 'success' });
     } catch (e) {
-      setActionMsg(e.message === ALREADY_RECEIVED_MSG ? `${req.req_number} — ${e.message}` : 'เกิดข้อผิดพลาด: ' + e.message);
+      setActionMsg(e.message === ALREADY_RECEIVED_MSG ? { text: `${req.req_number} — ${e.message}`, tone: 'info' } : { text: 'เกิดข้อผิดพลาด: ' + e.message, tone: 'error' });
     }
     setReceiving(false);
     setConfirmingReceived(null);
     load();
-    setTimeout(() => setActionMsg(''), 4000);
   };
 
   const handleEdit = async () => {
@@ -2473,7 +2466,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
       await deleteRequesterRequisitionItems(req.id, plan.removed.map(it => it.id));
       insertAuditLog({ action: 'requester_edit_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || info.department || '-', details: editAuditDetails({ req, department: info.department, removed: plan.removed, added: plan.added }) });
       const parts = [plan.added.length && `เพิ่ม ${plan.added.length} รายการ`, plan.removed.length && `ตัดออก ${plan.removed.length} รายการ`].filter(Boolean);
-      setActionMsg(`แก้ไขใบเบิกสำเร็จ${parts.length ? ` (${parts.join(' · ')})` : ''} — เจ้าหน้าที่คลังยารับทราบแล้ว`);
+      setActionMsg({ text: `แก้ไขใบเบิกสำเร็จ${parts.length ? ` (${parts.join(' · ')})` : ''} — เจ้าหน้าที่คลังยารับทราบแล้ว`, tone: 'success' });
       setConfirmModal(null);
       load();
     } catch (e) {
@@ -2482,7 +2475,6 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
       if (e.message === REQUESTER_LOCKED_MSG) load();
     }
     setSaving(false);
-    setTimeout(() => setActionMsg(''), 4000);
   };
 
   // รายชื่อยาทั้งหมดจากประวัติ — สำหรับ autocomplete
@@ -2519,11 +2511,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         <button onClick={load} className="text-slate-500 dark:text-slate-400 hover:text-[#1E90FF] p-1 transition-colors"><RefreshCcw size={18} /></button>
       </PageHeader>
 
-      {actionMsg && (
-        <div className="mx-4 mt-3 flex items-center gap-2 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-xl px-4 py-3 text-emerald-800 dark:text-emerald-300 text-sm font-medium">
-          <CheckCircle size={16} className="text-emerald-600 shrink-0" /> {actionMsg}
-        </div>
-      )}
+      <Toast message={actionMsg?.text} tone={actionMsg?.tone} onClose={() => setActionMsg(null)} />
 
       <div className="flex-1 p-4 space-y-3">
         {/* Date range filter */}
@@ -3406,15 +3394,9 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
           </div>
         )}
 
-        {advanceMsg && (
-          <div role="status" className={`flex items-start gap-2 text-sm px-3 py-2 rounded-xl border ${advanceMsg.tone === 'red'
-            ? 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800/60'
-            : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'}`}>
-            {advanceMsg.tone === 'red' ? <AlertTriangle size={16} className="mt-0.5 shrink-0" /> : <CheckCircle size={16} className="mt-0.5 shrink-0" />}
-            <span className="flex-1 min-w-0">{advanceMsg.text}</span>
-            <button onClick={() => setAdvanceMsg(null)} aria-label="ปิดข้อความ" className="shrink-0 opacity-70 hover:opacity-100"><X size={16} /></button>
-          </div>
-        )}
+        <Toast message={advanceMsg?.text} tone={advanceMsg?.tone === 'red' ? 'error' : 'success'}
+          title={advanceMsg?.tone === 'red' ? undefined : 'เลื่อนขั้นเรียบร้อย'}
+          onClose={() => setAdvanceMsg(null)} />
 
         <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
           {filtered.length} ใบ · {filtered.reduce((s, r) => s + (r.requisition_items?.length || 0), 0).toLocaleString()} รายการ

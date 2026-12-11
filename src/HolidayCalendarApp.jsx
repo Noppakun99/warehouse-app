@@ -4,6 +4,7 @@ import {
   CheckCircle2, MessageSquare, Gauge,
 } from 'lucide-react';
 import BackButton from './BackButton';
+import ConfirmModal from './ConfirmModal';
 import {
   fetchPublicHolidays, upsertPublicHoliday, deletePublicHoliday, fetchLineQuota,
 } from './lib/db';
@@ -227,15 +228,22 @@ export default function HolidayCalendarApp({ auth, onGoBack, canGoBack, onRefres
     finally { setSaving(false); }
   };
 
-  const remove = async (row) => {
-    if (!window.confirm(`ลบ "${row.name}" (${formatThaiDate(row.holiday_date)}) ?`)) return;
-    setErr('');
+  const [confirmDel, setConfirmDel] = useState(null); // วันหยุดที่รอยืนยันลบ (ConfirmModal แทน window.confirm)
+  const [deleting, setDeleting] = useState(false);
+  const remove = (row) => setConfirmDel(row);
+  const doRemove = async () => {
+    const row = confirmDel;
+    setErr(''); setDeleting(true);
     try { await deletePublicHoliday(row.holiday_date, auth); await load(); }
     catch (e) { setErr(e.message || 'ลบไม่สำเร็จ'); }
+    finally { setDeleting(false); setConfirmDel(null); }
   };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <ConfirmModal open={!!confirmDel} tone="danger" title="ลบวันหยุด"
+        message={confirmDel ? `ลบ "${confirmDel.name}" (${formatThaiDate(confirmDel.holiday_date)}) ใช่หรือไม่?` : ''}
+        confirmText="ลบวันหยุด" loading={deleting} onConfirm={doRemove} onClose={() => setConfirmDel(null)} />
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 sticky top-0 z-30">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2 min-w-0">

@@ -18,13 +18,15 @@ import { AlertTriangle, Check, X } from 'lucide-react';
  * @param {string}   cancelText   ข้อความปุ่มยกเลิก (default 'ยกเลิก')
  * @param {string}   tone       'primary' (น้ำเงิน) | 'danger' (แดง) — สีหัวและปุ่มยืนยัน
  * @param {boolean}  loading    กำลังทำงาน — ปิดปุ่มกันกดซ้ำ
+ * @param {boolean}  confirmDisabled  ปิดปุ่มยืนยัน (เช่น ช่องเหตุผลยังว่าง)
+ * @param {ReactNode} children  ช่องกรอกเพิ่ม (ไม่บังคับ) — ต่อท้ายเนื้อหา เช่น textarea เหตุผล (แทน window.prompt)
  * @param {Function} onConfirm  กดยืนยัน
  * @param {Function} onClose    กดยกเลิก/ปิด
  */
 export default function ConfirmModal({
   open, title, message, detail, warning,
   confirmText = 'ยืนยัน', cancelText = 'ยกเลิก',
-  tone = 'primary', loading = false, onConfirm, onClose,
+  tone = 'primary', loading = false, confirmDisabled = false, onConfirm, onClose, children,
 }) {
   if (!open) return null;
 
@@ -70,6 +72,7 @@ export default function ConfirmModal({
               <p className="text-xs text-amber-800 dark:text-amber-300 whitespace-pre-line">{warning}</p>
             </div>
           )}
+          {children}
         </div>
 
         <div className="px-5 pb-5 flex gap-2">
@@ -77,7 +80,7 @@ export default function ConfirmModal({
             className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200 rounded-xl py-2.5 font-medium text-sm transition-colors disabled:opacity-50">
             {cancelText}
           </button>
-          <button onClick={onConfirm} disabled={loading}
+          <button onClick={onConfirm} disabled={loading || confirmDisabled}
             className={`flex-1 text-white rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-700 ${confirmBtn}`}>
             {loading ? 'กำลังดำเนินการ...' : confirmText}
           </button>

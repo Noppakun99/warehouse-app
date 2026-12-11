@@ -8,6 +8,7 @@ import {
 } from 'recharts';
 import BackButton from './BackButton';
 import Toast from './Toast';
+import ConfirmModal from './ConfirmModal';
 import UploadSuccessModal from './UploadSuccessModal';
 import { exportToExcel } from './lib/exportExcel';
 import {
@@ -594,15 +595,19 @@ export default function TemperatureLogApp({ onRefresh, auth, onGoBack, canGoBack
     } finally { setSaving(false); }
   };
 
-  const handleDelete = async (row) => {
-    if (!window.confirm(`ลบบันทึกวันที่ ${thaiDate(row.reading_date)} ${hhmm(row.reading_time)} ?`)) return;
+  const [confirmDel, setConfirmDel] = useState(null); // แถวที่รอยืนยันลบ (ConfirmModal แทน window.confirm)
+  const [deleting, setDeleting] = useState(false);
+  const handleDelete = (row) => setConfirmDel(row);
+  const doDelete = async () => {
+    const row = confirmDel;
+    setDeleting(true);
     try {
       await deleteTemperatureLog(row.id, auth);
       setToast({ tone: 'success', message: 'ลบแล้ว' });
       await load();
     } catch (e) {
       setToast({ tone: 'error', message: 'ลบไม่สำเร็จ: ' + (e?.message || e) });
-    }
+    } finally { setDeleting(false); setConfirmDel(null); }
   };
 
   // นำเข้า CSV จาก data logger — source='device' (ไม่ทับรอบที่มีอยู่แล้ว)
@@ -675,6 +680,9 @@ export default function TemperatureLogApp({ onRefresh, auth, onGoBack, canGoBack
   return (
     <div className="min-h-screen bg-slate-200 dark:bg-slate-800">
       {toast && <Toast message={toast.message} tone={toast.tone} onClose={clearToast} />}
+      <ConfirmModal open={!!confirmDel} tone="danger" title="ลบบันทึกอุณหภูมิ"
+        message={confirmDel ? `ลบบันทึกวันที่ ${thaiDate(confirmDel.reading_date)} ${hhmm(confirmDel.reading_time)} ใช่หรือไม่?` : ''}
+        confirmText="ลบบันทึก" loading={deleting} onConfirm={doDelete} onClose={() => setConfirmDel(null)} />
 
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 flex items-center gap-3">
         <BackButton onGoBack={onGoBack} canGoBack={canGoBack} />

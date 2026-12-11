@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import LocationMoveModal from './LocationMoveModal';
 import PendingLotCard from './PendingLotCard';
+import Toast from './Toast';
 
 // คอลัมน์ตาม CSV master ต้นทาง (ยอดคลังยา_master_69.csv) เฉพาะ field ที่ inventory เก็บจริง
 // ไม่รวมคอลมูลค่ารายเดือน/aggregate ของ master ที่คำนวณสดใน Excel (ไม่มีใน DB)
@@ -211,7 +212,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     return () => window.removeEventListener('resize', fn);
   }, []);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  const [toast, setToast] = useState(null); // { message, tone } — popup แจ้งผล (Toast) · errorMsg เหลือแค่สถานะค้างของหน้า (ยังไม่มีข้อมูล)
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [summaryStorageView, setSummaryStorageView] = useState('chart'); // 'chart' | 'table'
@@ -243,8 +244,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
           if (meta?.inventory?.updated_at) setLogUpdateDate(new Date(meta.inventory.updated_at));
         }
       } catch (err) {
-        setErrorMsg('ไม่สามารถเชื่อมต่อ Supabase: ' + err.message + ' (ใช้ข้อมูลท้องถิ่นแทน)');
-        setTimeout(() => setErrorMsg(''), 8000);
+        setToast({ tone: 'error', message: 'ไม่สามารถเชื่อมต่อ Supabase: ' + err.message + ' (ใช้ข้อมูลท้องถิ่นแทน)' });
       } finally {
         setInvLoaded(true);
       }
@@ -560,7 +560,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
   // โหลดข้อมูลล่าสุดจาก Supabase ใหม่
   const confirmResetData = async () => {
     setShowResetConfirm(false);
-    setSuccessMsg('กำลังโหลดข้อมูลจาก Supabase ใหม่...');
+    setToast({ tone: 'info', message: 'กำลังโหลดข้อมูลจาก Supabase ใหม่...' });
     try {
       const [inv, drugs, meta, policies] = await Promise.all([
         fetchInventory(),
@@ -574,11 +574,10 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       if (meta?.inventory?.file_name) setLogFileName(meta.inventory.file_name);
       if (meta?.inventory?.updated_at) setLogUpdateDate(new Date(meta.inventory.updated_at));
       setErrorMsg('');
-      setSuccessMsg('โหลดข้อมูลล่าสุดจาก Supabase เรียบร้อยแล้ว');
+      setToast({ tone: 'success', message: 'โหลดข้อมูลล่าสุดจาก Supabase เรียบร้อยแล้ว' });
     } catch (err) {
-      setErrorMsg('โหลดข้อมูลล้มเหลว: ' + err.message);
+      setToast({ tone: 'error', message: 'โหลดข้อมูลล้มเหลว: ' + err.message });
     }
-    setTimeout(() => setSuccessMsg(''), 5000);
   };
 
   const handleInventoryExport = async () => {
@@ -1248,6 +1247,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-800 font-sans text-slate-800 dark:text-slate-100 pb-20">
+      <Toast message={toast?.message} tone={toast?.tone} onClose={() => setToast(null)} />
 
       {/* ── Top header bar ── */}
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-30 shadow-sm">
@@ -1485,12 +1485,6 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
               )}
             </div>
           )}
-          </div>
-        )}
-
-        {successMsg && (
-          <div className="bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 flex items-center gap-3 shadow-sm mb-6 animate-in fade-in slide-in-from-top-2">
-            <Check size={20} className="text-emerald-500" /> <span className="font-medium">{successMsg}</span>
           </div>
         )}
 
@@ -2269,8 +2263,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
             setMoveItem(null);
             setSelectedLocation(null);
             try { const inv = await fetchInventory(); if (inv) setInventory(inv); } catch { /* แผนผังเดิมยังใช้ได้ — กด "โหลดใหม่" ทีหลัง */ }
-            setSuccessMsg(`แจ้งย้าย ${n} กอง ไปที่ ${to} แล้ว — แผนผังแสดงที่ใหม่ รอคลังลง Excel`);
-            setTimeout(() => setSuccessMsg(''), 6000);
+            setToast({ tone: 'success', message: `แจ้งย้าย ${n} กอง ไปที่ ${to} แล้ว — แผนผังแสดงที่ใหม่ รอคลังลง Excel` });
           }}
         />
       )}
@@ -2557,7 +2550,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
             }, auth);
             setSwapFlagged(prev => ({ ...prev, [flagKeyOf(r)]: true }));
           } catch (e) {
-            setErrorMsg('แจ้งหัวหน้าไม่สำเร็จ: ' + (e?.message || 'เกิดข้อผิดพลาด'));
+            setToast({ tone: 'error', message: 'แจ้งหัวหน้าไม่สำเร็จ: ' + (e?.message || 'เกิดข้อผิดพลาด') });
           }
         };
         const handleModalExport = async () => {
