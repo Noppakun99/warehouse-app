@@ -19,6 +19,7 @@ import { buildDrugUsageReport } from './usageReport.js'
 import { isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel } from './reorder.js'
 import { purchaseDatesByCode, pendingRequestFor } from './purchaseReportSheet.js'
 import { isExcursion, TEMP_MIN_DEFAULT, TEMP_MAX_DEFAULT } from './temperatureReport.js'
+import { pgOrValue } from './historyPeriods.js'
 // ReorderApp import parseUnitFactor จาก db.js มาแต่เดิม — คงทางเข้าเดิมไว้ (ตัวจริงอยู่ drugProfile.js)
 export { parseUnitFactor }
 
@@ -451,6 +452,101 @@ export async function deleteDispenseLog(row, auth = {}) {
   })
   if (row.drug_code && row.lot && row.qty_out) await adjustInventory(row.drug_code, row.lot, row.qty_out)
   return true
+}
+
+/** แก้รายการเบิก 1 แถว + audit `update_dispense` + ปรับ inventory ตามส่วนต่าง (lot เดิม = คืน/ลด delta · lot เปลี่ยน = คืน lot เก่า ลด lot ใหม่)
+ *  ย้ายมาจาก EditModal ใน DispenseLogApp (11/12/2569) · throw เมื่อ update ไม่ผ่าน */
+export async function updateDispenseLog(row, payload, auth = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  const { error } = await supabase.from('dispense_logs').update(payload).eq('id', row.id)
+  if (error) throw error
+  await insertAuditLog({
+    action: 'update_dispense', table_name: 'dispense_logs',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+    details: { dispense_log_id: row.id, drug_name: payload.drug_name, drug_code: payload.drug_code, lot: payload.lot },
+  })
+  const oldCode = (row.drug_code || '').trim()
+  const oldLot = (row.lot || '').trim()
+  const newCode = (payload.drug_code || '').trim()
+  const newLot = (payload.lot || '').trim()
+  const oldQty = row.qty_out || 0
+  const newQty = payload.qty_out || 0
+  if (!(oldCode && oldLot && newCode && newLot)) return
+  if (oldCode.toLowerCase() === newCode.toLowerCase() && oldLot.toLowerCase() === newLot.toLowerCase()) {
+    const delta = oldQty - newQty
+    if (delta !== 0) await adjustInventory(newCode, newLot, delta)
+  } else {
+    await adjustInventory(oldCode, oldLot, oldQty)
+    await adjustInventory(newCode, newLot, -newQty)
+  }
+}
+
+// ── อ่านประวัติเบิก (DispenseLogApp) — ย้ายมาจาก component 11/12/2569 ──
+// ตัวกรอง f = { search, dept, type, isoFrom, isoTo, drugName, drugLike, onDate, realOnly } — วันที่เป็น ISO แล้ว
+// realOnly = เฉพาะเบิกจริง qty_out > 0 (ตาราง/stat ต้องตรงกัน Rule #6) · onDate: null = แถวไม่มีวันที่
+function dispenseQuery(select, f = {}, opts) {
+  let q = supabase.from('dispense_logs').select(select, opts)
+  if (f.dept) q = q.eq('department', f.dept)
+  if (f.type) q = q.eq('drug_type', f.type)
+  if (f.isoFrom) q = q.gte('dispense_date', f.isoFrom)
+  if (f.isoTo) q = q.lte('dispense_date', f.isoTo)
+  if (f.drugName) q = q.eq('drug_name', f.drugName)
+  if (f.drugLike) q = q.ilike('drug_name', `%${f.drugLike}%`)
+  if (f.search?.trim()) {
+    const s = pgOrValue(`%${f.search}%`)
+    q = q.or(`drug_name.ilike.${s},drug_code.ilike.${s},lot.ilike.${pgOrValue(`%${normalizeLotSearch(f.search)}%`)}`)
+  }
+  if (f.onDate !== undefined) q = f.onDate == null ? q.is('dispense_date', null) : q.eq('dispense_date', f.onDate)
+  if (f.realOnly) q = q.gt('qty_out', 0)
+  return q
+}
+const dispenseOrdered = (select, f) => dispenseQuery(select, f)
+  .order('dispense_date', { ascending: false }).order('id', { ascending: false })
+
+/** ทุกแถวที่ตรงตัวกรอง (แบ่งหน้าข้าม 1,000 แถว Rule #2) เรียงวันล่าสุดก่อน
+ *  error กลางทาง = คืนเท่าที่ได้ ไม่ throw (พฤติกรรมเดิมของหน้า) */
+export async function fetchAllDispenseLogs(f = {}, select = '*') {
+  if (!supabase) return []
+  const PAGE = 1000
+  let all = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await dispenseOrdered(select, f).range(from, from + PAGE - 1)
+    if (error || !data || data.length === 0) break
+    all = all.concat(data)
+    if (data.length < PAGE) break
+  }
+  return all
+}
+
+/** แถวช่วง from..to (รวมปลาย) เรียงวันล่าสุดก่อน — คืน { data, error } แบบ supabase */
+export async function fetchDispenseLogRange(f, from, to) {
+  if (!supabase) return { data: [], error: null }
+  return dispenseOrdered('*', f).range(from, to)
+}
+
+/** สถิติตามตัวกรอง: จำนวนแถว (count exact) + ทุกแถวของคอลัมน์ select + วันแรก/วันล่าสุด (ไม่นับแถวไม่มีวันที่) */
+export async function fetchDispenseAggregate(f, select) {
+  if (!supabase) return { count: 0, rows: [], minDate: null, maxDate: null }
+  const edge = (ascending) => dispenseQuery('dispense_date', f)
+    .not('dispense_date', 'is', null).order('dispense_date', { ascending }).limit(1)
+  const [countRes, rows, minRes, maxRes] = await Promise.all([
+    dispenseQuery('*', f, { count: 'exact', head: true }),
+    fetchAllDispenseLogs(f, select),
+    edge(true),
+    edge(false),
+  ])
+  return {
+    count: countRes.count ?? rows.length,
+    rows,
+    minDate: minRes.data?.[0]?.dispense_date || null,
+    maxDate: maxRes.data?.[0]?.dispense_date || null,
+  }
+}
+
+/** ชื่อหน่วยงานทุกค่าที่เคยเบิก (ไม่รวมว่าง/'-') เรียงตามตัวอักษร — การตัด NON_DEPARTMENTS ทำที่หน้า */
+export async function fetchDispenseDepartments() {
+  const rows = await fetchAllDispenseLogs({}, 'department')
+  return [...new Set(rows.map(r => r.department).filter(d => d && d !== '-'))].sort()
 }
 
 export async function importReceiveLogs(csvText, auth = {}) {

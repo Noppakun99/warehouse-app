@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { supabase } from './lib/supabase';
 import SearchableSelect from './SearchableSelect';
 import DrugSearchBar, { DrugTypeBadge } from './DrugSearchBar';
 import BackButton from './BackButton';
@@ -16,10 +15,13 @@ import {
 } from 'recharts';
 import { exportToExcel } from './lib/exportExcel';
 import { unitLabel } from './lib/drugProfile';
-import { normalizeLotSearch, insertAuditLog, resolveAuditUserName, resolveDispenseDepartment, adjustInventory, deleteDispenseLog } from './lib/db';
+import {
+  resolveDispenseDepartment, deleteDispenseLog, updateDispenseLog,
+  fetchAllDispenseLogs, fetchDispenseLogRange, fetchDispenseAggregate, fetchDispenseDepartments,
+} from './lib/db';
 import { openExcelSync } from './lib/excelSyncEvent';
 import FilterSheet, { FilterButton } from './FilterSheet';
-import { PERIODS, periodRange, activePeriod, dayLabel, rankBy, pgOrValue } from './lib/historyPeriods';
+import { PERIODS, periodRange, activePeriod, dayLabel, rankBy } from './lib/historyPeriods';
 import HistorySummary from './HistorySummary';
 
 // ค่า department ที่ "ไม่ใช่หน่วยงานจริง" — เป็นการปรับปรุงระบบ/ความเคลื่อนไหวพิเศษ
@@ -28,30 +30,12 @@ import HistorySummary from './HistorySummary';
 const NON_DEPARTMENTS = new Set(['เบิกเพิ่มจากความผิดพลาด', 'คืนยา', 'เบิกยาหมดอายุจากคลัง', 'เบิกเพื่อแลกเปลี่ยนคืนยา']);
 const isExcludedDept = (d) => NON_DEPARTMENTS.has(String(d || '').trim());
 
-// ดึง unique departments ทั้งหมด (pagination รอบ 1000)
-async function fetchAllDepts(supabaseClient) {
-  const PAGE = 1000;
-  const found = new Set();
-  let from = 0;
-  while (true) {
-    const { data } = await supabaseClient
-      .from('dispense_logs')
-      .select('department')
-      .not('department', 'is', null)
-      .neq('department', '-')
-      .range(from, from + PAGE - 1);
-    if (!data || data.length === 0) break;
-    data.forEach(r => { if (r.department && r.department !== '-' && !isExcludedDept(r.department)) found.add(r.department); });
-    if (data.length < PAGE) break;
-    from += PAGE;
-  }
-  return [...found].sort();
-}
+// หน่วยงานจริงทั้งหมดที่เคยเบิก — ตัด NON_DEPARTMENTS ออกจาก dropdown
+const fetchAllDepts = () => fetchDispenseDepartments().then(list => list.filter(d => !isExcludedDept(d)));
 
 // ตารางประวัติแสดงเฉพาะรายการเบิกจริง (qty_out > 0) — ตัดทั้งแถวว่าง (353) และ void qty=0 (118)
 // ให้ตรงกับ stat "จำนวนรายการ" (5,296) ที่ count ด้วย qty_out>0 อยู่แล้ว (Critical Rule #6)
-// filter ที่ระดับ query (ไม่ใช่ client-side หลัง paginate — ไม่งั้นหน้าที่มีแต่ qty=0 จะว่างทั้งหน้า)
-const withRealRowFilter = (q) => q.gt('qty_out', 0);
+// filter ที่ระดับ query (realOnly ใน db.js — ไม่ใช่ client-side หลัง paginate ไม่งั้นหน้าที่มีแต่ qty=0 จะว่างทั้งหน้า)
 
 const fmtDate = (iso) => {
   if (!iso || iso === '-') return '-';
@@ -111,22 +95,6 @@ const fmtQtyOut = (q) => {
   const n = Number(q) || 0;
   return n > 0 ? `-${n.toLocaleString()}` : '0';
 };
-
-// ดึงข้อมูลทั้งหมดโดยใช้ pagination เพื่อข้าม Supabase default 1,000-row limit
-// buildQuery = ฟังก์ชันที่คืน query builder ใหม่ทุกครั้ง (ต้องสร้างใหม่เพราะ builder ใช้ครั้งเดียว)
-async function fetchAllRows(buildQuery) {
-  const PAGE = 1000;
-  let from = 0;
-  let allRows = [];
-  while (true) {
-    const { data, error } = await buildQuery().range(from, from + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    allRows = allRows.concat(data);
-    if (data.length < PAGE) break;
-    from += PAGE;
-  }
-  return allRows;
-}
 
 // แปลง Excel serial / text date หลายรูปแบบ → d/m/yyyy
 const fmtAnyDate = (raw) => {
@@ -242,7 +210,6 @@ function EditModal({ row, onClose, onSaved, auth = {} }) {
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   const handleSave = async () => {
-    if (!supabase) return;
     setSaving(true); setError('');
     const newQtyOut = form.qty_out !== '' ? Number(form.qty_out) : null;
     const payload = {
@@ -262,36 +229,11 @@ function EditModal({ row, onClose, onSaved, auth = {} }) {
       detail_log:     form.detail_log     || null,
       note:           form.note           || null,
     };
-    const { error: e } = await supabase.from('dispense_logs').update(payload).eq('id', row.id);
-    if (e) { setError(e.message); setSaving(false); return; }
-    await insertAuditLog({
-      action: 'update_dispense', table_name: 'dispense_logs',
-      user_name: resolveAuditUserName(auth), department: auth?.department || '-',
-      details: { dispense_log_id: row.id, drug_name: form.drug_name, drug_code: form.drug_code, lot: form.lot },
-    });
-
-    // --- อัปเดต inventory ---
-    const oldCode = (row.drug_code || '').trim();
-    const oldLot  = (row.lot  || '').trim();
-    const newCode = (form.drug_code || '').trim();
-    const newLot  = (form.lot  || '').trim();
-    const oldQty  = row.qty_out || 0;
-    const newQty  = newQtyOut   || 0;
-
-    if (oldCode && oldLot && newCode && newLot) {
-      const sameCodeLot = oldCode.toLowerCase() === newCode.toLowerCase() &&
-                          oldLot.toLowerCase()  === newLot.toLowerCase();
-      if (sameCodeLot) {
-        // lot เดิม: คืน/ลดตาม delta
-        const delta = oldQty - newQty;
-        if (delta !== 0) await adjustInventory(newCode, newLot, delta);
-      } else {
-        // lot เปลี่ยน: คืน lot เก่า + ลด lot ใหม่
-        await adjustInventory(oldCode, oldLot,  oldQty);
-        await adjustInventory(newCode, newLot, -newQty);
-      }
+    try {
+      await updateDispenseLog(row, payload, auth);   // update + audit + ปรับ inventory ตามส่วนต่าง
+    } catch (e) {
+      setError(e.message); setSaving(false); return;
     }
-
     setSaving(false);
     onSaved();
   };
@@ -353,15 +295,11 @@ function EditModal({ row, onClose, onSaved, auth = {} }) {
 // View / Search
 // ============================================================
 // ตัวกรองชุดเดียวของตาราง/จัดตามใบ/สถิติ/ส่งออก (Rule #6) — วันที่ใน state เป็น DD/MM/YYYY ค.ศ. · มีวันเริ่มไม่มีวันสิ้นสุด = ถึงวันนี้
-function applyViewFilters(q, { search, deptFilter, typeFilter, dateFrom, dateTo }) {
-  if (deptFilter) q = q.eq('department', deptFilter);
-  if (typeFilter) q = q.eq('drug_type', typeFilter);
+// แปลงเป็นตัวกรองของ db.js (dispenseQuery) — ค้นชื่อยา/รหัส/lot
+function toDbFilters({ search, deptFilter, typeFilter, dateFrom, dateTo }) {
   const isoFrom = thaiToIso(dateFrom) || dateFrom;
   const isoTo   = thaiToIso(dateTo) || dateTo || (isoFrom ? new Date().toISOString().split('T')[0] : '');
-  if (isoFrom) q = q.gte('dispense_date', isoFrom);
-  if (isoTo)   q = q.lte('dispense_date', isoTo);
-  if (search.trim()) { const ls = normalizeLotSearch(search); const s = pgOrValue(`%${search}%`); q = q.or(`drug_name.ilike.${s},drug_code.ilike.${s},lot.ilike.${pgOrValue(`%${ls}%`)}`); }
-  return q;
+  return { search, dept: deptFilter, type: typeFilter, isoFrom, isoTo };
 }
 
 const fmtBaht = (n) => (n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -426,26 +364,18 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const filterArgs = useMemo(() => ({ search, deptFilter, typeFilter, dateFrom, dateTo }), [search, deptFilter, typeFilter, dateFrom, dateTo]);
 
   const load = useCallback(async () => {
-    if (!supabase) { setLoading(false); return; }
     if (!deptReady || viewMode !== 'list') return;
     setLoading(true);
-    let q = applyViewFilters(supabase.from('dispense_logs').select('*'), filterArgs)
-      .order('dispense_date', { ascending: false })
-      .order('id', { ascending: false });
-    q = withRealRowFilter(q);   // แสดงเฉพาะเบิกจริง qty>0 — ตรงกับ stat count (Rule #6)
-    q = q.range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-    const { data } = await q;
+    // แสดงเฉพาะเบิกจริง qty>0 — ตรงกับ stat count (Rule #6)
+    const { data } = await fetchDispenseLogRange({ ...toDbFilters(filterArgs), realOnly: true }, page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
     setRows(data || []);
     setLoading(false);
   }, [filterArgs, page, deptReady, viewMode]);
 
   const handleExport = useCallback(async () => {
-    if (!supabase) return;
     setExportLoading(true);
     try {
-      const allRows = await fetchAllRows(() => applyViewFilters(supabase.from('dispense_logs').select('*'), filterArgs)
-        .order('dispense_date', { ascending: false })
-        .order('id', { ascending: false }));
+      const allRows = await fetchAllDispenseLogs(toDbFilters(filterArgs));
       await exportToExcel(allRows, DISPENSE_EXCEL_COLS, 'ประวัติเบิกยา', `dispense_logs_${new Date().toISOString().slice(0,10)}.xlsx`, auth);
     } finally {
       setExportLoading(false);
@@ -461,10 +391,8 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const grpReq = useRef(0);
   const fetchDayChunk = useCallback(async (offset) => {
     const CHUNK = 500;
-    const base = () => withRealRowFilter(applyViewFilters(supabase.from('dispense_logs').select('*'), filterArgs))
-      .order('dispense_date', { ascending: false })
-      .order('id', { ascending: false });
-    const { data, error } = await base().range(offset, offset + CHUNK - 1);
+    const f = { ...toDbFilters(filterArgs), realOnly: true };
+    const { data, error } = await fetchDispenseLogRange(f, offset, offset + CHUNK - 1);
     if (error) throw new Error(error.message);
     const got = data || [];
     if (got.length < CHUNK) return { rows: got, next: offset + got.length, hasMore: false };
@@ -472,12 +400,12 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
     const cut = got.findIndex(r => r.dispense_date === last);
     if (cut > 0) return { rows: got.slice(0, cut), next: offset + cut, hasMore: true };
     // ทั้งก้อนเป็นวันเดียว (>500 รายการ) → ดึงวันนั้นให้ครบ
-    const whole = await fetchAllRows(() => (last == null ? base().is('dispense_date', null) : base().eq('dispense_date', last)));
+    const whole = await fetchAllDispenseLogs({ ...f, onDate: last });
     return { rows: whole, next: offset + whole.length, hasMore: true };
   }, [filterArgs]);
 
   useEffect(() => {
-    if (!supabase || !deptReady || viewMode !== 'group') return;
+    if (!deptReady || viewMode !== 'group') return;
     const id = ++grpReq.current;
     const t = setTimeout(async () => {
       try {
@@ -516,25 +444,18 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   // ตัวกรองเปลี่ยนเร็ว (กดปุ่มลัดตอนก้อนเดิมยังโหลด) — ผลของคำขอเก่าห้ามทับผลใหม่
   const aggReq = useRef(0);
   const loadAgg = useCallback(async () => {
-    if (!supabase || !deptReady) return;
+    if (!deptReady) return;
     setAggStats(null);
     const req = ++aggReq.current;
     // กรอง qty_out=0 — รายการ void ไม่นับใน "ปริมาณรวมออก/มูลค่ารวม"
-    const applyFilters = (q) => applyViewFilters(q, filterArgs).gt('qty_out', 0);
-    const [countResult, data, minResult, maxResult] = await Promise.all([
-      applyFilters(supabase.from('dispense_logs').select('*', { count: 'exact', head: true })),
-      fetchAllRows(() => applyFilters(supabase.from('dispense_logs').select('qty_out, price_per_unit, drug_unit, drug_code, drug_name, department'))),
-      applyFilters(supabase.from('dispense_logs').select('dispense_date').not('dispense_date', 'is', null).order('dispense_date', { ascending: true }).limit(1)),
-      applyFilters(supabase.from('dispense_logs').select('dispense_date').not('dispense_date', 'is', null).order('dispense_date', { ascending: false }).limit(1)),
-    ]);
-    const { count } = countResult;
+    const { count, rows: data, minDate, maxDate } = await fetchDispenseAggregate(
+      { ...toDbFilters(filterArgs), realOnly: true },
+      'qty_out, price_per_unit, drug_unit, drug_code, drug_name, department');
     // "จำนวนชนิดยา" = distinct drug — ไม่รวม qty ดิบข้ามหน่วย (เม็ด/ขวด/amp บวกกันไม่ได้ ผิดหลักคลัง)
     const drugCount = new Set(
       data.map(r => (r.drug_code && r.drug_code !== '-') ? r.drug_code.trim() : (r.drug_name || '').trim()).filter(Boolean)
     ).size;
     const totalValue = data.reduce((s, r) => s + ((r.qty_out || 0) * (getPrice(r) || 0)), 0);
-    const minDate = minResult.data?.[0]?.dispense_date || null;
-    const maxDate = maxResult.data?.[0]?.dispense_date || null;
     const value = r => (r.qty_out || 0) * (getPrice(r) || 0);
     const deptKey = r => (r.department || '').trim() || null;
     // อันดับหน่วยงานไม่นับ NON_DEPARTMENTS (Rule #16) — บอกยอดที่ตัดไว้ใต้อันดับแทน
@@ -543,7 +464,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
     const drugs = rankBy(data, r => (r.drug_code && r.drug_code !== '-') ? r.drug_code.trim() : (r.drug_name || '').trim() || null,
       value, { labelFn: r => (r.drug_name || '').trim() || r.drug_code });
     if (req !== aggReq.current) return;
-    setAggStats({ count: count ?? data.length, drugCount, totalValue, minDate, maxDate, depts, nonDepts, drugs });
+    setAggStats({ count, drugCount, totalValue, minDate, maxDate, depts, nonDepts, drugs });
   }, [filterArgs, deptReady]);
 
   useEffect(() => { const t = setTimeout(loadAgg, 300); return () => clearTimeout(t); }, [loadAgg]);
@@ -561,8 +482,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
-    fetchAllDepts(supabase).then(setDepts);
+    fetchAllDepts().then(setDepts);
   }, []);
 
   // หน่วยงานที่ไม่มีประวัติเบิก (คลังยา/ทดลองระบบ) จับคู่ไม่ได้ → เปิดแบบไม่กรอง
@@ -578,8 +498,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   }, [initialDept]);
 
   useEffect(() => {
-    if (!supabase) return;
-    fetchAllRows(() => supabase.from('dispense_logs').select('drug_name, drug_type')).then(data => {
+    fetchAllDispenseLogs({}, 'drug_name, drug_type').then(data => {
       const typeMap = {};
       data.forEach(d => { if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type; });
       const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
@@ -609,7 +528,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   };
   const doDelete = async () => {
     const row = confirmDel;
-    if (!row || !supabase) { setConfirmDel(null); return; }
+    if (!row) { setConfirmDel(null); return; }
     setDeleting(true);
     try { await deleteRow(row); } finally { setDeleting(false); setConfirmDel(null); }
   };
@@ -623,14 +542,10 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
 
   // โหลด rows ของยาที่เลือก
   useEffect(() => {
-    if (!selectedDrug || !supabase) { setDrugRows([]); return; }
+    if (!selectedDrug) { setDrugRows([]); return; }
     setDrugLoading(true);
-    // ยาที่เบิกบ่อยเกิน 1,000 แถวได้ (Rule #2)
-    fetchAllRows(() => supabase.from('dispense_logs')
-      .select('*')
-      .eq('drug_name', selectedDrug)
-      .order('dispense_date', { ascending: false })
-      .order('id', { ascending: false }))
+    // ยาที่เบิกบ่อยเกิน 1,000 แถวได้ (Rule #2) — fetchAllDispenseLogs แบ่งหน้าให้
+    fetchAllDispenseLogs({ drugName: selectedDrug })
       .then(data => { setDrugRows(data || []); setDrugLoading(false); });
   }, [selectedDrug, drugReload]);
 
@@ -1473,14 +1388,12 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
   const [forecastPrd,   setForecastPrd]     = useState(12);
 
   useEffect(() => {
-    if (!supabase) return;
-    // ดึงจำนวนรายการทั้งหมด (ใช้ count query แยก เพราะแม่นยำกว่า)
-    supabase.from('dispense_logs').select('*', { count: 'exact', head: true })
-      .then(({ count }) => setAllTimeTotal(count ?? 0));
-    // ดึงมูลค่าทั้งหมด + top drugs + unique days โดยใช้ pagination เพื่อข้าม 1,000-row limit
-    fetchAllRows(() =>
-      supabase.from('dispense_logs').select('drug_name, qty_out, price_per_unit, drug_unit, dispense_date')
-    ).then(data => {
+    // จำนวนรายการ (count query แม่นกว่า) + มูลค่า/top drugs/unique days (แบ่งหน้าข้าม 1,000 แถว) + วันแรก-วันล่าสุด
+    fetchDispenseAggregate({}, 'drug_name, qty_out, price_per_unit, drug_unit, dispense_date').then(({ count, rows: data, minDate, maxDate }) => {
+      setAllTimeTotal(count ?? 0);
+      // วันแรก-วันล่าสุด → dd/mm/yyyy (ใช้ทั้งตั้งค่า date input และแสดงช่วงข้อมูลจริง)
+      if (minDate) { const t = isoToThai(minDate); if (!seeded.from) setDateFrom(t); setDataRange(r => ({ ...r, from: t })); }
+      if (maxDate) { const t = isoToThai(maxDate); if (!seeded.to) setDateTo(t); setDataRange(r => ({ ...r, to: t })); }
       if (!data || data.length === 0) return;
       setAllTimeValue(data.reduce((s, r) => s + ((r.qty_out || 0) * (getPrice(r) || 0)), 0));
       setAllTimeUniqueDays(new Set(data.map(r => r.dispense_date).filter(Boolean)).size);
@@ -1492,21 +1405,14 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
       });
       setAllTimeTopDrugsByValue(Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, 10));
     });
-    // ดึงวันแรก-วันล่าสุด → แปลงเป็น dd/mm/yyyy (ใช้ทั้งตั้งค่า date input และแสดงช่วงข้อมูลจริง)
-    supabase.from('dispense_logs').select('dispense_date').order('dispense_date', { ascending: true  }).limit(1)
-      .then(({ data }) => { if (data?.[0]?.dispense_date) { const t = isoToThai(data[0].dispense_date); if (!seeded.from) setDateFrom(t); setDataRange(r => ({ ...r, from: t })); } });
-    supabase.from('dispense_logs').select('dispense_date').order('dispense_date', { ascending: false }).limit(1)
-      .then(({ data }) => { if (data?.[0]?.dispense_date) { const t = isoToThai(data[0].dispense_date); if (!seeded.to) setDateTo(t); setDataRange(r => ({ ...r, to: t })); } });
   }, [seeded]);
 
   useEffect(() => {
-    if (!supabase) return;
-    fetchAllDepts(supabase).then(setDepts);
+    fetchAllDepts().then(setDepts);
   }, []);
 
   useEffect(() => {
-    if (!supabase) return;
-    fetchAllRows(() => supabase.from('dispense_logs').select('drug_name, drug_type')).then(data => {
+    fetchAllDispenseLogs({}, 'drug_name, drug_type').then(data => {
       const typeMap = {};
       data.forEach(d => { if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type; });
       const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
@@ -1521,18 +1427,13 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
   }, []);
 
   const loadStats = useCallback(async () => {
-    if (!supabase) { setLoading(false); return; }
     setLoading(true);
-    // ใช้ fetchAllRows เพื่อดึงข้อมูลทั้งหมดโดยไม่ติด Supabase default 1,000-row limit
-    const rows = await fetchAllRows(() => {
-      let q = supabase.from('dispense_logs').select('department, drug_name, qty_out, price_per_unit, drug_unit, dispense_date');
-      if (dateFrom)   q = q.gte('dispense_date', thaiToIso(dateFrom) || dateFrom);
-      if (dateTo)     q = q.lte('dispense_date', thaiToIso(dateTo)   || dateTo);
-      if (deptFilter) q = q.eq('department', deptFilter);
-      if (drugFilter) q = q.ilike('drug_name', `%${drugFilter}%`);
-      q = withRealRowFilter(q);   // เฉพาะเบิกจริง qty>0 — ตรงกับตาราง+stat cards (Rule #6)
-      return q;
-    });
+    // แบ่งหน้าข้าม 1,000 แถว · เฉพาะเบิกจริง qty>0 — ตรงกับตาราง+stat cards (Rule #6)
+    const rows = await fetchAllDispenseLogs({
+      isoFrom: dateFrom ? (thaiToIso(dateFrom) || dateFrom) : '',
+      isoTo:   dateTo   ? (thaiToIso(dateTo)   || dateTo)   : '',
+      dept: deptFilter, drugLike: drugFilter, realOnly: true,
+    }, 'department, drug_name, qty_out, price_per_unit, drug_unit, dispense_date');
     setRawRows(rows || []);
     if (rows.length === 0) { setStats(null); setLoading(false); return; }
 
@@ -1587,7 +1488,6 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
   };
 
   const loadMonthlyStats = useCallback(async () => {
-    if (!supabase) return;
     setMonthlyLoading(true);
     const now = new Date();
     // คำนวณเดือนย้อนหลัง numMonths เดือน
@@ -1598,12 +1498,8 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
       months.push({ key, label: getMonthLabel(d.getFullYear(), d.getMonth() + 1) });
     }
     const startISO = months[0].key + '-01';
-    const { data } = await supabase
-      .from('dispense_logs')
-      .select('drug_name, drug_code, qty_out, dispense_date')
-      .gte('dispense_date', startISO);
-
-    if (!data) { setMonthlyLoading(false); return; }
+    // แบ่งหน้า — 4 เดือนมีราว 2,300 แถว (11/12/2569) เดิม query เดียวได้แค่ 1,000 แถว ยอดรายเดือนจึงขาด (Rule #2)
+    const data = await fetchAllDispenseLogs({ isoFrom: startISO }, 'drug_name, drug_code, qty_out, dispense_date');
 
     // รวม qty ตาม drug_name + เดือน
     const map = {};
