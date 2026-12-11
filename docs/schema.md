@@ -123,6 +123,13 @@ migration: [requisition_entry_pack_migration.sql](../requisition_entry_pack_migr
 
 `requested_qty` ยังเป็นหน่วยย่อยสุด (ADR-0004) · แสดงผลด้วย `entryQtyText` ([reqType.js](../src/lib/reqType.js)) → "2 กล่อง (400เม็ด)" · CONTEXT §หน่วยคีย์
 
+## drug_tpu_map · vendor_tax_id — ข้อมูลประกอบรายงาน 5 แฟ้ม DMSIC (09/12/2569)
+
+สร้างใน [dmsic_migration.sql](../dmsic_migration.sql) · เขียนด้วย `npm run import:tpu` เท่านั้น (ไม่มีหน้าแก้ในแอป) · อ่านโดย `src/lib/dmsicReport.js` (แฟ้ม 5 INVENTORY)
+- `drug_tpu_map` (รหัส+บริษัท → TPU · `base_unit` = DispUnit ของ TMT ใช้เป็น BASE_UNIT) — db.js `fetchDrugTpuMap` · `upsertDrugTpuMap` (audit `import_drug_tpu_map`)
+- `vendor_tax_id` (บริษัท → เลขภาษี 13 หลัก) — `fetchVendorTaxIds` · `upsertVendorTaxIds` · `deleteVendorTaxIds` (audit `import_vendor_tax_id` · `delete_vendor_tax_id`) · ต้องมีเอกสาร CONTEXT §เลขผู้เสียภาษีผู้จัดจำหน่าย
+- TPU ที่ "ผ่าน": เอกสารใน `TPU_GPUID.xlsx` คอลัมน์ N ชนะทุกแหล่ง · TPU จากบิล (หมายเหตุ `_ดัชนีบิล.csv`) ที่เทียบ TMT ผ่านและบิลทุกใบให้เลขเดียวกัน ชนะ TOR/ไฟล์ที่เคยส่ง (09/12/2569)
+
 ## purchase_order — snapshot ระบบติดตามการสั่งซื้อ (02/12/2569)
 
 1 แถว/PO · แทนทั้งตารางด้วย `npm run import:po` (po_match.py เรียกท้ายรอบ) · คอลัมน์ + เหตุผลอยู่ใน [purchase_order_migration.sql](../purchase_order_migration.sql) · `po_key` = `normalizePo` (รูปแบบชีทรับยา `86.05/2570`) ใช้จับคู่ `receive_logs.po_number` · ห้ามแก้ในแอป · ใช้ในหน้า "จัดตาม PO" ([docs/features/po-view.md](features/po-view.md))

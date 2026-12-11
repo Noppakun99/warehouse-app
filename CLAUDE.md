@@ -44,7 +44,7 @@ npm run test:<ชื่อ>        # golden test รายโมดูล — �
 
 ### นำเข้า Excel เข้า DB ผ่าน CLI — skill `/import-excel`
 
-`npm run import:<receive|master|dispense|reorder|loan|purchase|ledger|po>` · **dry-run เป็นค่าเริ่มต้น `--commit` = เขียนจริง (ไม่ใช่ `git commit`)** · receive/master/dispense/purchase = 🔴 DELETE ALL แล้วใส่ใหม่ (สำรองอัตโนมัติ) · `node scripts/stock.mjs <คำค้น>` เช็คคงเหลือ · ตารางเต็ม + กับดัก → [docs/workflow.md §นำเข้า Excel CLI](docs/workflow.md)
+`npm run import:<receive|master|dispense|reorder|loan|purchase|ledger|po|tpu>` · **dry-run เป็นค่าเริ่มต้น `--commit` = เขียนจริง (ไม่ใช่ `git commit`)** · receive/master/dispense/purchase = 🔴 DELETE ALL แล้วใส่ใหม่ (สำรองอัตโนมัติ) · `node scripts/stock.mjs <คำค้น>` เช็คคงเหลือ · ตารางเต็ม + กับดัก → [docs/workflow.md §นำเข้า Excel CLI](docs/workflow.md)
 
 ### เขียนกลับลงไฟล์ `.xlsm` (แก้ชีทแทนคลัง) — Excel COM ผ่าน PowerShell เท่านั้น
 

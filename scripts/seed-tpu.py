@@ -42,6 +42,7 @@ SENT_FILES = [  # (ไฟล์, ป้าย) — เก่า → ใหม่
 SELF_FILE = os.path.join(BOW, 'รายงาน5แฟ้ม', 'ทำเอง_4.xlsx')
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
 PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
+TAX_EVIDENCE = os.path.join(OUT_DIR, '_เลขภาษี_หลักฐาน.csv')  # บริษัท,เลขภาษี,หลักฐาน — อ่านจากหัวบิล/ใบเสนอราคา
 MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
 NON_DRUG = 'เวชภัณฑ์มิใช่ยา'
 PRIORITY = {'เอกสาร': 0, 'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4, 'จัดซื้อ': 5}
@@ -50,6 +51,14 @@ FORM = {'Tablet': ('tablet',), 'Capsule': ('capsule',), 'Injection': ('injection
 
 def txt(v):
     return re.sub(r'\s+', ' ', str(v if v is not None else '')).strip()
+
+
+def tax_checksum_ok(n):
+    """เลขประจำตัวผู้เสียภาษี 13 หลัก — หลักสุดท้าย = (11 − Σ dᵢ×(13−i) mod 11) mod 10"""
+    if not re.fullmatch(r'\d{13}', n):
+        return False
+    s = sum(int(n[i]) * (13 - i) for i in range(12))
+    return (11 - s % 11) % 10 == int(n[12])
 
 
 def code_of(v):
@@ -314,6 +323,11 @@ def main():
         elif checked:
             chosen = checked[0]
             flags += chosen[3]
+        # บิล = เอกสารจริง (09/12/2569 · memory tpu-evidence-real-documents) — TPU จากบิลที่เทียบ TMT ผ่าน
+        # และบิลทุกใบให้เลขเดียวกัน ชนะ TOR/ไฟล์ที่เคยส่ง ไม่ติดธงขัดแย้ง
+        if not doc and chosen and chosen[1] == 'บิล' and not chosen[3] \
+                and all(d[0] == chosen[0] for d in distinct if d[1] == 'บิล'):
+            doc = [chosen]
         tor = [d[0] for d in distinct if d[1] == 'จัดซื้อ']
         if not doc and len(tor) > 1:
             flags.append('TOR จัดซื้อได้หลาย TPU')
@@ -348,13 +362,25 @@ def main():
         w.writeheader()
         w.writerows(out)
 
+    # เลขภาษี "ผ่าน" ได้เฉพาะที่มีเอกสารจริงใน TAX_EVIDENCE (09/12/2569 — ไฟล์ที่เคยส่งผิดทั้งเลขเลื่อนแถวและเลข checksum ไม่ผ่าน
+    # เช่น GPO 0994000161421 ทุกไฟล์ แต่หัวบิลจริง 0994000165315) · ไม่มีเอกสาร = "ยังไม่มีเอกสาร" ให้เห็นเลขเสนอ ไม่นำเข้า
+    evidence = {}
+    if os.path.exists(TAX_EVIDENCE):
+        with open(TAX_EVIDENCE, encoding='utf-8-sig', newline='') as f:
+            for r in csv.DictReader(f):
+                evidence[txt(r['บริษัท'])] = (re.sub(r'\D', '', r['เลขภาษี']), txt(r['หลักฐาน']))
     vend = []
     companies = sorted({c for (_, c) in pairs if c != '-'})
     for comp in companies:
-        found = taxes.get(comp, {})
+        found = {t: l for t, l in taxes.get(comp, {}).items() if len(t) != 13 or tax_checksum_ok(t)}
         ranked = sorted(found.items(), key=lambda kv: -len(kv[1]))
+        if comp in evidence:
+            tax, doc = evidence[comp]
+            vend.append({'บริษัท': comp, 'เลขภาษี': tax, 'สถานะ': 'ผ่าน', 'ที่มา': f'เอกสาร: {doc}',
+                         'เลขอื่น': ' · '.join(f'{t} ({",".join(sorted(l))})' for t, l in ranked if t != tax)})
+            continue
         vend.append({'บริษัท': comp, 'เลขภาษี': ranked[0][0] if ranked else '',
-                     'สถานะ': 'ขาด' if not ranked else ('หลายเลข' if len(ranked) > 1 else 'ผ่าน'),
+                     'สถานะ': 'ขาด' if not ranked else ('หลายเลข' if len(ranked) > 1 else 'ยังไม่มีเอกสาร'),
                      'ที่มา': ' · '.join(sorted(ranked[0][1])) if ranked else '',
                      'เลขอื่น': ' · '.join(f'{t} ({",".join(sorted(l))})' for t, l in ranked[1:])})
     f2 = os.path.join(OUT_DIR, '_เลขภาษีบริษัท_ตรวจ.csv')
@@ -374,7 +400,7 @@ def main():
     vs = defaultdict(int)
     for v in vend:
         vs[v['สถานะ']] += 1
-    print(f"เลขภาษี: ผ่าน {vs['ผ่าน']} · หลายเลข {vs['หลายเลข']} · ขาด {vs['ขาด']} (รวม {len(vend)} บริษัท)")
+    print(f"เลขภาษี: ผ่าน (มีเอกสาร) {vs['ผ่าน']} · ยังไม่มีเอกสาร {vs['ยังไม่มีเอกสาร']} · หลายเลข {vs['หลายเลข']} · ขาด {vs['ขาด']} (รวม {len(vend)} บริษัท)")
     print(f'→ {f1}')
     print(f'→ {f2}')
 

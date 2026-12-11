@@ -4275,6 +4275,71 @@ export async function bulkInsertLedgerRows(rows, auth = {}, { replaceClosedReaso
   return rows.length
 }
 
+// ── รายงาน 5 แฟ้ม DMSIC (ADR-0031): ตารางผูก TPU ราย รหัส+บริษัท · เลขผู้เสียภาษีบริษัท ──
+async function fetchWholeTable(table, orderCol) {
+  if (!supabase) return []
+  const rows = []
+  for (let off = 0; ; off += 1000) {
+    const { data, error } = await supabase.from(table).select('*').order(orderCol).range(off, off + 999)
+    if (error) throw error
+    if (!data?.length) break
+    rows.push(...data)
+    if (data.length < 1000) break
+  }
+  return rows
+}
+
+export const fetchDrugTpuMap = () => fetchWholeTable('drug_tpu_map', 'id')
+export const fetchVendorTaxIds = () => fetchWholeTable('vendor_tax_id', 'company')
+
+// rows = { drug_code, company, tpu_code, trade_name, base_unit, source, note } · ทับคู่ (drug_code, company) เดิม
+export async function upsertDrugTpuMap(rows, auth = {}, details = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  if (!rows?.length) return 0
+  const by = resolveAuditUserName(auth)
+  const now = new Date().toISOString()
+  for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+    const chunk = rows.slice(i, i + CHUNK_SIZE).map(r => ({ ...r, updated_by: by, updated_at: now }))
+    const { error } = await supabase.from('drug_tpu_map').upsert(chunk, { onConflict: 'drug_code,company' })
+    if (error) throw error
+  }
+  await insertAuditLog({
+    action: 'import_drug_tpu_map', table_name: 'drug_tpu_map',
+    user_name: by, department: auth?.department || '-', record_count: rows.length, details,
+  })
+  return rows.length
+}
+
+// rows = { company, tax_id, source } · 1 บริษัท = 1 เลข ทับของเดิม
+export async function upsertVendorTaxIds(rows, auth = {}, details = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  if (!rows?.length) return 0
+  const by = resolveAuditUserName(auth)
+  const now = new Date().toISOString()
+  const { error } = await supabase.from('vendor_tax_id')
+    .upsert(rows.map(r => ({ ...r, updated_by: by, updated_at: now })), { onConflict: 'company' })
+  if (error) throw error
+  await insertAuditLog({
+    action: 'import_vendor_tax_id', table_name: 'vendor_tax_id',
+    user_name: by, department: auth?.department || '-', record_count: rows.length, details,
+  })
+  return rows.length
+}
+
+// ถอนเลขภาษีที่ไม่มีเอกสารยืนยัน (ADR-0031 — ยึดหัวบิล/ใบเสนอราคา)
+export async function deleteVendorTaxIds(companies, auth = {}, details = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  if (!companies?.length) return 0
+  const { error } = await supabase.from('vendor_tax_id').delete().in('company', companies)
+  if (error) throw error
+  await insertAuditLog({
+    action: 'delete_vendor_tax_id', table_name: 'vendor_tax_id',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-', record_count: companies.length,
+    details: { companies, ...details },
+  })
+  return companies.length
+}
+
 // ล็อกงวด (freeze-only): freeze closing ของงวด → set status='closed' แก้ไม่ได้อีก
 // ไม่ rollover สร้างงวดถัดไป — งวดถัดไปมาจาก upload master (ADR-0007 upload รายเดือน)
 // เลื่อนงวด YYYY-MM ไป delta เดือน (−1 = เดือนก่อนหน้า, +1 = เดือนถัดไป)
