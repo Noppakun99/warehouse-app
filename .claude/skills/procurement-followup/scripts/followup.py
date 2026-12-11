@@ -91,7 +91,7 @@ H = header(ws, 1)
 MC = {k: need(H, n) for k, n in (('status', 'สถานะตรวจรับ'), ('code', 'รหัสHosxp'), ('name', 'รายการยา'), ('unit', 'หน่วย'),
                                   ('lot', 'Lot Number'), ('exp', 'Exp'), ('recv', 'วันที่รับเข้า'), ('co', 'บริษัท'),
                                   ('bill', 'เลขที่บิลซื้อ'), ('u', 'คงเหลือหลังจ่าย'), ('result', 'ผลการพิจารณา'),
-                                  ('qin', 'ปริมาณ (เข้า)'))}
+                                  ('qin', 'ปริมาณ (เข้า)'), ('kind', 'ชนิดรายการ'))}
 pending = []                       # แถว Master รอตรวจรับ
 bill_items = defaultdict(lambda: defaultdict(float))   # เลขบิล → (รหัส, หน่วย) → ปริมาณเข้า (ของที่ได้แล้วของ PO ส่งบางส่วน)
 avail = defaultdict(float)         # จ่ายได้ต่อรหัส (ไม่นับรอตรวจรับ · ไม่นับ lot หมดอายุ)
@@ -112,7 +112,8 @@ for r in ws.iter_rows(min_row=2, values_only=True):
         if u > 0:
             pending.append({'code': code, 'lot': str(r[MC['lot']] or ''), 'u': u, 'unit': str(r[MC['unit']] or '').strip(),
                             'bill': str(r[MC['bill']] or '').strip(), 'co': str(r[MC['co']] or '').strip(),
-                            'recv': r[MC['recv']] if isinstance(r[MC['recv']], dt.datetime) else None})
+                            'recv': r[MC['recv']] if isinstance(r[MC['recv']], dt.datetime) else None,
+                            'kind': str(r[MC['kind']] or '').strip(), 'exp': r[MC['exp']]})
         continue
     exp = r[MC['exp']]
     if u > 0 and not (isinstance(exp, dt.datetime) and exp < today):
@@ -207,8 +208,11 @@ for p in po_rows:
 
 groups = defaultdict(list)          # (ผู้รับ, PO, บิล) → แถว Master
 gpo = {}                            # (ผู้รับ, PO, บิล) → แถวระบบจัดซื้อ
-mismatch, nosys = [], []
+mismatch, nosys, donate = [], [], []
 for x in pending:
+    if 'บริจาค' in x['kind'] or 'สนับสนุน' in x['kind']:   # ไม่มี PO → ข้อความพี่หนุ่ม (user สั่ง 11/12/2569)
+        donate.append(x)
+        continue
     p = by_bill.get(key_bill(x['bill']))
     if not p:
         nosys.append(x)
@@ -270,10 +274,12 @@ def bill_block(n, po, bill, rows, p):
 
 OPEN = {'ชมพู่': 'แจ้งมีรายการตรวจรับตามรายการยาดังนี้ครับ',
         'พี่โก้': 'แจ้งมีรายการรอทำชุดตรวจรับ/แก้ข้อมูล PO ตามรายการยาดังนี้ครับ',
-        'พี่โบว์': 'แจ้งมีรายการยายังไม่มาส่ง ตามรายการยาดังนี้ครับ'}
+        'พี่โบว์': 'แจ้งมีรายการยายังไม่มาส่ง ตามรายการยาดังนี้ครับ',
+        'พี่หนุ่ม': 'แจ้งมีรายการยาบริจาค/สนับสนุนรอตรวจรับดังนี้ครับ'}
 ASK = {'ชมพู่': 'รบกวนตรวจรับรายการด่วนก่อนนะครับ ขอบคุณครับ',
        'พี่โก้': 'รบกวนพี่โก้ทำชุดตรวจรับ/แก้ข้อมูลรายการด่วนก่อนนะครับ ขอบคุณครับ',
-       'พี่โบว์': 'รบกวนพี่โบว์ช่วยติดตามบริษัทรายการด่วนก่อนนะครับ ขอบคุณครับ'}
+       'พี่โบว์': 'รบกวนพี่โบว์ช่วยติดตามบริษัทรายการด่วนก่อนนะครับ ขอบคุณครับ',
+       'พี่หนุ่ม': 'รบกวนพี่หนุ่มมาตรวจรับด้วยนะครับ ขอบคุณครับ'}
 
 
 def message(who, blocks):
@@ -431,10 +437,36 @@ for p in sorted(pos, key=lambda p: po_paper.get(p['เลขที่PO'], p['is
     head_blocks.append((bool(urgent_codes), '\n'.join(lines)))
 msgs['พี่โบว์'] = message('พี่โบว์', head_blocks)
 
-for who in ('ชมพู่', 'พี่โก้', 'พี่โบว์'):
+# พี่หนุ่ม: ยาบริจาค/สนับสนุน (ชนิดรายการ) รอตรวจรับ — ไม่มี PO ไม่อยู่ในระบบจัดซื้อ · ผู้ตรวจรับ = พี่หนุ่ม (ไลน์ส่วนตัว ไม่อยู่ในกลุ่มจัดซื้อ)
+# ทวงทุกรายการที่ค้าง ไม่รอเกินกำหนด (user สั่ง 11/12/2569: ยาบริจาค/สนับสนุนทวงพี่หนุ่มมาตรวจรับด้วย)
+dn_blocks, _dg = [], defaultdict(list)
+for x in donate:
+    _dg[(x['bill'], x['co'])].append(x)
+for (bill, co), rows in _dg.items():
+    recv = min((x['recv'] for x in rows if x['recv']), default=None)
+    wd = workdays(recv, today) if recv else None
+    its = ' + '.join(f"{names[x['code']]} {qf(x['u'])} x {x['unit']} (lot {x['lot']}"
+                     + (f" exp {x['exp']:%d/%m/%Y}" if isinstance(x['exp'], dt.datetime) else '') + ')' for x in rows)
+    head = (f"0. {its}\n   {rows[0]['kind']} · เอกสาร {bill or '-'} ({co}) ของมา {dm(recv) if recv else '-'}"
+            + (f' · ถึงวันนี้ {wd} วันทำการ' if wd is not None else ''))
+    lines, urgent = [head], False
+    for c in dict.fromkeys(x['code'] for x in rows):
+        ok, why = urgency(c)
+        if ok:
+            urgent = True
+            lines.append(f'   - {names[c]}: ' + ' · '.join(why))
+    lf = next((last_follow[x['code']] for x in rows if x['code'] in last_follow), '')
+    if lf:
+        lines.append(f'   (ทวงแล้ว {lf})')
+    dn_blocks.append((urgent, '\n'.join(lines)))
+msgs['พี่หนุ่ม'] = message('พี่หนุ่ม', dn_blocks)
+
+for who in ('ชมพู่', 'พี่โก้', 'พี่โบว์', 'พี่หนุ่ม'):
     if a.only and a.only != who:
         continue
     print(f'\n━━━━ ถึง {who} ━━━━')
+    if who == 'พี่หนุ่ม':
+        print('[ส่งไลน์ส่วนตัว — พี่หนุ่มไม่อยู่ในกลุ่มจัดซื้อ]')
     print(msgs[who] or '(ไม่มีรายการ)')
     if in_window.get(who):
         print(f'\n[นอกข้อความ] ยังอยู่ในกำหนด {INSPECT_LIMIT} วันทำการ {in_window[who]} บิล ไม่ได้ใส่ (--all ดูทั้งหมด)')
