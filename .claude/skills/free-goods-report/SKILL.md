@@ -100,6 +100,10 @@ Word COM `ExportAsFixedFormat(path, 17)` → pymupdf render PNG → Read ดู:
 
 **วัดหน้าโดยไม่ต้อง export PDF** (07/10/2569 Word COM ค้างตอน `ExportAsFixedFormat`/`SaveAs2` PDF ทุกไฟล์ แม้ใบเก่าที่เคยได้ — กิน CPU ไม่จบ ต้องให้ผู้ใช้ End task): เปิดเอกสาร → `Paragraphs.Item(i).Range.Information(3)` (เลขหน้า) / `Information(6)` (y จากขอบบน pt) + `Shapes.Item(s).TextFrame.TextRange.Characters.Last.Information(6)` (บรรทัดสุดท้ายในกล่องลายเซ็น) + `ComputeStatistics(2)` — ทำงานปกติแม้ export ค้าง. เขียน log ทีละบรรทัดด้วย `Out-File -Append` แล้วรันผ่าน `Start-Process` (ค้างจะได้รู้ว่าค้างขั้นไหน). **เกณฑ์**: กระดาษ Letter 612×792 ขอบล่าง 49.65 · บรรทัดสุดท้ายกล่อง "หัวหน้าเจ้าหน้าที่" หน้า 1 **≤ 712** (ค่าใบ 2/10 ที่พิมพ์จริงได้ปกติ) · หน้า 2 ย่อหน้าสุดท้ายต้องอยู่ `p2` และ y < 742
 
-### 6. แจ้งผู้ใช้
+### 6. เข้าคิวพิมพ์ (ทุกใบ — user สั่ง 11/12/2569)
+
+append `<วว/ดด/ปปปป HH:MM>,<path เต็มของ .docx>,,` ลง `Desktop\รวมเบิกยา\PDF\_สถานะพิมพ์.csv` (CRLF · append ห้ามเขียนทับทั้งไฟล์ · เขียนด้วยสคริปต์ .py + raw string) → `python scripts/print-queue.py` · สคริปต์รับ .docx และอ่านวันที่จากชื่อไฟล์ `_<d>.<m>.<ค.ศ.>.docx` เป็น พ.ศ. ให้เอง (×2 ชุด) · ตัวอย่าง: TNK 25mg 3.12.2026
+
+### 7. แจ้งผู้ใช้
 
 รายการไฟล์ที่สร้าง + ข้อความรายการที่ลงจริง + สิ่งที่ตัดสินใจเอง + เตือนว่าค่าที่แก้ใน Excel จะเข้าแอปตอนกด "นำเข้าจาก Excel" รอบถัดไป
