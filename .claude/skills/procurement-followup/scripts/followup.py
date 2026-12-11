@@ -27,7 +27,7 @@ HOME = r'C:\Users\PRH0000484'
 STOCK = os.path.join(HOME, r'OneDrive\ยอดคลังยา_69.xlsm')
 FOLLOW = os.path.join(HOME, r'Desktop\ยอดคงคลัง\รายงานขอซื้อยา\_ทะเบียนตามยา.csv')
 URGENT_REQ_DAYS = 14        # หน่วยงานขอเบิกภายใน N วันแล้วได้ไม่ครบ = ด่วน (เท่า pr.URGENT_REQ_DAYS)
-INSPECT_LIMIT = 5           # ชุดตรวจรับไม่ควรเกิน 5 วันทำการ (หัวหน้า 20/11/2569)
+INSPECT_LIMIT = 2           # ชุดตรวจรับ/ตรวจรับไม่ควรเกิน 2 วันทำการ (user สั่ง 11/12/2569 · เดิม 5 ตามหัวหน้า 20/11/2569)
 LOW_DAYS = 7                # คงเหลือจ่ายได้พอใช้ ≤ N วัน = ด่วน (ของจะหมดก่อนตรวจรับ/ส่งเสร็จ) — ไม่ใช้ Lead Time: ยาส่วนใหญ่ต่ำกว่า LT ด่วนจะล้น
 PARTIAL_DAYS = 7            # PO ส่งมาบางส่วน ยังค้างส่ง เกิน N วันนับจากวันออก PO = ทวง พร้อมบิลที่ได้/ของที่ได้/ยอดที่ขาด (user สั่ง 30/11/2569)
 FOLLOW_CHANNEL = 'ไลน์กลุ่มจัดซื้อยา'   # "ทวงแล้ว" นับเฉพาะที่ทวงในกลุ่มนี้
@@ -36,7 +36,7 @@ SKIP_HEAD = {'1650097': 'Remdesivir หัวหน้าซื้อเอง'}
 ap = argparse.ArgumentParser()
 ap.add_argument('--date')
 ap.add_argument('--only')
-ap.add_argument('--all', action='store_true', help='ตามปกติ รวมบิลที่ยังอยู่ในกำหนด 5 วันทำการด้วย')
+ap.add_argument('--all', action='store_true', help='ตามปกติ รวมบิลที่ยังอยู่ในกำหนด 2 วันทำการด้วย')
 a = ap.parse_args()
 today = dt.datetime.strptime(a.date, '%Y-%m-%d') if a.date else dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -248,7 +248,7 @@ def bill_block(n, po, bill, rows, p):
         head = f'{n}. {names_txt}\n   บิล {bill} ({po} · {co}) ของมา {dm(recv) if recv else "-"}'
     head += f' · ระบบขึ้น "{p["สถานะในระบบ"]}"'
     if wd is not None:
-        head += f' · ถึงวันนี้ {wd} วันทำการ' + (' (เกิน 5)' if wd > INSPECT_LIMIT else '')
+        head += f' · ถึงวันนี้ {wd} วันทำการ' + (f' (เกิน {INSPECT_LIMIT})' if wd > INSPECT_LIMIT else '')
     if p['ผล'] not in ('ตรงกัน',) and not p['ผล'].startswith('รอยามาส่ง'):
         head += f'\n   ระบบ: {p["ผล"]}'
     lines = [head]
@@ -300,7 +300,7 @@ for who in ('ชมพู่', 'พี่โก้'):
     for (w, po, bill), rows in sorted(groups.items(), key=lambda kv: kv[0][1]):
         if w == who:
             urgent, late, text = bill_block(0, po, bill, rows, gpo[(w, po, bill)])
-            if urgent or late or a.all:      # ตามปกติ = เกิน 5 วันทำการ — ยังอยู่ในกำหนดไม่ทวง (--all ดูทั้งหมด)
+            if urgent or late or a.all:      # ตามปกติ = เกิน INSPECT_LIMIT วันทำการ — ยังอยู่ในกำหนดไม่ทวง (--all ดูทั้งหมด)
                 blocks.append((urgent, text))
             else:
                 n_ok += 1
