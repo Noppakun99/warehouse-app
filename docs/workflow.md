@@ -15,7 +15,7 @@ npm run import:loan      # ชีท 'รพ.ยืมยา'       → drug_loa
 npm run import:purchase  # รายงานการซื้อยา_69.xlsx → purchase_request 🔴 DELETE ALL (ADR-0030)
 npm run import:ledger -- --sheet Master_ต.ค.69  # ชีท snapshot ปิดงวด → stock_ledger งวด closed 🟡 แทนทั้งงวด (ADR-0031 · ทุกเดือนหลังปิดยอด)
 npm run import:po        # ระบบติดตามการสั่งซื้อ (Apps Script จัดซื้อ) → purchase_order 🔴 แทนทั้งตาราง · po_match.py เรียกให้ท้ายรอบ (docs/features/po-view.md)
-npm run import:tpu       # _TPU_ตรวจ.csv + _เลขภาษีบริษัท_ตรวจ.csv (ผลจาก scripts/seed-tpu.py · Desktop\ยอดคงคลัง\รายงาน5แฟ้ม_DMSIC) แถว "ผ่าน" → drug_tpu_map 🟢 UPSERT (ไม่ถอน) · vendor_tax_id 🟡 UPSERT + ถอนบริษัทที่ไม่มีเอกสาร · dry-run แสดงปัญหาแฟ้ม 5 งวดล่าสุดก่อน→หลัง
+npm run import:tpu       # _TPU_ตรวจ.csv + _เลขภาษีบริษัท_ตรวจ.csv (ผลจาก scripts/seed-tpu.py · Desktop\ยอดคงคลัง\รายงาน5แฟ้ม_DMSIC) แถว "ผ่าน" → drug_tpu_map 🟡 UPSERT + ถอนคู่ที่ไฟล์ตรวจให้ ตรวจ/ขาด (คู่ที่ไม่อยู่ในไฟล์ไม่แตะ) · vendor_tax_id 🟡 UPSERT + ถอนบริษัทที่ไม่มีเอกสาร · dry-run แสดงปัญหาแฟ้ม 5 งวดล่าสุดก่อน→หลัง
 npm run export:csv       # ทุกชีท → csv_file/*.csv (ไม่แตะ DB)
 npm run import:restore   # กู้คืนจาก backup/*.json
 node scripts/stock.mjs <คำค้น> [--all]  # เช็คคงเหลือยาจากชีท Master (อ่านอย่างเดียว — สกิล /stock-check)

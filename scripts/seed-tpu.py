@@ -123,6 +123,39 @@ def words(s):
 
 
 STRENGTH = re.compile(r'(\d+(?:\.\d+)?)\s*(mg|mcg|g|gm|%|iu|mu|miu|ml|meq|unit)', re.I)
+# ชื่อใน Master ที่ TMT ใช้ชื่ออื่น (11/12/2569 — เดิมติดธง "ตัวยาไม่ตรง" ทั้งที่ยาตัวเดียวกัน)
+SYN = {'glucose': 'dextrose', 'acetaminophen': 'paracetamol', 'acyclovir': 'aciclovir', 'methimazole': 'thiamazole',
+       'glycerylguaiacolate': 'guaifenesin', 'remdisivir': 'remdesivir', 'ismo': 'isosorbide',
+       'antacidgel': 'aluminium', 'phytonadione': 'phytomenadione'}
+UNIT = {'mg': ('m', 1), 'mcg': ('m', 0.001), 'g': ('m', 1000), 'gm': ('m', 1000), 'iu': ('u', 1), 'unit': ('u', 1),
+        'mu': ('u', 1e6), 'miu': ('u', 1e6), 'meq': ('q', 1)}
+# วงเล็บคั่นได้ — KCl "500mg(6.67meq)/5ml" = 100mg/mL
+RATIO = re.compile(r'(\d+(?:\.\d+)?)\s*(mg|mcg|gm|g|iu|unit|meq|miu|mu)\.?\s*(?:\([^)]*\))?\s*/\s*(\d+(?:\.\d+)?)?\s*(?:ml|g)\b', re.I)
+PCT = re.compile(r'(\d+(?:\.\d+)?)\s*%')
+# ขนาดบรรจุ — Master: ml/cc ที่ไม่ใช่ตัวหารความเข้มข้น · TMT: "<n> mL <ภาชนะ> (TPU)" ท้าย FSN (TPU แยกตามขนาดบรรจุ)
+MASTER_VOL = re.compile(r'(?<![/\d.])(\d+(?:\.\d+)?)\s*(?:ml|cc)\b', re.I)
+TMT_VOL = re.compile(r'(\d+(?:\.\d+)?)\s*(mL|L)\s+[a-z -]+\((?:TPU|TTMT)\)\s*$', re.I)
+
+
+def amounts(s):
+    """ความแรงเป็นชุด (มิติ, ค่า) — มวลเป็น mg (0.6mg = 600mcg) · ความเข้มข้นต่อ mL (250mg/10ml = 25mg/1mL · 2% = 20mg/mL)
+    · unit = iu · ไม่เอา ml เดี่ยว (ขนาดขวด ไม่ใช่ความแรง)"""
+    s = s or ''
+    out = set()
+    for n, u in STRENGTH.findall(s):
+        if u.lower() in UNIT:
+            d, f = UNIT[u.lower()]
+            out.add((d, float(n) * f))
+    for n, u, dn in RATIO.findall(s):
+        d, f = UNIT[u.lower()]
+        out.add(('c' + d, float(n) * f / float(dn or 1)))
+    for n in PCT.findall(s):
+        out.add(('cm', float(n) * 10))
+    return out
+
+
+def same_strength(a, b):
+    return any(x[0] == y[0] and abs(x[1] - y[1]) <= 0.05 * max(x[1], y[1]) for x in a for y in b)
 
 
 def check(master_name, t):
@@ -139,14 +172,41 @@ def check(master_name, t):
             flags.append('ตัวยาไม่ตรง')
         return flags
     mw = words(master_name)
+    mw |= {SYN[w] for w in mw if w in SYN}
     tw = words(t['ingredient']) | words(t['trade'])
     # ชื่อย่อ/สะกดต่าง (Paracetamol↔paracetamol ok · Amoxy↔amoxicillin) — เทียบ 5 ตัวแรกด้วย
     if mw and not (mw & tw) and not ({w[:5] for w in mw} & {w[:5] for w in tw}):
         flags.append('ตัวยาไม่ตรง')
-    ms = {float(n) for n, _ in STRENGTH.findall(master_name)}
-    ts = {float(n) for n, _ in STRENGTH.findall(t['strength'] + ' ' + t['fsn'])}
-    if ms and ts and not (ms & ts):
-        flags.append('ความแรงไม่ตรง')
+    elif re.search(r'(mg|mcg|g|iu|%)\s*\+', master_name, re.I) and '+' not in t['ingredient']:
+        flags.append('ตัวยาไม่ตรง')  # สูตรผสม ↔ ยาเดี่ยว (Levonorgestrel 0.15+EE 0.03 ↔ levonorgestrel 30 mcg ชนเลข 0.03 mg)
+    ms = amounts(master_name)
+    ts = amounts(t['strength'] + ' ' + t['fsn'])
+    if ms and ts:
+        if not same_strength(ms, ts):
+            flags.append('ความแรงไม่ตรง')
+    elif ms:  # TMT ใช้หน่วยที่ไม่รู้จัก (Lf) → วิธีเดิม เลขตรงกันตัวใดก็ได้ (Tetanus 250IU ≠ toxoid 10 Lf)
+        ms0 = {float(n) for n, _ in STRENGTH.findall(master_name)}
+        ts0 = {float(n) for n, _ in STRENGTH.findall(t['strength'] + ' ' + t['fsn'])}
+        if ts0 and not (ms0 & ts0):
+            flags.append('ความแรงไม่ตรง')
+    elif re.search(r'\d\s*ml', master_name, re.I) and re.search(r'tablet|capsule', t['form'] + ' ' + t['fsn'], re.I):
+        flags.append('ความแรงไม่ตรง')  # Master มีแค่ขนาด ml (ยาน้ำ) แต่ TPU เป็นเม็ด (NSS 5ml ↔ NaCl 600mg tab)
+    # 11/12/2569 — ตัวตรวจไม่เทียบ ml เป็นความแรงแล้ว จึงต้องเทียบขนาดบรรจุแทน (Dextran 500ml ↔ Tears Naturale 0.8 mL · MOM 60 ↔ 240 mL)
+    mv = {float(n) for n in MASTER_VOL.findall(master_name)}
+    if 'inject' in t['form'].lower():  # ยาฉีด ตัวหาร = ขนาดบรรจุ (Enoxaparin 60mg/0.6ml ↔ 40 mg/0.4 mL ความเข้มข้นเท่ากันแต่คนละเข็ม)
+        mv |= {float(dn) for _, _, dn in RATIO.findall(master_name) if dn and float(dn) != 1}
+    tv = TMT_VOL.search(t['fsn'])
+    if mv and tv and float(tv.group(1)) * (1000 if tv.group(2).upper() == 'L' else 1) not in mv:
+        flags.append('ขนาดบรรจุไม่ตรง')
+    # คู่ความแรงสูตรผสม "25/250mcg" · "200/50" ต้องเจอทั้งสองเลข (any-match เดิมให้ XALFLU 50/250 ผ่าน · 200/50 ไม่มีหน่วยไม่ถูกเทียบเลย)
+    # ไม่เอาตัวหารปริมาตร (mg/5ml) และเศษส่วนน้ำเกลือ (D-10-1/2S)
+    tnums = {float(n) for n in re.findall(r'\d+(?:\.\d+)?', t['strength'] + ' ' + t['fsn'])}
+    for a, b in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)(?!\s*(?:ml|cc)\b)(?![\d.])', master_name, re.I):
+        if max(float(a), float(b)) >= 5 and not {float(a), float(b)} <= tnums:
+            flags.append('ความแรงไม่ตรง')
+            break
+    if 'nebul' in master_name.lower() and 'nebul' not in t['form'].lower():
+        flags.append('รูปแบบยาไม่ตรง')  # Pulmicort respules ↔ MDI
     return flags
 
 

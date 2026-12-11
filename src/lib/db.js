@@ -4326,6 +4326,22 @@ export async function upsertVendorTaxIds(rows, auth = {}, details = {}) {
   return rows.length
 }
 
+// ถอน TPU ที่ไฟล์ตรวจรุ่นล่าสุดไม่ผ่านแล้ว (11/12/2569 — ตัวตรวจเดิมให้ผ่านผิด เช่น Formalin ↔ วัคซีนอหิวาต์) · rows = { drug_code, company }
+export async function deleteDrugTpuMap(rows, auth = {}, details = {}) {
+  if (!supabase) throw new Error('Supabase not configured')
+  if (!rows?.length) return 0
+  for (const r of rows) {
+    const { error } = await supabase.from('drug_tpu_map').delete().eq('drug_code', r.drug_code).eq('company', r.company)
+    if (error) throw error
+  }
+  await insertAuditLog({
+    action: 'delete_drug_tpu_map', table_name: 'drug_tpu_map',
+    user_name: resolveAuditUserName(auth), department: auth?.department || '-', record_count: rows.length,
+    details: { rows: rows.map(r => ({ drug_code: r.drug_code, company: r.company, tpu_code: r.tpu_code })), ...details },
+  })
+  return rows.length
+}
+
 // ถอนเลขภาษีที่ไม่มีเอกสารยืนยัน (ADR-0031 — ยึดหัวบิล/ใบเสนอราคา)
 export async function deleteVendorTaxIds(companies, auth = {}, details = {}) {
   if (!supabase) throw new Error('Supabase not configured')

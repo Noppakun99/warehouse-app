@@ -3,7 +3,8 @@
 //                  เข้าตาราง drug_tpu_map · vendor_tax_id (ADR-0031 ข้อ 3)
 //
 //   node scripts/import-tpu.mjs            ← ดูอย่างเดียว (เทียบของเดิม + ลองออกแฟ้ม 5 งวดล่าสุดที่ปิดแล้ว)
-//   node scripts/import-tpu.mjs --commit   ← เขียนจริง (สำรองตารางก่อน · upsert ทับคู่เดิม ไม่ลบแถวที่ไม่อยู่ในไฟล์)
+//   node scripts/import-tpu.mjs --commit   ← เขียนจริง (สำรองตารางก่อน · upsert ทับคู่เดิม · ถอนคู่ที่ไฟล์ตรวจรุ่นนี้ไม่ผ่านแล้ว
+//                                            · คู่ที่ไม่อยู่ในไฟล์เลยไม่แตะ)
 //
 // นำเข้าเฉพาะสถานะ "ผ่าน" — "ตรวจ"/"ขาด"/"หลายเลข" ต้องยืนยันด้วยเอกสารจริงก่อน (memory tpu-evidence-real-documents)
 // base_unit = DispUnit ของ TMT/TTMT ตามแถว (CONTEXT §หีบห่อในรายงาน)
@@ -109,15 +110,25 @@ const tpuChanged = tpuRows.filter(r => !sameTpu(oldTpuMap.get(`${r.drug_code}|${
 const taxChanged = taxRows.filter(r => clean(oldTaxMap.get(r.company)?.tax_id) !== r.tax_id)
 const tpuReplace = tpuChanged.filter(r => oldTpuMap.has(`${r.drug_code}|${r.company}`))
 const taxReplace = taxChanged.filter(r => oldTaxMap.has(r.company))
-// เลขภาษีในระบบที่ไม่มีเอกสารรองรับแล้ว → ถอนออก (TPU ไม่ถอน — upsert อย่างเดียว)
+// เลขภาษีในระบบที่ไม่มีเอกสารรองรับแล้ว → ถอนออก
 const passCompanies = new Set(taxRows.map(r => r.company))
 const taxRemove = oldTax.filter(r => !passCompanies.has(r.company))
+// TPU ในระบบที่ไฟล์ตรวจรุ่นนี้ให้ "ตรวจ"/"ขาด" → ถอน (11/12/2569 — ตัวตรวจเดิมให้ผ่านผิด เช่น Formalin ↔ วัคซีนอหิวาต์
+// · ส่งเลขผิดไป DMSIC แย่กว่าเว้นว่าง) · คู่ที่ไม่มีในไฟล์เลย (ยาออกจาก Master แล้ว) ไม่แตะ
+const notPassKeys = new Set(tpuAll.filter(r => clean(r['สถานะ']) !== PASS).map(r => `${clean(r['รหัส'])}|${normCompany(r['บริษัท'])}`))
+const tpuRemove = oldTpu.filter(r => notPassKeys.has(`${r.drug_code}|${r.company}`))
+const removeKeys = new Set(tpuRemove.map(r => `${r.drug_code}|${r.company}`))
 log('')
 log(`  ในระบบตอนนี้: TPU ${fmt(oldTpu.length)} คู่ · เลขภาษี ${fmt(oldTax.length)} บริษัท`)
 log(`  จะเขียน     : TPU ${fmt(tpuChanged.length)} คู่ (ใหม่ ${fmt(tpuChanged.length - tpuReplace.length)} · แก้ ${fmt(tpuReplace.length)})`
   + ` · เลขภาษี ${fmt(taxChanged.length)} บริษัท (ใหม่ ${fmt(taxChanged.length - taxReplace.length)} · แก้ ${fmt(taxReplace.length)})`)
 tpuReplace.forEach(r => { const o = oldTpuMap.get(`${r.drug_code}|${r.company}`); log(`     แก้ TPU ${r.drug_code} ${r.company.slice(0, 25)}: ${o.tpu_code}/${o.base_unit} → ${r.tpu_code}/${r.base_unit}`) })
 taxReplace.forEach(r => log(`     แก้เลขภาษี ${r.company}: ${oldTaxMap.get(r.company).tax_id} → ${r.tax_id}`))
+if (tpuRemove.length) {
+  const st = new Map(tpuAll.map(r => [`${clean(r['รหัส'])}|${normCompany(r['บริษัท'])}`, r]))
+  log(`  ถอน TPU ที่ไฟล์ตรวจไม่ผ่านแล้ว ${fmt(tpuRemove.length)} คู่:`)
+  tpuRemove.forEach(r => { const c = st.get(`${r.drug_code}|${r.company}`); log(`     ${r.drug_code} ${r.company.slice(0, 25)}  ${r.tpu_code}  (${clean(c['สถานะ'])}: ${clean(c['ธง'])})`) })
+}
 if (taxRemove.length) {
   log(`  ถอนเลขภาษีที่ไม่มีเอกสาร ${fmt(taxRemove.length)} บริษัท:`)
   taxRemove.forEach(r => log(`     ${r.company}  ${r.tax_id}${taxChecksumOk(r.tax_id) ? '' : '  (checksum ไม่ผ่าน)'}`))
@@ -130,7 +141,7 @@ const PERIOD = periods?.[0]?.period
 if (PERIOD) {
   const ledger = await db.fetchLedgerPeriod(PERIOD)
   const merge = (olds, news, key) => { const m = new Map(olds.map(r => [key(r), r])); news.forEach(r => m.set(key(r), r)); return [...m.values()] }
-  const tpuAfter = merge(oldTpu, tpuRows, r => `${r.drug_code}|${normCompany(r.company)}`)
+  const tpuAfter = merge(oldTpu.filter(r => !removeKeys.has(`${r.drug_code}|${r.company}`)), tpuRows, r => `${r.drug_code}|${normCompany(r.company)}`)
   const taxAfter = taxRows
   const run = (t, x) => buildInventoryReport({ ledgerRows: ledger, tpuRows: t, taxRows: x, period: PERIOD, dateSend: '20000101000000' })
   const count = (rep) => {
@@ -157,7 +168,7 @@ if (!args.commit) {
   log('  ── ยังไม่ได้เขียนอะไรลงฐานข้อมูล ──')
   log('  ถ้าตัวเลขถูกต้อง สั่ง:  node scripts/import-tpu.mjs --commit')
   log('')
-} else if (!tpuChanged.length && !taxChanged.length && !taxRemove.length) {
+} else if (!tpuChanged.length && !tpuRemove.length && !taxChanged.length && !taxRemove.length) {
   log('')
   log('  ไม่มีอะไรเปลี่ยน — ไม่เขียน')
   log('')
@@ -175,6 +186,7 @@ if (!args.commit) {
   const src = { file_tpu: path.basename(TPU_CSV), file_tax: path.basename(TAX_CSV), status: PASS }
   try {
     await db.upsertDrugTpuMap(tpuChanged, auth, { ...src, new: tpuChanged.length - tpuReplace.length, replaced: tpuReplace.length })
+    await db.deleteDrugTpuMap(tpuRemove, auth, { reason: 'ไฟล์ตรวจรุ่นล่าสุดไม่ผ่าน (ตัวยา/ความแรง/ขนาดบรรจุไม่ตรง TMT)', file_tpu: src.file_tpu })
     await db.upsertVendorTaxIds(taxChanged, auth, { ...src, new: taxChanged.length - taxReplace.length, replaced: taxReplace.length })
     await db.deleteVendorTaxIds(taxRemove.map(r => r.company), auth, { reason: 'ไม่มีเอกสารจริงยืนยัน (หัวบิล/ใบเสนอราคา)' })
   } catch (e) {
@@ -186,6 +198,7 @@ if (!args.commit) {
   const [t2, x2] = await Promise.all([db.fetchDrugTpuMap(), db.fetchVendorTaxIds()])
   const m2 = new Map(t2.map(r => [`${r.drug_code}|${r.company}`, r]))
   const miss = tpuRows.filter(r => !sameTpu(m2.get(`${r.drug_code}|${r.company}`), r)).length
+    + t2.filter(r => removeKeys.has(`${r.drug_code}|${r.company}`)).length
   const xm = new Map(x2.map(r => [r.company, r.tax_id]))
   const xmiss = taxRows.filter(r => xm.get(r.company) !== r.tax_id).length + x2.filter(r => !passCompanies.has(r.company)).length
   log('')
