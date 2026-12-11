@@ -128,8 +128,8 @@ migration: [requisition_entry_pack_migration.sql](../requisition_entry_pack_migr
 
 สร้างใน [dmsic_migration.sql](../dmsic_migration.sql) · เขียนด้วย `npm run import:tpu` เท่านั้น (ไม่มีหน้าแก้ในแอป) · อ่านโดย `src/lib/dmsicReport.js` (แฟ้ม 5 INVENTORY)
 - `drug_tpu_map` (รหัส+บริษัท → TPU · `base_unit` = DispUnit ของ TMT ใช้เป็น BASE_UNIT) — db.js `fetchDrugTpuMap` · `upsertDrugTpuMap` · `deleteDrugTpuMap` (audit `import_drug_tpu_map` · `delete_drug_tpu_map` — import-tpu ถอนคู่ที่ไฟล์ตรวจรุ่นล่าสุดไม่ผ่าน)
-- `vendor_tax_id` (บริษัท → เลขภาษี 13 หลัก) — `fetchVendorTaxIds` · `upsertVendorTaxIds` · `deleteVendorTaxIds` (audit `import_vendor_tax_id` · `delete_vendor_tax_id`) · ต้องมีเอกสาร CONTEXT §เลขผู้เสียภาษีผู้จัดจำหน่าย
-- TPU ที่ "ผ่าน": เอกสารใน `TPU_GPUID.xlsx` คอลัมน์ N ชนะทุกแหล่ง · TPU จากบิล (หมายเหตุ `_ดัชนีบิล.csv`) ที่เทียบ TMT ผ่านและบิลทุกใบให้เลขเดียวกัน ชนะ TOR/ไฟล์ที่เคยส่ง (09/12/2569)
+- `vendor_tax_id` (บริษัท → เลขภาษี 13 หลัก · รับจากหน่วยบริการ รพ./สสจ. = รหัสหน่วยบริการ 9 หลัก `EA0010764` ไม่มี checksum — 11/12/2569) — `fetchVendorTaxIds` · `upsertVendorTaxIds` · `deleteVendorTaxIds` (audit `import_vendor_tax_id` · `delete_vendor_tax_id`) · ต้องมีเอกสาร CONTEXT §เลขผู้เสียภาษีผู้จัดจำหน่าย
+- TPU ที่ "ผ่าน": เอกสารใน `TPU_GPUID.xlsx` คอลัมน์ N และ `_ทะเบียนหลักฐานTPU_รายบิล.csv` คอลัมน์ "TPU ที่ยืนยันจากรูป" (ตาดูรูปบิล · 11/12/2569) ชนะทุกแหล่ง — เอกสารให้คนละเลข = ธง "เอกสารขัดกัน" ไม่นำเข้า · TPU จากบิล (หมายเหตุ `_ดัชนีบิล.csv`) ที่เทียบ TMT ผ่านและบิลทุกใบให้เลขเดียวกัน ชนะ TOR/ไฟล์ที่เคยส่ง (09/12/2569)
 
 ## purchase_order — snapshot ระบบติดตามการสั่งซื้อ (02/12/2569)
 

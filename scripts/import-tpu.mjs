@@ -78,12 +78,14 @@ for (const r of tpuAll.filter(r => clean(r['สถานะ']) === PASS)) {
   else { seen.add(k); tpuRows.push(row) }
 }
 // เลขประจำตัวผู้เสียภาษี 13 หลัก — หลักสุดท้าย = (11 − Σ dᵢ×(13−i) mod 11) mod 10
-const taxChecksumOk = (n) => /^\d{13}$/.test(n)
-  && (11 - [...n.slice(0, 12)].reduce((s, d, i) => s + Number(d) * (13 - i), 0) % 11) % 10 === Number(n[12])
+// รับจากหน่วยบริการ (รพ./สสจ.) = รหัสหน่วยบริการ 9 หลักใหม่ (EA0010764) ตามแม่แบบ DMSIC — ไม่มี checksum
+const isHcode = (n) => /^[A-Z]{2}\d{7}$/.test(n)
+const taxChecksumOk = (n) => isHcode(n) || (/^\d{13}$/.test(n)
+  && (11 - [...n.slice(0, 12)].reduce((s, d, i) => s + Number(d) * (13 - i), 0) % 11) % 10 === Number(n[12]))
 const taxRows = []
 for (const r of taxAll.filter(r => clean(r['สถานะ']) === PASS)) {
   const row = { company: normCompany(r['บริษัท']), tax_id: clean(r['เลขภาษี']), source: clean(r['ที่มา']) || null }
-  if (!row.company || !taxChecksumOk(row.tax_id)) bad.push(`เลขภาษีไม่ใช่ 13 หลัก/checksum ไม่ผ่าน: ${row.company} = ${row.tax_id}`)
+  if (!row.company || !taxChecksumOk(row.tax_id)) bad.push(`เลขภาษีไม่ใช่ 13 หลัก(checksum ผ่าน)/รหัสหน่วยบริการ 9 หลัก:${row.company} = ${row.tax_id}`)
   else if (!String(row.source).startsWith('เอกสาร')) bad.push(`เลขภาษีผ่านแต่ไม่มีเอกสาร (seed-tpu รุ่นเก่า?): ${row.company}`)
   else taxRows.push(row)
 }

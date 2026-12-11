@@ -4,6 +4,7 @@
   python scripts/seed-tpu.py
 
 แหล่ง (เรียงความน่าเชื่อจากมากไปน้อย — ขัดกันเลือกตัวบนแต่ติดธง):
+  0 เอกสาร  — _ทะเบียนหลักฐานTPU_รายบิล.csv คอลัมน์ "TPU ที่ยืนยันจากรูป" (ตาดูรูปบิล 11/12/2569) — ชนะเหมือนคอลัมน์ N ข้างล่าง
   1 บิล     — หมายเหตุ "TPU <เลข>" ใน Desktop\\บิลยา_ตรวจรับ\\_ดัชนีบิล.csv (เริ่มจด 16/11/2569)
   2 user    — Desktop\\ยอดคงคลัง\\TPU_GPUID.xlsx (user ลงเอง)
              แถวที่มีคอลัมน์ N "หลักฐาน TPU" = ยืนยันจากเอกสารจริง (บิล/COA/ใบเสนอราคา/รูปตรวจรับ — 04/12/2569)
@@ -43,6 +44,9 @@ SELF_FILE = os.path.join(BOW, 'รายงาน5แฟ้ม', 'ทำเอ�
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
 PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
 TAX_EVIDENCE = os.path.join(OUT_DIR, '_เลขภาษี_หลักฐาน.csv')  # บริษัท,เลขภาษี,หลักฐาน — อ่านจากหัวบิล/ใบเสนอราคา
+# ตาดูรูปบิลทีละใบ (11/12/2569) — คอลัมน์ 'TPU ที่ยืนยันจากรูป' = เลขที่บิลพิมพ์ ถือเป็นเอกสารจริงเหมือนคอลัมน์ N ของ TPU_GPUID.xlsx
+BILL_REGISTER = os.path.join(OUT_DIR, '_ทะเบียนหลักฐานTPU_รายบิล.csv')
+HCODE = re.compile(r'[A-Z]{2}\d{7}')  # รหัสหน่วยบริการ 9 หลักใหม่ = VENDOR_TAX_ID ของ รพ./สสจ. (แม่แบบ DMSIC)
 MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
 NON_DRUG = 'เวชภัณฑ์มิใช่ยา'
 PRIORITY = {'เอกสาร': 0, 'บิล': 1, 'user': 2, 'ส่งแล้ว': 3, 'ทำเอง': 4, 'จัดซื้อ': 5}
@@ -286,6 +290,14 @@ def collect():
             if m and r.get('รหัส'):
                 cand[(code_of(r['รหัส']), company_of(r['บริษัท']))].append((m.group(1), 'บิล', f"บิล {r['เลขที่บิล']}"))
 
+    if os.path.exists(BILL_REGISTER):
+        with open(BILL_REGISTER, encoding='utf-8-sig', newline='') as f:
+            for r in csv.DictReader(f):
+                t = tpu_of(r.get('TPU ที่ยืนยันจากรูป'))
+                if t and r.get('รหัส'):
+                    cand[(code_of(r['รหัส']), company_of(r['บริษัท']))].append(
+                        (t, 'เอกสาร', f"บิล {txt(r['เลขบิล'])} (ทะเบียนรายบิล ตาดู)"))
+
     wb = openpyxl.load_workbook(USER_FILE, read_only=True, data_only=True)
     for r in wb['GPU_TPU'].iter_rows(min_row=4, values_only=True):
         code = code_of(r[2])
@@ -378,6 +390,8 @@ def main():
         if doc:
             chosen = doc[0]
             flags += [f for f in chosen[3] if f in ('ไม่พบใน TMT', 'TMT ยกเลิกแล้ว')]
+            if len(doc) > 1:
+                flags.append('เอกสารขัดกัน')
         elif ok:
             chosen = ok[0]
         elif checked:
@@ -428,7 +442,8 @@ def main():
     if os.path.exists(TAX_EVIDENCE):
         with open(TAX_EVIDENCE, encoding='utf-8-sig', newline='') as f:
             for r in csv.DictReader(f):
-                evidence[txt(r['บริษัท'])] = (re.sub(r'\D', '', r['เลขภาษี']), txt(r['หลักฐาน']))
+                raw = txt(r['เลขภาษี'])
+                evidence[txt(r['บริษัท'])] = (raw if HCODE.fullmatch(raw) else re.sub(r'\D', '', raw), txt(r['หลักฐาน']))
     vend = []
     companies = sorted({c for (_, c) in pairs if c != '-'})
     for comp in companies:
