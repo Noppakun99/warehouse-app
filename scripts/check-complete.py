@@ -495,8 +495,8 @@ else:
         ok(f'นัดล่วงหน้า {len(later)} รายการ · ใกล้สุด {be(min(later))}')
 
 # 10b) ไลน์กลุ่มจัดซื้อยา — ข้อความที่ยังไม่อ่าน/ยังไม่ลงทะเบียน (user สั่ง 03/12/2569 · สกิล /procurement-line-read)
-#     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569 — ไลน์ PC ส่งออกอัตโนมัติไม่ได้ user ส่งออกเอง)
-head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos · ห้องยา (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
+#     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569 — ไลน์ PC ส่งออกอัตโนมัติไม่ได้ user ส่งออกเอง) · INVS Community (user เพิ่ม 14/12/2569)
+head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos · ห้องยา · INVS Community (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
 try:
     import json, subprocess
     out = subprocess.run([sys.executable, '-B', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '.claude', 'skills',
