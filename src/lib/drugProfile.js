@@ -1095,9 +1095,13 @@ export function returnPolicyLabel(rp) {
     if (rp.status === 'overdue') return until('red', 'พ้นกำหนดคืน')
     return until(rp.status === 'due' ? 'amber' : 'emerald', `คืนได้ภายใน ${rp.daysToDeadline} วัน`)
   }
-  // age_tier: พ้นวันตก tier 100% แล้วแต่ยังคืนได้บางส่วน — วันตก tier ไม่ใช่เส้นตาย จึงไม่แสดงวันที่
-  if (rp.shape === 'age_tier' && rp.status === 'overdue') {
-    return rp.percent > 0 ? plain('orange', `คืนได้ ${rp.percent}%`) : plain('red', 'พ้นกำหนดคืน')
+  // age_tier: อยู่ชั้นต่ำกว่า 100% = ยังคืนได้บางส่วน ถึงวันสิ้นสุดชั้นนั้น (user ตัดสิน 03/12/2569 "คืนได้ 50% ถึง dd/mm")
+  //   "พ้นกำหนดคืน" เฉพาะพ้นทุกชั้นแล้ว (status overdue) — ไม่แสดงวันที่
+  if (rp.shape === 'age_tier') {
+    if (rp.status === 'overdue') return plain('red', 'พ้นกำหนดคืน')
+    if (rp.percent != null && rp.percent < 100 && (rp.status === 'ok' || rp.status === 'due')) {
+      return { tone: rp.status === 'due' ? 'amber' : 'orange', text: `คืนได้ ${rp.percent}%`, dateLabel: rp.deadline ? 'ถึง' : null, date: rp.deadline || null }
+    }
   }
   switch (rp.status) {
     case 'overdue': return until('red', 'พ้นกำหนดคืน')

@@ -290,20 +290,24 @@ export function computeReturnStatusV2({ policy, exp, receiveDate, today, bufferD
     }
 
     case 'age_tier': {
-      // % ตามอายุยาเหลือ ณ วันนี้ (3a) — หา tier ที่ตรงกับ ageMonths ปัจจุบัน
-      const ageMonths = diffDays(exp, today) / 30
-      // ยาหมดอายุแล้ว (ageMonths < 0): age_tier ไม่ครอบหลัง exp → overdue ไม่รับคืน (ต่างจาก after_exp)
-      if (ageMonths < 0) {
-        return { status: 'overdue', deadline: tierDeadline(policy.tiers, exp), daysToDeadline: null,
-          percent: null, needsReview: false, note: 'ยาหมดอายุแล้ว — พ้นสิทธิ์คืนตามอายุ' }
+      // ชั้น % ตามอายุยาเหลือ (3a · ADR-0014 หมวด 3) — พ้นชั้น 100% แล้วยังคืนได้ % ของชั้นถัดไป ไม่ใช่ "พ้นกำหนด"
+      //   deadline = วันสิ้นสุดชั้นปัจจุบัน (exp − ขอบล่างของชั้น · ชั้นล่างสุดไม่มีขอบล่าง = exp)
+      //   overdue = พ้นทุกชั้นแล้วเท่านั้น (แก้ 11/12/2569 — เดิม deadline = วันตกชั้น 100% ทำให้ lot ชั้น 50/25% ขึ้น "พ้นกำหนดคืน")
+      const cur = currentTier(policy.tiers, exp, today)
+      if (!cur) {
+        const last = policy.tiers[policy.tiers.length - 1]
+        return { status: 'overdue', deadline: last ? tierEnd(last, exp) : null, daysToDeadline: null, percent: null,
+          needsReview: false, note: diffDays(exp, today) <= 0 ? 'ยาหมดอายุแล้ว — พ้นสิทธิ์คืนตามอายุ' : 'อายุเหลือต่ำกว่าทุกชั้น — พ้นสิทธิ์คืน' }
       }
-      const tier = tierForAge(policy.tiers, ageMonths)
-      // deadline = วันที่ตกลง tier ต่ำสุด (ขอบล่างของ tier ที่คืนได้ % สูงสุดถัดไป) — เตือนก่อนตก tier
-      const dl = tierDeadline(policy.tiers, exp)
-      const d = dl ? diffDays(dl, today) : null
-      const status = d == null ? 'ok' : d <= 0 ? 'overdue' : d <= bufferDays ? 'due' : 'ok'
-      return { status, deadline: dl, daysToDeadline: d, percent: tier ? tier.percent : null,
-        needsReview: false, note: tier ? `คืนได้ ${tier.percent}% (อายุเหลือ ~${Math.round(ageMonths)} เดือน)` : 'อายุเหลือน้อย — ตรวจ tier' }
+      if (!cur.entered) {
+        // อายุเหลือมากกว่าช่วงที่บริษัทระบุ (เช่น แมคโคร ระบุแค่ "< 6 เดือน → 30%") — ไม่เดา %
+        return { status: 'ok', deadline: null, daysToDeadline: null, percent: null, needsReview: false,
+          note: 'อายุเหลือเกินช่วงที่บริษัทระบุ — ตรวจ tier' }
+      }
+      const dl = tierEnd(cur.tier, exp)
+      const d = diffDays(dl, today)
+      return { status: d <= bufferDays ? 'due' : 'ok', deadline: dl, daysToDeadline: d, percent: cur.tier.percent,
+        needsReview: false, note: `คืนได้ ${cur.tier.percent}% (อายุเหลือ ~${Math.round(diffDays(exp, today) / 30)} เดือน)` }
     }
 
     default: // ambiguous
@@ -311,20 +315,18 @@ export function computeReturnStatusV2({ policy, exp, receiveDate, today, bufferD
   }
 }
 
-// หา tier ที่ ageMonths อยู่ในช่วง [max...min) — tiers เรียง min มาก→น้อยแล้ว
-function tierForAge(tiers, ageMonths) {
-  for (const t of tiers) {
-    const okMin = t.ageMonthsMin == null || ageMonths >= t.ageMonthsMin
-    const okMax = t.ageMonthsMax == null || ageMonths < t.ageMonthsMax
-    if (okMin && okMax) return t
-  }
-  return null
+// วันสิ้นสุดชั้น = exp − ขอบล่าง (อายุเหลือต่ำกว่านี้ = ตกชั้น) · ชั้นไม่มีขอบล่าง = ถึง exp
+function tierEnd(t, exp) {
+  return t.ageMonthsMin == null ? exp : subMonths(exp, t.ageMonthsMin)
 }
 
-// deadline สำหรับ age_tier = วันที่ยาจะ "ตกจาก tier บนสุด" (100%) → เตือนก่อนเสีย %
-//   tier บนสุด (100%) มี ageMonthsMin = ขอบล่าง → deadline = exp − ageMonthsMin
-function tierDeadline(tiers, exp) {
-  const top = tiers.find(t => t.percent === 100) || tiers[0]
-  if (!top || top.ageMonthsMin == null) return null
-  return subMonths(exp, top.ageMonthsMin)
+// ชั้นปัจจุบัน = ชั้นแรก (เรียงอายุมาก→น้อย) ที่ยังไม่สิ้นสุด · entered=false = อายุเหลือยังเกินขอบบนของชั้นนั้น
+//   เทียบเป็นวันที่ด้วย subMonths (ไม่ใช่ วัน/30) ให้ขอบชั้นตรงกับ deadline ที่แสดง · null = พ้นทุกชั้น/หมดอายุแล้ว
+function currentTier(tiers, exp, today) {
+  for (const t of tiers || []) {
+    if (diffDays(tierEnd(t, exp), today) <= 0) continue
+    const entered = t.ageMonthsMax == null || diffDays(today, subMonths(exp, t.ageMonthsMax)) >= 0
+    return { tier: t, entered }
+  }
+  return null
 }

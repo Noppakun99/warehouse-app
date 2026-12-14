@@ -274,6 +274,33 @@ section('Test 7: V2 computeReturnStatusV2')
     assertEq(r.status, 'overdue', 'ยาหมดอายุ age_tier → overdue')
     assertEq(r.percent, null, 'หมดอายุ → percent null (ไม่ใช่ 25%)')
   }
+  // age_tier ชั้นต่ำกว่า 100% = ยังคืนได้ ถึงวันสิ้นสุดชั้น · overdue เฉพาะพ้นทุกชั้น (แก้ 11/12/2569 — DKSH/ดีทแฮล์ม ขึ้น "พ้นกำหนดคืน" ทั้งที่คืนได้ 50/25%)
+  {
+    const p = V('อายุ > 2 ปี → คืน 100%\nอายุ 6 เดือน - 2 ปี → คืน 50%\nอายุ < 6 เดือน → คืน 25%')
+    const iso = (d) => (d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : null)
+    const S = (exp) => { const r = computeReturnStatusV2({ policy: p, exp, today }); return [r.status, r.percent, iso(r.deadline), r.daysToDeadline] }
+    assertEq(JSON.stringify(S(new Date(2028, 0, 1))), JSON.stringify(['ok', 50, '2027-07-01', 385]), 'ชั้น 50% → ok ถึง exp−6 เดือน (เดิม overdue)')
+    assertEq(JSON.stringify(S(new Date(2029, 0, 1))), JSON.stringify(['ok', 100, '2027-01-01', 204]), 'ชั้น 100% → deadline = วันตกชั้น 100% (เหมือนเดิม)')
+    assertEq(JSON.stringify(S(new Date(2028, 6, 15))), JSON.stringify(['due', 100, '2026-07-15', 34]), 'ชั้น 100% ใกล้ตกชั้น ≤ 60 วัน → due')
+    assertEq(JSON.stringify(S(new Date(2026, 8, 1))), JSON.stringify(['ok', 25, '2026-09-01', 82]), 'ชั้น 25% (ไม่มีขอบล่าง) → ถึง exp')
+    assertEq(JSON.stringify(S(new Date(2026, 6, 1))), JSON.stringify(['due', 25, '2026-07-01', 20]), 'ชั้น 25% ใกล้หมดอายุ → due')
+    assertEq(S(new Date(2026, 5, 11))[0], 'overdue', 'วันหมดอายุพอดี = พ้นทุกชั้น → overdue')
+  }
+  // ไบโอฟาร์ม 2 ชั้น + บรรทัด "ไม่รับ"
+  {
+    const p = V('อายุ > 6 เดือน → คืน 100%\nอายุ < 6 เดือน → คืน 50%\nไม่เต็มขวด/กล่อง → ไม่รับเปลี่ยน')
+    const r = computeReturnStatusV2({ policy: p, exp: new Date(2026, 9, 1), today })
+    assertEq(JSON.stringify([r.status, r.percent, r.deadline.getTime()]), JSON.stringify(['ok', 50, new Date(2026, 9, 1).getTime()]), 'ไบโอฟาร์ม < 6 เดือน → 50% ถึง exp (เดิม overdue)')
+  }
+  // แมคโคร ระบุแค่ชั้นล่าง "< 6 เดือน → 30%"
+  {
+    const p = V('อายุยาน้อยกว่า 6 เดือน เปลี่ยนให้ 30%\nยาหมดอายุไม่รับเปลี่ยนคืน')
+    assertEq(p.shape, 'age_tier', 'แมคโคร = age_tier')
+    const far = computeReturnStatusV2({ policy: p, exp: new Date(2027, 5, 1), today })
+    assertEq(JSON.stringify([far.status, far.percent, far.deadline]), JSON.stringify(['ok', null, null]), 'อายุเหลือเกินช่วงที่ระบุ → ok ไม่เดา % (เหมือนเดิม)')
+    const near = computeReturnStatusV2({ policy: p, exp: new Date(2026, 9, 1), today })
+    assertEq(JSON.stringify([near.status, near.percent]), JSON.stringify(['ok', 30]), 'เข้าชั้น < 6 เดือน → 30% ถึง exp')
+  }
   // MAJOR 3 (scrutinize): receive_threshold 1 ปีพอดี (365 วัน) — รับตอน exp−12เดือนพอดี = ขอบ
   {
     const p = V('ไม่รับแลกเปลี่ยนคืน ยกเว้น บ.ส่งยาอายุสั้นต่ำกว่า 1 ปี ยินดีรับแลกเปลี่ยน')

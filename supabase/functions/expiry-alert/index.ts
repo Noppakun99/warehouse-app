@@ -360,18 +360,17 @@ function parseReturnPolicyV2(detail: string): PolicyV2 {
   return { ...empty, differsByItem, needsReview: true };
 }
 
-function tierForAge(tiers: Tier[], ageMonths: number): Tier | null {
-  for (const t of tiers) {
-    const okMin = t.ageMonthsMin == null || ageMonths >= t.ageMonthsMin;
-    const okMax = t.ageMonthsMax == null || ageMonths < t.ageMonthsMax;
-    if (okMin && okMax) return t;
+// ชั้น % ตามอายุยาเหลือ — sync swapPolicy.js (แก้ 11/12/2569: overdue เฉพาะพ้นทุกชั้น · deadline = วันสิ้นสุดชั้นปัจจุบัน)
+function tierEnd(t: Tier, exp: Date): Date {
+  return t.ageMonthsMin == null ? exp : subMonths(exp, t.ageMonthsMin);
+}
+function currentTier(tiers: Tier[], exp: Date, today: Date): { tier: Tier; entered: boolean } | null {
+  for (const t of tiers || []) {
+    if (diffDaysD(tierEnd(t, exp), today) <= 0) continue;
+    const entered = t.ageMonthsMax == null || diffDaysD(today, subMonths(exp, t.ageMonthsMax)) >= 0;
+    return { tier: t, entered };
   }
   return null;
-}
-function tierDeadline(tiers: Tier[], exp: Date): Date | null {
-  const top = tiers.find((t) => t.percent === 100) || tiers[0];
-  if (!top || top.ageMonthsMin == null) return null;
-  return subMonths(exp, top.ageMonthsMin);
 }
 
 // → { status, deadline, daysToDeadline, percent, note } (ตรง computeReturnStatusV2 ใน swapPolicy.js)
@@ -408,13 +407,17 @@ function computeReturnStatusV2(policy: PolicyV2, exp: Date, receiveDate: Date | 
       return { status: mkStatus(dl), deadline: dl, daysToDeadline: d, percent: policy.tiers?.[0]?.percent ?? 100, note: `แจ้งก่อนหมดอายุ ${policy.beforeExpMonths} เดือน` };
     }
     case "age_tier": {
-      const ageMonths = diffDaysD(exp, today) / 30;
-      if (ageMonths < 0) return { status: "overdue", deadline: tierDeadline(policy.tiers, exp), daysToDeadline: null, percent: null, note: "ยาหมดอายุแล้ว — พ้นสิทธิ์คืนตามอายุ" };
-      const tier = tierForAge(policy.tiers, ageMonths);
-      const dl = tierDeadline(policy.tiers, exp);
-      const d = dl ? diffDaysD(dl, today) : null;
-      const status = d == null ? "ok" : d <= 0 ? "overdue" : d <= RETURN_ALERT_BUFFER_DAYS ? "due" : "ok";
-      return { status, deadline: dl, daysToDeadline: d, percent: tier ? tier.percent : null, note: tier ? `คืนได้ ${tier.percent}% (อายุเหลือ ~${Math.round(ageMonths)} เดือน)` : "อายุเหลือน้อย — ตรวจ tier" };
+      const cur = currentTier(policy.tiers, exp, today);
+      if (!cur) {
+        const last = policy.tiers[policy.tiers.length - 1];
+        return { status: "overdue", deadline: last ? tierEnd(last, exp) : null, daysToDeadline: null, percent: null,
+          note: diffDaysD(exp, today) <= 0 ? "ยาหมดอายุแล้ว — พ้นสิทธิ์คืนตามอายุ" : "อายุเหลือต่ำกว่าทุกชั้น — พ้นสิทธิ์คืน" };
+      }
+      if (!cur.entered) return { status: "ok", deadline: null, daysToDeadline: null, percent: null, note: "อายุเหลือเกินช่วงที่บริษัทระบุ — ตรวจ tier" };
+      const dl = tierEnd(cur.tier, exp);
+      const d = diffDaysD(dl, today);
+      return { status: d <= RETURN_ALERT_BUFFER_DAYS ? "due" : "ok", deadline: dl, daysToDeadline: d, percent: cur.tier.percent,
+        note: `คืนได้ ${cur.tier.percent}% (อายุเหลือ ~${Math.round(diffDaysD(exp, today) / 30)} เดือน)` };
     }
     default:
       return nil;
