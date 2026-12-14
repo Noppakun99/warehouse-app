@@ -100,34 +100,29 @@ card ที่แสดงรายละเอียด 1 รายการ (d
 
 **หลักการ:** card `rounded-2xl` + `hover:shadow-md transition` · ไอคอนหัวใน chip สีธีม · กล่องย่อย `rounded-xl` (ไม่ใช่ `-lg`) label `text-[11px] uppercase tracking-wider` value เด่น · กล่องที่มีความหมายพิเศษ (exp ใกล้หมด/บิล) เปลี่ยนสีทั้งกล่อง
 
-### Stat card (สรุปตัวเลข 3 ใบ — gradient + เงามีสี + hero glow)
+### Stat card (สรุปตัวเลข 3 ใบ — ใช้ `Stat` จาก `HistorySummary.jsx` เท่านั้น)
 
-แถบ stat 3 ใบเหนือตาราง (นับ / ปริมาณ / มูลค่า) — **สีทึบ gradient** + **เงามีสีตามการ์ด** (ลอยเด่นสไตล์ dashboard). **ใบที่เป็น theme ของหน้า** (รับ=emerald, เบิก=rose) ทำเป็น hero มี glow มุมบน; อีก 2 ใบคงสีแยกความหมาย (นับ=slate, มูลค่าเงิน=amber)
+**อัปเดต 14/12/2569 (user เลือก):** การ์ดสรุปทั้งแอปใช้ **`Stat`** (named export ใน [HistorySummary.jsx](src/HistorySummary.jsx)) — พื้นสีอ่อนตามความหมาย + ขอบบาง · ชื่อเล็กบน → **ตัวเลขใหญ่ + หน่วยเล็กข้างตัวเลข** → บรรทัดย่อยบอกบริบท · ชิดซ้าย · ธีมมืดมีในตัว · **ห้ามเขียนการ์ดเอง / ห้ามกลับไปใช้ gradient สีทึบ + เงามีสี + glow แบบเดิม** (ตัวอย่างจริง: สรุปหน้าประวัติรับยา/เบิกจ่าย · โมดอลรายงาน 5 แฟ้ม `DmsicReportModal.jsx`)
 
 ```jsx
-<div className="grid grid-cols-3 gap-3">
-  {/* ใบทั่วไป: gradient + เงาสีตามการ์ด */}
-  <div className="bg-gradient-to-br from-slate-600 to-slate-800 rounded-2xl p-3.5 text-center shadow-lg shadow-slate-300/50">
-    <p className="text-2xl font-bold text-white tabular-nums">2,440</p>
-    <p className="text-xs text-slate-300 mt-0.5">จำนวนรายการ</p>
-  </div>
+import { Stat } from './HistorySummary';
 
-  {/* ใบ hero (สีธีมหน้า): + glow มุมบน — ต้อง relative overflow-hidden แล้ววาง <span> radial */}
-  <div className="relative overflow-hidden bg-gradient-to-br from-emerald-400 to-emerald-700 rounded-2xl p-3.5 text-center shadow-lg shadow-emerald-300/60">
-    <span className="pointer-events-none absolute -left-5 -top-8 w-28 h-28 rounded-full bg-white/25 blur-xl" />
-    <p className="relative text-2xl font-bold text-white tabular-nums">792,085</p>
-    <p className="relative text-xs text-emerald-50 mt-0.5">ปริมาณรับรวม</p>
-  </div>
-
-  {/* มูลค่าเงิน = amber เสมอ */}
-  <div className="bg-gradient-to-br from-amber-400 to-amber-600 rounded-2xl p-3.5 text-center shadow-lg shadow-amber-200/60">
-    <p className="text-2xl font-bold text-white tabular-nums">32,372,250</p>
-    <p className="text-xs text-amber-50 mt-0.5">มูลค่ารวม (บาท)</p>
-  </div>
+{/* มือถือ: ใบมูลค่าเต็มแถวบนสุด (col-span-2) — ตัวเลขยาวไม่ขึ้นบรรทัดกลางตัวเลขที่ 375px */}
+<div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+  <Stat tone="amber" className="col-span-2 sm:col-span-1"
+    label="มูลค่ารวมภาษี" value="25,136,923" unit="บาท" sub="เฉลี่ย 19,684 บาท/บิล" />
+  <Stat tone="emerald" label="บิล" value="1,277" unit="บิล" sub="จาก 85 บริษัท" />
+  <Stat label="รายการรับ" value="1,797" unit="รายการ" sub="381 ชนิดยา" />
 </div>
 ```
 
-**หลักการ:** `bg-gradient-to-br from-{c}-400/500 to-{c}-700/800` + `shadow-lg shadow-{c}-300/60` (เงาสีตามการ์ด ไม่ใช่ `shadow-sm` เทา) · `rounded-2xl` · ตัวเลข `tabular-nums` · glow = `<span>` radial `bg-white/25 blur-xl` (ต้อง `relative overflow-hidden` บน card + `relative` บนข้อความ ไม่งั้น glow ทับตัวเลข) · **คงสีแยกความหมาย** — glow ใส่เฉพาะใบ theme หน้า อย่าให้ทุกใบสีเดียวกัน (scan ยาก)
+**props:** `label` · `value` (string จัดรูปแล้ว) · `unit` · `sub` (null = ไม่แสดง) · `tone` = `slate` (ค่าเริ่ม) | `amber` | `emerald` | `rose` · `className`
+**หลักการ:**
+- **มูลค่าเงิน = `amber` เสมอ** · ตัวนับหลักของหน้า = `emerald` · ใบอื่น `slate` · `rose` เฉพาะตัวเลขที่เป็นปัญหาจริง — อย่าให้ทุกใบสีเดียวกัน และอย่าใช้สีเกิน 3 ใบละสี
+- **ทุกใบควรมี `sub`** = ตัวเลขที่ช่วยตีความ (เฉลี่ย · จากกี่บริษัท/กี่รหัส · มูลค่าและ % ของส่วนที่มีปัญหา) — ไม่ใช่คำซ้ำกับ label
+- หน่วยอยู่ใน `unit` ไม่ยัดใน label ("มูลค่า" + unit "บาท" ไม่ใช่ "มูลค่า (บาท)")
+- ตัวเลขใหม่ใน `sub` ที่ต้องคำนวณ → ใส่ใน pure module ที่มี golden test (เช่น `dmsicTotals`) ไม่คำนวณใน JSX ถ้าซับซ้อน
+- แผงสรุปทั้งชุด (หัวพับได้ + อันดับมูลค่าสูงสุด) ของหน้าประวัติ = `<HistorySummary stats lists …/>` default export
 
 ---
 
@@ -508,7 +503,7 @@ card ที่แสดงรายละเอียด 1 รายการ (d
 - ห้ามใช้ arbitrary values เช่น `w-[123px]` ถ้าหลีกเลี่ยงได้
 - ห้ามสร้างไฟล์ `.css` หรือใช้ `<style>` tag ใน component
 - ห้ามใช้ `rounded-md` — ใช้ `rounded-xl` หรือ `rounded-2xl` เท่านั้น (ยกเว้น chip/pill เล็กใช้ `rounded-full`/`rounded-md` ได้)
-- card ข้อมูลปกติใช้ `shadow-sm` — **ยกเว้น stat card / detail card** ที่ตั้งใจให้ลอยเด่น ใช้ `shadow-lg shadow-{สี}-300` (เงามีสี) ได้
+- card ข้อมูลปกติใช้ `shadow-sm` — **ยกเว้น detail card** ที่ตั้งใจให้ลอยเด่น ใช้ `shadow-lg shadow-{สี}-300` (เงามีสี) ได้ · stat card ใช้ `Stat` (พื้นอ่อน ไม่มีเงา)
 - คอลัมน์ตัวเลขในตาราง **ต้องมี `text-right tabular-nums`** ให้เรียงตรงหลัก — อย่าปล่อยเลขลอยไม่จัดหลัก
 - อย่าเอาสไตล์ history-table (header จาง) ไปใช้กับตาราง sticky-column analytics (ต้อง header เข้ม)
 - ห้าม `transition-all` · ห้าม `ease-in` กับการเข้า/ออก · ห้าม animate สิ่งที่กดซ้ำทั้งวัน (§หลักจัดวาง ข้อ 6)

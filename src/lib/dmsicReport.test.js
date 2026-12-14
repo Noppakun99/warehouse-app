@@ -2,6 +2,8 @@
 import {
   HOSP_CODE, deptGroupOf, periodRpt, periodEndDate, formatDateSend, expToText,
   buildInventoryReport, buildDistributionReport,
+  INVENTORY_COLS, DISTRIBUTION_COLS, dmsicSheetRows, sendStamp, dmsicFileName, dmsicTotals,
+  problemCategory, problemDetail, problemHelp, groupProblems, dmsicProblemRows, dmsicLineText, dmsicProblemsHtml,
 } from './dmsicReport.js';
 
 let pass = 0, fail = 0;
@@ -141,6 +143,42 @@ eq('ราคาไม่ตรง + lot มี 2 บริษัท = error ไ
 // แถวเบิกยาเดียวหลายแถวชนปัญหาเดียว → แสดงครั้งเดียวพร้อม count
 const dup = buildDistributionReport({ dispenseRows: [D({ department: 'ห้องผ่าตัด' }), D({ department: 'ห้องผ่าตัด' })], ledgerRows, tpuRows, period: '2026-10', dateSend: SEND });
 eq('problem ซ้ำรวมเป็น count', dup.problems.map(p => p.count), [2]);
+const openDist = buildDistributionReport({ dispenseRows: [D({})], ledgerRows: [L({ status: 'open' })], tpuRows, period: '2026-10', dateSend: SEND });
+eq('แฟ้ม 4 งวดยังไม่ปิด = error', types(openDist.problems), ['error:งวด 2026-10 ยังไม่ปิด (1 แถว)']);
+
+console.log('=== ไฟล์ส่ง PharSend ===');
+const sheet = dmsicSheetRows(inv.rows, INVENTORY_COLS, '20261215093000');
+eq('แถวหัว = ชื่อฟิลด์ PharSend', sheet[0], INVENTORY_COLS);
+eq('แถวข้อมูลครบ', sheet.length, inv.rows.length + 1);
+const numericCols = ['QTY_ONHAND', 'PACK_SIZE', 'PACK_COST', 'VALUE_ONHAND'];
+const wrongType = sheet.slice(1).flatMap(r => r.map((v, i) => [INVENTORY_COLS[i], typeof v]))
+  .filter(([c, t]) => numericCols.includes(c) ? t !== 'number' : t !== 'string');
+eq('ฟิลด์ String เป็น string ทุกเซลล์ · ตัวเลขเป็น number (PharSend GetText)', wrongType, []);
+eq('DATE_SEND ใช้เวลาตอนกดออกไฟล์', sheet[1][INVENTORY_COLS.indexOf('DATE_SEND')], '20261215093000');
+const numLot = dmsicSheetRows([{ ...a1, LOT_NO: 260301, WORKING_CODE: 97 }], INVENTORY_COLS);
+eq('lot/รหัสที่เป็นตัวเลขแปลงเป็น string', [numLot[1][INVENTORY_COLS.indexOf('LOT_NO')], numLot[1][1]], ['260301', '97']);
+const dSheet = dmsicSheetRows(dist.rows, DISTRIBUTION_COLS);
+eq('แฟ้ม 4 DIS_DEPT_GROUP/PERIOD_RPT เป็น string · QTY_DIS number',
+  [typeof dSheet[1][DISTRIBUTION_COLS.indexOf('DIS_DEPT_GROUP')], typeof dSheet[1][DISTRIBUTION_COLS.indexOf('PERIOD_RPT')], typeof dSheet[1][DISTRIBUTION_COLS.indexOf('QTY_DIS')]],
+  ['string', 'string', 'number']);
+eq('sendStamp', sendStamp('20270105080309'), '5.1.70');
+eq('ชื่อไฟล์แฟ้ม 5', dmsicFileName('INVENTORY', '2026-12', '20270105080309'), '5.Inventory_งวด2026-12_ออก5.1.70.xlsx');
+eq('ชื่อไฟล์แฟ้ม 4', dmsicFileName('DISTRIBUTION', '2026-12', '20270105080309'), '4.Distribution_งวด2026-12_ออก5.1.70.xlsx');
+eq('totals แฟ้ม 5 (TPU 99 = Dexa 750 + เถาเอ็นอ่อน 600)', dmsicTotals('INVENTORY', inv.rows), { rows: 4, value: 4670, tpu99: 2, tpu99Value: 1350, codes: 3, deptGroups: 0 });
+eq('totals แฟ้ม 4 นับกลุ่มหน่วยเบิก 1/2/3/9', [dmsicTotals('DISTRIBUTION', dist.rows).codes, dmsicTotals('DISTRIBUTION', dist.rows).deptGroups], [1, 4]);
+eq('problemCategory ตัดวงเล็บท้าย', problemCategory('หน่วยงานไม่อยู่ในตารางกลุ่มหน่วยเบิก (ห้องผ่าตัด)'), 'หน่วยงานไม่อยู่ในตารางกลุ่มหน่วยเบิก');
+eq('problemDetail วงเล็บท้าย', [problemDetail('เทียบ BASE_UNIT ไม่ได้ (หน่วยย่อย "เม็ด")'), problemDetail('ไม่มี Lot')], ['หน่วยย่อย "เม็ด"', '']);
+eq('problemHelp หัวข้อภาษาคน', [problemHelp('เทียบ BASE_UNIT ไม่ได้').title, problemHelp('งวด 2026-10 ยังไม่ปิด').title, problemHelp('อะไรใหม่').title],
+  ['ไม่รู้หน่วยนับมาตรฐาน (BASE_UNIT)', 'งวดยังไม่ปิด', 'อะไรใหม่']);
+const groups = groupProblems(inv.problems);
+eq('ทุกกลุ่มของชุดทดสอบมีหัวข้อ+สิ่งที่ต้องทำ', groups.every(g => g.title && g.action), true);
+eq('กลุ่มปัญหา: ต้องแก้ขึ้นก่อน เตือนท้ายสุด', groups.map(g => g.level), ['error', 'error', 'error', 'error', 'warn']);
+eq('กลุ่ม TPU 99 รวม 2 รายการ', groups.find(g => g.level === 'warn').items.length, 2);
+eq('ไฟล์ปัญหา หัว + 6 แถว', [dmsicProblemRows(inv.problems).length, dmsicProblemRows(inv.problems)[0][0]], [7, 'ระดับ']);
+const line = dmsicLineText({ file: 'INVENTORY', periodText: 'ต.ค. 2569', rows: inv.rows, problems: inv.problems }).split('\n');
+eq('ข้อความไลน์ 2 บรรทัดแรก', line.slice(0, 2), ['รายงาน 5 แฟ้ม DMSIC — แฟ้ม 5 คงคลัง (INVENTORY) งวด ต.ค. 2569', '4 แถว · มูลค่า 4,670.00 บาท · TPU 99 = 2 แถว']);
+eq('ข้อความไลน์ ไม่มีปัญหา', dmsicLineText({ file: 'INVENTORY', periodText: 'ต.ค. 2569', rows: [], problems: [] }).split('\n').pop(), 'ไม่มีปัญหา พร้อมส่ง');
+eq('ใบพิมพ์ escape HTML', dmsicProblemsHtml({ file: 'INVENTORY', periodText: 'x', rows: [], problems: [{ level: 'error', type: 'a<b', drug_name: '<script>' }] }).includes('&lt;script&gt;'), true);
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 if (fail) process.exit(1);

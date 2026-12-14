@@ -13,7 +13,8 @@ const TONE = {
 
 const fmtNum = (v) => Math.round(Number(v) || 0).toLocaleString();
 
-function Stat({ label, value, unit, sub, tone = 'slate', className = '' }) {
+// ใช้ร่วมกับโมดอลรายงาน 5 แฟ้ม (DmsicReportModal) — การ์ดสรุปหน้าตาเดียวกันทั้งแอป
+export function Stat({ label, value, unit, sub, tone = 'slate', className = '' }) {
   return (
     <div className={`rounded-xl border px-3.5 py-3 min-w-0 ${TONE[tone]} ${className}`}>
       <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</div>

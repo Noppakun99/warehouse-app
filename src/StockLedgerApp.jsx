@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Layers, Upload, Lock, Unlock, RefreshCw, X, AlertTriangle, Search, PlusCircle, FileDown,
-  ChevronUp, ChevronDown, ChevronsUpDown,
+  ChevronUp, ChevronDown, ChevronsUpDown, FileSpreadsheet,
 } from 'lucide-react';
 import {
   fetchLedgerPeriod, fetchLatestLedgerPeriod, bulkInsertLedgerRows,
@@ -15,6 +15,7 @@ import BackButton from './BackButton';
 import UploadSuccessModal from './UploadSuccessModal';
 import Toast from './Toast';
 import ConfirmModal from './ConfirmModal';
+import DmsicReportModal from './DmsicReportModal';
 
 const fmtBaht = (n) => new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 const fmtNum = (n) => new Intl.NumberFormat('th-TH').format(n || 0);
@@ -332,6 +333,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [successPopup, setSuccessPopup] = useState(null); // { message, fileName } — popup ยืนยันหลังนำเข้างวดเสร็จ
+  const [dmsicOpen, setDmsicOpen] = useState(false); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
 
   const isAdmin = auth?.role === 'admin';
 
@@ -462,8 +464,14 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
               <p className="text-xs text-slate-400 dark:text-slate-500">มูลค่าคงคลัง · นำเข้า master รายเดือน · ADR-0007</p>
             </button>
           </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {period && (
+              <button onClick={() => setDmsicOpen(true)} className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-800/60 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-teal-700 dark:text-teal-300 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
+                <FileSpreadsheet size={14} /> รายงาน 5 แฟ้ม
+              </button>
+            )}
           {isAdmin && (
-            <div className="flex items-center gap-2 flex-wrap">
+            <>
               {period && rows.length > 0 && (
                 <button onClick={handleExport} className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
                   <FileDown size={14} /> ส่งบัญชี (Excel)
@@ -487,8 +495,9 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
                   <Unlock size={14} /> ปลดล็อกงวด
                 </button>
               )}
-            </div>
+            </>
           )}
+          </div>
         </div>
       </div>
 
@@ -631,6 +640,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
         onClose={() => setSuccessPopup(null)}
       />
       <SeedModal open={seedOpen} onClose={() => setSeedOpen(false)} onSeeded={onSeeded} auth={auth} />
+      {period && <DmsicReportModal open={dmsicOpen} onClose={() => setDmsicOpen(false)} auth={auth} defaultPeriod={period} onMessage={setMsg} />}
       <AdjustModal open={adjustOpen} period={period} onClose={() => setAdjustOpen(false)} onAdded={onAdjustAdded} auth={auth} />
     </div>
   );

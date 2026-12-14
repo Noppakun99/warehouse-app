@@ -182,6 +182,8 @@ export function buildInventoryReport({ ledgerRows, tpuRows, taxRows, period, dat
 export function buildDistributionReport({ dispenseRows, ledgerRows, tpuRows, period, dateSend }) {
   const problems = []
   const tpus = tpuIndex(tpuRows)
+  const open = (ledgerRows || []).filter(r => r.status !== 'closed').length
+  if (open > 0) problems.push({ level: 'error', file: 'DISTRIBUTION', type: `งวด ${period} ยังไม่ปิด (${open} แถว)` })
   const byKey = new Map()
   const byLot = new Map()
   for (const led of ledgerRows || []) {
@@ -239,6 +241,159 @@ export function buildDistributionReport({ dispenseRows, ledgerRows, tpuRows, per
   }))
   rows.sort((a, b) => a.WORKING_CODE.localeCompare(b.WORKING_CODE) || a.DIS_DEPT_GROUP.localeCompare(b.DIS_DEPT_GROUP))
   return { rows, problems: dedupeProblems(problems) }
+}
+
+// ── ไฟล์ส่ง PharSend (แกะโปรแกรม V1.3 14/12/2569 — Desktop\ยอดคงคลัง\INVS\06_โปรแกรมส่ง_PharSend\_PharSend_ทำงานอย่างไร.md)
+// อ่านชีทแรก · หัวคอลัมน์ต้องตรงชื่อเป๊ะ · ฟิลด์ String อ่านด้วย GetText() → เซลล์ตัวเลขในคอลัมน์ข้อความ = "ประเภทข้อมูลไม่ตรงกับแฟ้มมาตรฐาน"
+// Int32 ทศนิยมถูกปัดเงียบ · เซลล์ Int32 ว่าง = 0 เงียบ → จึงต้องเป็น problem error ในตัวคำนวณ ไม่ใช่ปล่อยให้โปรแกรมปัด
+export const INVENTORY_COLS = ['HOSP_CODE', 'WORKING_CODE', 'TRADE_NAME', 'TPUID', 'VENDOR_NAME', 'VENDOR_TAX_ID', 'QTY_ONHAND',
+  'PACK_SIZE', 'BASE_UNIT', 'PACK_COST', 'VALUE_ONHAND', 'LOT_NO', 'EXPIRE_DATE', 'DATE_ONHAND', 'DATE_SEND']
+export const DISTRIBUTION_COLS = ['HOSP_CODE', 'WORKING_CODE', 'TRADE_NAME', 'TPUID', 'QTY_DIS', 'PACK_SIZE', 'BASE_UNIT', 'VALUE',
+  'DIS_DEPT_GROUP', 'PERIOD_RPT', 'DATE_SEND']
+const NUMBER_FIELDS = new Set(['QTY_ONHAND', 'PACK_SIZE', 'PACK_COST', 'VALUE_ONHAND', 'QTY_DIS', 'VALUE'])
+
+/** แถวรายงาน → array-of-arrays สำหรับชีทแรก: หัว = ชื่อฟิลด์ · ฟิลด์ตัวเลขเป็น number · ที่เหลือเป็น string เสมอ (เซลล์ข้อความ) */
+export function dmsicSheetRows(rows, cols, dateSend) {
+  return [cols, ...(rows || []).map(r => cols.map(c => {
+    const v = c === 'DATE_SEND' && dateSend ? dateSend : r[c]
+    return NUMBER_FIELDS.has(c) ? num(v) : String(v ?? '')
+  }))]
+}
+
+/** 'YYYYMMDDHHMMSS' → 'ว.ด.ปป' (พ.ศ. 2 หลัก) สำหรับชื่อไฟล์ — ตามชื่อไฟล์ที่สคริปต์เดิมออก */
+export function sendStamp(dateSend) {
+  const m = /^(\d{4})(\d{2})(\d{2})/.exec(String(dateSend))
+  return m ? `${Number(m[3])}.${Number(m[2])}.${(Number(m[1]) + 543) % 100}` : ''
+}
+
+/** ชื่อไฟล์ส่ง — 5.Inventory_งวด2026-12_ออก5.1.70.xlsx / 4.Distribution_… */
+export function dmsicFileName(file, period, dateSend) {
+  const name = file === 'DISTRIBUTION' ? '4.Distribution' : '5.Inventory'
+  return `${name}_งวด${period}_ออก${sendStamp(dateSend)}.xlsx`
+}
+
+/** สรุปยอดของไฟล์ที่จะส่ง */
+export function dmsicTotals(file, rows) {
+  const valueKey = file === 'DISTRIBUTION' ? 'VALUE' : 'VALUE_ONHAND'
+  const list = rows || []
+  const sum = (rs) => round2(rs.reduce((s, r) => s + num(r[valueKey]), 0))
+  const tpu99Rows = list.filter(r => r.TPUID === TPU_NOT_FOUND)
+  return {
+    rows: list.length,
+    value: sum(list),
+    tpu99: tpu99Rows.length,
+    tpu99Value: sum(tpu99Rows),
+    codes: new Set(list.map(r => r.WORKING_CODE)).size,
+    deptGroups: file === 'DISTRIBUTION' ? new Set(list.map(r => r.DIS_DEPT_GROUP).filter(Boolean)).size : 0,
+  }
+}
+
+/** ประเภทปัญหาไม่รวมรายละเอียดในวงเล็บท้าย — "หน่วยงานไม่อยู่ใน…(ห้องผ่าตัด)" → "หน่วยงานไม่อยู่ใน…" */
+export const problemCategory = (type) => clean(type).replace(/\s*\([^()]*\)$/, '')
+
+/** รายละเอียดในวงเล็บท้าย — "เทียบ BASE_UNIT ไม่ได้ (หน่วยย่อย "เม็ด")" → 'หน่วยย่อย "เม็ด"' */
+export const problemDetail = (type) => (/\(([^()]*)\)$/.exec(clean(type)) || [])[1] || ''
+
+// หัวกลุ่มภาษาคน + สิ่งที่ต้องทำ (ui-style-guide §7 ห้ามใช้ข้อความดิบเป็นหัวข้อ) — จับด้วยคำขึ้นต้นของ category
+const PROBLEM_HELP = [
+  ['เทียบ BASE_UNIT ไม่ได้', 'ไม่รู้หน่วยนับมาตรฐาน (BASE_UNIT)', 'เติมหน่วยนับในตาราง TPU ของคู่ยา-บริษัทนี้'],
+  ['ไม่มีเลขผู้เสียภาษีบริษัท', 'บริษัทยังไม่มีเลขผู้เสียภาษี', 'ขอเลขจากใบกำกับภาษี แล้วเติมตารางเลขภาษีบริษัท'],
+  ['ไม่มี Lot', 'ไม่มีเลข Lot', 'แก้ Lot ใน Master แล้วนำเข้างวดใหม่'],
+  ['ไม่มีบริษัท', 'ไม่มีชื่อบริษัท', 'แก้บริษัทใน Master แล้วนำเข้างวดใหม่'],
+  ['ไม่มีวันหมดอายุ', 'ไม่มีวันหมดอายุ', 'แก้วันหมดอายุใน Master แล้วนำเข้างวดใหม่'],
+  ['ไม่มี PACK_SIZE', 'ไม่มีขนาดบรรจุ', 'แก้ขนาดบรรจุใน Master แล้วนำเข้างวดใหม่'],
+  ['PACK_SIZE เป็นทศนิยม', 'ขนาดบรรจุเป็นทศนิยม', 'แก้ขนาดบรรจุใน Master เป็นจำนวนเต็ม (PharSend ปัดเศษทิ้ง)'],
+  ['ยอดคงคลังเป็นทศนิยม', 'ยอดคงคลังเป็นทศนิยม', 'ตรวจยอดคงเหลือใน Master (PharSend ปัดเศษทิ้ง)'],
+  ['งวด ', 'งวดยังไม่ปิด', 'ล็อกงวดก่อนออกไฟล์ส่งจริง'],
+  ['หน่วยงานไม่อยู่ในตารางกลุ่มหน่วยเบิก', 'หน่วยงานยังไม่มีกลุ่มหน่วยเบิก', 'แจ้งผู้ดูแลระบบเพิ่มหน่วยงานในตารางกลุ่มหน่วยเบิก'],
+  ['ไม่พบแถวบัญชีในงวด', 'แถวเบิกไม่ตรงทะเบียนคงคลัง', 'ตรวจชนิดรายการ/ราคาของแถวเบิกกับ Master'],
+  ['ไม่พบ TPU', 'ไม่พบรหัส TPU — ส่งเป็น 99', 'ส่งได้ · ขอเอกสาร (บิล/COA) จากบริษัทแล้วเติมตาราง TPU'],
+]
+/** category → { title, action } · ไม่รู้จัก = ใช้ category เป็นหัวข้อ */
+export function problemHelp(category) {
+  const h = PROBLEM_HELP.find(([prefix]) => clean(category).startsWith(prefix))
+  return h ? { title: h[1], action: h[2] } : { title: clean(category), action: '' }
+}
+
+/** problems → กลุ่มตามระดับ + ประเภท · ต้องแก้ก่อนส่งขึ้นก่อน แล้วเรียงจำนวนมากก่อน */
+export function groupProblems(problems) {
+  const map = new Map()
+  for (const p of problems || []) {
+    const category = problemCategory(p.type)
+    const k = `${p.level}|${category}`
+    if (!map.has(k)) map.set(k, { key: k, level: p.level, category, ...problemHelp(category), items: [] })
+    map.get(k).items.push(p)
+  }
+  return [...map.values()].sort((a, b) =>
+    (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1) || b.items.length - a.items.length || a.category.localeCompare(b.category, 'th'))
+}
+
+const LEVEL_TH = { error: 'ต้องแก้ก่อนส่ง', warn: 'เตือน (ส่งได้)' }
+export const problemLevelLabel = (level) => LEVEL_TH[level] || level
+
+/** รายการปัญหา → array-of-arrays (ไฟล์ปัญหาแยก ไม่ใช่ไฟล์ส่ง) */
+export function dmsicProblemRows(problems) {
+  const head = ['ระดับ', 'ปัญหา', 'รหัส', 'รายการยา', 'Lot', 'บริษัท', 'หน่วยงาน', 'จำนวนแถว']
+  const body = groupProblems(problems).flatMap(g => g.items.map(p => [
+    problemLevelLabel(p.level), clean(p.type), clean(p.drug_code), clean(p.drug_name), clean(p.lot), clean(p.company), clean(p.department), p.count || 1,
+  ]))
+  return [head, ...body]
+}
+
+const fmt2 = (v) => num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const FILE_TH = { INVENTORY: 'แฟ้ม 5 คงคลัง (INVENTORY)', DISTRIBUTION: 'แฟ้ม 4 การจ่าย (DISTRIBUTION)' }
+
+/** ข้อความไลน์สรุปก่อนส่ง (ให้หัวหน้าดู) — บรรทัด 1 หัวเรื่อง · บรรทัด 2 ยอด · ต่อด้วยปัญหาตามกลุ่ม */
+export function dmsicLineText({ file, periodText, rows, problems }) {
+  const t = dmsicTotals(file, rows)
+  const groups = groupProblems(problems)
+  const lines = [
+    `รายงาน 5 แฟ้ม DMSIC — ${FILE_TH[file] || file} งวด ${periodText}`,
+    `${t.rows.toLocaleString('en-US')} แถว · มูลค่า ${fmt2(t.value)} บาท · TPU 99 = ${t.tpu99} แถว`,
+  ]
+  for (const level of ['error', 'warn']) {
+    const gs = groups.filter(g => g.level === level)
+    if (!gs.length) continue
+    lines.push('', `${problemLevelLabel(level)} ${gs.reduce((s, g) => s + g.items.length, 0)} รายการ`)
+    for (const g of gs) lines.push(`- ${g.title} ${g.items.length}`)
+  }
+  if (!groups.length) lines.push('', 'ไม่มีปัญหา พร้อมส่ง')
+  return lines.join('\n')
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
+/** ใบพิมพ์รายการปัญหา (HTML เต็มหน้า → openPrintView) */
+export function dmsicProblemsHtml({ file, periodText, rows, problems, hospitalName = '' }) {
+  const t = dmsicTotals(file, rows)
+  const groups = groupProblems(problems)
+  const body = groups.map(g => `<tr class="grp"><td colspan="5">${esc(problemLevelLabel(g.level))} · ${esc(g.title)} (${g.items.length})${g.action ? `<span class="sm">${esc(g.action)}</span>` : ''}</td></tr>`
+    + g.items.map(p => `<tr><td>${esc(p.drug_code)}</td><td>${esc(p.drug_name)}<span class="sm">${esc(p.type)}</span></td><td>${esc(p.lot)}</td><td>${esc(p.company || p.department)}</td><td class="r">${p.count || 1}</td></tr>`).join('')).join('')
+  const title = `รายการปัญหา ${FILE_TH[file] || file} งวด ${periodText}`
+  return `<!DOCTYPE html><html lang="th"><head>
+<meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>${esc(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet"/>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Sarabun', sans-serif; font-size: 13px; color: #1e293b; background: #fff; padding: 14px 20px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page { size: A4 portrait; margin: 10mm; }
+  h1 { font-size: 18px; font-weight: 700; text-align: center; }
+  .sub { text-align: center; font-size: 12.5px; color: #334155; margin: 2px 0 8px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  th { background: #e2e8f0; padding: 5px; border: 1px solid #000; font-size: 12.5px; }
+  td { padding: 4px 6px; border: 1px solid #64748b; vertical-align: top; overflow-wrap: anywhere; }
+  td.r { text-align: right; } .sm { display: block; font-size: 11px; color: #475569; }
+  tr.grp td { background: #f1f5f9; font-weight: 700; border: 1px solid #000; }
+  col.w-code { width: 70px; } col.w-lot { width: 90px; } col.w-co { width: 170px; } col.w-n { width: 40px; }
+  @media print { body { padding: 0; } thead { display: table-header-group; } tr { page-break-inside: avoid; } }
+</style></head><body>
+<h1>${esc(title)}</h1>
+<div class="sub">${esc(hospitalName)} · ${t.rows.toLocaleString('en-US')} แถว · มูลค่า ${fmt2(t.value)} บาท · TPU 99 = ${t.tpu99} แถว</div>
+<table><colgroup><col class="w-code"/><col/><col class="w-lot"/><col class="w-co"/><col class="w-n"/></colgroup>
+<thead><tr><th>รหัส</th><th>รายการยา · ปัญหา</th><th>Lot</th><th>บริษัท / หน่วยงาน</th><th>แถว</th></tr></thead>
+<tbody>${body || '<tr><td colspan="5">ไม่มีปัญหา พร้อมส่ง</td></tr>'}</tbody></table>
+</body></html>`
 }
 
 // problem ซ้ำ (แถวเบิกหลายแถวของยา/lot เดียวกันชนปัญหาเดียวกัน) → แสดงครั้งเดียว พร้อมจำนวนครั้ง

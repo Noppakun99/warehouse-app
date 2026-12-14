@@ -504,13 +504,15 @@ const dispenseOrdered = (select, f) => dispenseQuery(select, f)
   .order('dispense_date', { ascending: false }).order('id', { ascending: false })
 
 /** ทุกแถวที่ตรงตัวกรอง (แบ่งหน้าข้าม 1,000 แถว Rule #2) เรียงวันล่าสุดก่อน
- *  error กลางทาง = คืนเท่าที่ได้ ไม่ throw (พฤติกรรมเดิมของหน้า) */
-export async function fetchAllDispenseLogs(f = {}, select = '*') {
+ *  error กลางทาง = คืนเท่าที่ได้ ไม่ throw (พฤติกรรมเดิมของหน้า)
+ *  strict = throw แทน — ใช้เมื่อข้อมูลขาดแล้วผลผิดเงียบ (ไฟล์ส่ง DMSIC แฟ้ม 4) */
+export async function fetchAllDispenseLogs(f = {}, select = '*', { strict = false } = {}) {
   if (!supabase) return []
   const PAGE = 1000
   let all = []
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await dispenseOrdered(select, f).range(from, from + PAGE - 1)
+    if (error && strict) throw error
     if (error || !data || data.length === 0) break
     all = all.concat(data)
     if (data.length < PAGE) break

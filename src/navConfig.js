@@ -78,7 +78,7 @@ export const NAV_GROUPS = [
       {
         key: 'system', icon: Settings2, title: 'ตั้งค่าและดูแลระบบ', c: 'slate', roles: ['staff', 'admin'],
         children: [
-          { page: 'ledger',   icon: Layers,         title: 'ทะเบียนคงคลัง',   c: 'teal',  roles: ['admin'] },
+          { page: 'ledger',   icon: Layers,         title: 'ทะเบียนคงคลัง',   c: 'teal',  roles: ['staff', 'admin'] }, // staff ดู + ออกไฟล์ 5 แฟ้ม · นำเข้า/ล็อกงวด = admin
           { page: 'holiday',  icon: CalendarDays,   title: 'ปฏิทินคลังยา',    c: 'sky',   roles: ['admin'] },
           // งานค้างจากไลน์ — **admin เท่านั้น** (เนื้อหาเป็นบทสนทนาภายในของหัวหน้ากับเจ้าหน้าที่ ดู ADR-0022)
           { page: 'linetask', icon: MessageSquare,  title: 'งานค้างจากไลน์', c: 'teal',  roles: ['admin'] },
