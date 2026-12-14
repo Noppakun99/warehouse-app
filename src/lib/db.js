@@ -4350,6 +4350,7 @@ export async function fetchLedgerPeriod(period) {
       .from('stock_ledger')
       .select('*')
       .eq('period', period)
+      .order('id') // แบ่งหน้าต้องมีลำดับตายตัว ไม่งั้นแถวซ้ำ/หายระหว่างหน้าได้ (งวดละ ~1,500 แถว · ไฟล์ส่ง DMSIC อ่านจากที่นี่)
       .range(off, off + 1000 - 1)
     if (error) throw error
     if (!data || data.length === 0) break

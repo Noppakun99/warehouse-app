@@ -32,6 +32,10 @@
 | แก้ไข/ลบ (Receive/Dispense) | ✗ | ✗ | ✓ |
 | แก้ไขใบเบิกตัวเอง (Requisition History) | ✗ | — | — |
 | ลบ blank rows (Receive) | ✗ | ✗ | ✓ |
+| ทะเบียนคงคลัง: ดู + ออกไฟล์รายงาน 5 แฟ้ม DMSIC | ✗ | ✓ | ✓ |
+| ทะเบียนคงคลัง: นำเข้างวด / ปิด-เปิดงวด | ✗ | ✗ | ✓ |
+
+> ทะเบียนคงคลังเปิดให้ staff 14/12/2569 (ADR-0031 ข้อ 5) — `navConfig.js` `roles` และ `GRANTABLE_SYSTEMS.defaultRoles` ของ `ledger` = `['staff','admin']` ตรงกัน (Critical Rule #23) · ปุ่ม admin จำกัดด้วย `isAdmin` ในหน้า
 
 ## displayName Pattern
 
