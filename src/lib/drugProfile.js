@@ -10,6 +10,7 @@
 import { computeStats, fmtCoverage, thaiMonthLabel } from './reorder.js'
 import { computeReturnStatus, parseReturnPolicyV2, computeReturnStatusV2 } from './swapPolicy.js'
 import { isUsageRow } from '../../supabase/functions/_shared/usageRow.js'
+import { DRUG_SYNONYMS, normDrugText } from './drugSearchText.js'
 
 const toNum = (v) => parseFloat(String(v ?? '0').replace(/,/g, '')) || 0
 
@@ -187,11 +188,12 @@ export function buildSearchIndex(rows = []) {
   }))
 }
 
-// ค้นชื่อ/รหัส/lot — อันดับ: รหัสตรงตัว > ชื่อขึ้นต้น > รหัสขึ้นต้น > ชื่อมีคำ > lot ตรงตัว > lot มีคำ
+// ค้นชื่อ/รหัส/lot — อันดับ: รหัสตรงตัว > ชื่อขึ้นต้น > รหัสขึ้นต้น > ชื่อมีคำ > ชื่อเรียกอื่น (DRUG_SYNONYMS เช่น tnk · syr→ml ต้องไม่แย่งที่ยาน้ำชื่อมี syr) > lot ตรงตัว > lot มีคำ
 // lot ต้องพิมพ์ ≥ 3 ตัว (ตัวเลข 1–2 หลักตรงกับ lot แทบทุกตัว — ผลเกลื่อน)
 export function searchDrugs(index = [], q, limit = 8) {
   const nq = normSearch(q)
   if (!nq) return []
+  const syn = DRUG_SYNONYMS[normDrugText(q)]
   const out = []
   for (const d of index) {
     let score = -1, lot = null
@@ -199,6 +201,7 @@ export function searchDrugs(index = [], q, limit = 8) {
     else if (d._name.startsWith(nq)) score = 1
     else if (d._code.startsWith(nq)) score = 2
     else if (d._name.includes(nq)) score = 3
+    else if (syn && syn.some(s => normDrugText(d.name).includes(s))) score = 3.5
     else if (nq.length >= 3) {
       const exact = d.lots.find(l => normSearch(l) === nq)
       const part = exact || d.lots.find(l => normSearch(l).includes(nq))
@@ -931,7 +934,7 @@ export function buildCompanyPolicyIndex({ inventoryRows = [], receiveRows = [], 
 }
 
 // คำที่คนในคลังพิมพ์ ≠ ชื่อในระบบ (ชื่อจริงตรวจจาก DB แล้ว 10/11/2569) · key = ตัวพิมพ์เล็ก ตัดช่องว่าง/จุด
-const DRUG_ALIAS = { clexane: 'enoxaparin', vitk: 'phytonadione', vitamink: 'phytonadione', d5s5: 'd-5-s', gemotran: 'tranexamic' }
+const DRUG_ALIAS = { clexane: 'enoxaparin', vitk: 'phytonadione', vitamink: 'phytonadione', d5s5: 'd-5-s', gemotran: 'tranexamic', tnk: 'tenecteplase' }
 const COMPANY_ALIAS = { gpo: 'องค์การเภสัชกรรม', อภ: 'องค์การเภสัชกรรม', lbs: 'แอล.บี.เอส.', dksh: 'ดีเคเอสเอช', atlantic: 'แอตแลนติค' }
 const aliasKey = (q) => String(q || '').toLowerCase().replace(/[\s.]/g, '')
 

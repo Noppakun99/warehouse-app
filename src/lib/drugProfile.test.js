@@ -92,6 +92,20 @@ section('ค้นหายา')
   assertEq(searchDrugs(index, '26').length, 0, 'lot ต้องพิมพ์ ≥ 3 ตัว')
   assertEq(searchDrugs(index, 'para cet')[0]?.code, '1001', 'ไม่สนช่องว่าง')
   assertEq(searchDrugs(index, '   ').length, 0, 'คำค้นว่าง = ไม่มีผล')
+  const tnk = buildSearchIndex([
+    { code: '108', name: 'Tenecteplase 25 mg powder for solution for injection', lot: '-', qty: 0 },
+    { code: '1690063', name: 'Tenecteplase 8000unit powder for solution for injection', lot: '-', qty: 0 },
+    { code: '5005', name: 'TNKase test', lot: '-', qty: 0 },
+  ])
+  assertDeep(searchDrugs(tnk, 'TNK').map(r => r.code), ['5005', '108', '1690063'], 'ชื่อเรียกอื่น tnk → Tenecteplase (ช่องค้นหารวม · 14/12/2569) · ชื่อขึ้นต้นตรงมาก่อน')
+  assertDeep(searchDrugs(tnk, 'tnk 25').length, 0, 'ชื่อเรียกอื่นใช้ทั้งคำค้นเท่านั้น (เหมือน matchDrugQuery คะแนน 0)')
+  const syr = buildSearchIndex([
+    { code: '7001', name: 'Amikacin 500mg/2ml injection', lot: 'A1', qty: 10 },
+    { code: '7002', name: 'Bromhexine syr 60 ml', lot: 'B1', qty: 0 },
+    { code: '7003', name: 'Ceftriaxone 1g/10ml injection', lot: 'C1', qty: 5 },
+  ])
+  assertEq(searchDrugs(syr, 'syr')[0]?.code, '7002', 'syr: ยาน้ำชื่อมี syr มาก่อนยา ml ที่มีของ (synonym ได้คะแนนรองชื่อมีคำ · scrutinize 14/12/2569)')
+  assertDeep(searchDrugs(syr, 'syr').map(r => r.code), ['7002', '7001', '7003'], 'syr: ยา ml ตามมาหลังยาน้ำ')
 }
 
 section('ช่องค้นหา: เลขบิล / PO')
