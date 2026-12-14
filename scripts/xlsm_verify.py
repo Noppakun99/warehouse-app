@@ -178,7 +178,8 @@ def remap(cells, sn, inserted, inv, tr, values=None):
 
 
 def check_inserted(sn, new_f, fb_raw, boxes_w, want):
-    """แถวแทรก: ค่าคงที่ต้องอยู่ในแผน · สูตรต้องเท่าสูตรแถวบน (ใน work) เลื่อนลง 1 แถว = copy Formula2R1C1 จากแถวต้นแบบ"""
+    """แถวแทรก: ค่าคงที่ต้องอยู่ในแผน · สูตรต้องเท่าสูตรแถวบนที่ใกล้ที่สุดที่เป็นสูตร (ใน work) เลื่อนมาแถวนี้
+    = copy Formula2R1C1 จากแถวต้นแบบ — ข้ามแถวบนที่ช่องนั้นถูกพิมพ์ทับเป็นค่า (เช่น รับยา 3315 Speeda AB/AD 11/12/2569)"""
     bad, derived = [], Counter()
     for (r, c), v in sorted(new_f.items()):
         col = get_column_letter(c)
@@ -186,16 +187,17 @@ def check_inserted(sn, new_f, fb_raw, boxes_w, want):
         if addr in want:
             continue
         if is_formula(v):
-            above = fb_raw.get((r - 1, c))
+            ra, above = next(((x, fb_raw.get((x, c))) for x in range(r - 1, max(r - 21, 1), -1)
+                              if is_formula(fb_raw.get((x, c)))), (r - 1, fb_raw.get((r - 1, c))))
             if is_formula(above):
                 try:
-                    exp = Translator(ftext(above), origin=f'{col}{r - 1}').translate_formula(addr)
+                    exp = Translator(ftext(above), origin=f'{col}{ra}').translate_formula(addr)
                 except Exception:
                     exp = None
                 if exp == ftext(v):
                     derived[col] += 1
                     continue
-            bad.append(f'{addr} แถวแทรก สูตรไม่เท่าแถวบน {ftext(v)!r:.120} (แถวบน {ftext(above)!r:.120})')
+            bad.append(f'{addr} แถวแทรก สูตรไม่เท่าแถวบน {ftext(v)!r:.120} (แถว {ra} {ftext(above)!r:.120})')
         elif any(r1 <= r <= r2 and c1 <= c <= c2 for r1, c1, r2, c2 in boxes_w):
             derived[col + '(spill)'] += 1
         else:
