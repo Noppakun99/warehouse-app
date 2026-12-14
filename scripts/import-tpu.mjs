@@ -61,13 +61,21 @@ const taxAll = readCsv(TAX_CSV)
 const bad = []
 const tpuRows = []
 const seen = new Set()
+// BASE_UNIT ยาสมุนไพร TTMT (user ตัดสิน 14/12/2569): คำไทยสั้นตามไฟล์ที่หัวหน้าเคยส่ง —
+// DispUnit แบบ "30 กรัม/หลอด" · "100 มิลลิลิตร/ขวด" เอาเฉพาะภาชนะหลัง "/" · TTMT ไม่มี DispUnit ใช้ค่าในตารางนี้
+const HERB_BASE_UNIT_FALLBACK = { '1590015': 'ขวด' } // ยาแก้ไอมะขามป้อม 120ml TTMT 9405056
+const herbBaseUnit = (disp, code) => {
+  const d = clean(disp)
+  if (/[^\x20-\x7E]/.test(d) && d.includes('/')) return d.split('/').pop().trim()
+  return d || HERB_BASE_UNIT_FALLBACK[code] || null
+}
 for (const r of tpuAll.filter(r => clean(r['สถานะ']) === PASS)) {
   const row = {
     drug_code: clean(r['รหัส']),
     company: normCompany(r['บริษัท']),
     tpu_code: clean(r['TPU']),
     trade_name: clean(r['ชื่อการค้า (จาก TMT)']) || null,
-    base_unit: clean(r['DispUnit']) || null,
+    base_unit: herbBaseUnit(r['DispUnit'], clean(r['รหัส'])),
     source: clean(r['ที่มา']) || null,
     note: null,
   }
@@ -99,7 +107,7 @@ if (bad.length) {
 }
 const thaiUnit = tpuRows.filter(r => r.base_unit && /[^\x20-\x7E]/.test(r.base_unit))
 if (thaiUnit.length) {
-  log(`  ⚠ DispUnit เป็นคำไทย ${thaiUnit.length} คู่ (ส่วนใหญ่ยาสมุนไพร TTMT) — นำเข้าตามค่าใน TTMT:`)
+  log(`  ⚠ DispUnit เป็นคำไทย ${thaiUnit.length} คู่ (ส่วนใหญ่ยาสมุนไพร TTMT) — นำเข้าเป็นคำไทยสั้น (ภาชนะหลัง "/"):`)
   thaiUnit.forEach(r => log(`     ${r.drug_code}  ${r.company.slice(0, 30)}  → "${r.base_unit}"`))
 }
 
