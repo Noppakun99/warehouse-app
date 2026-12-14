@@ -8,7 +8,7 @@
   + ชีท 'เบิก ' (W จำนวนที่ขอ · X เหตุผลจ่ายไม่ครบ ใน URGENT_REQ_DAYS วัน) + ชีท วิเคราะห์สั่งซื้อ (Avg/วัน · Lead Time)
   + _ทะเบียนตามยา.csv (ทวงล่าสุดเมื่อไร)
 ส่งถึง: รอตรวจรับ → ชมพู่ · รอส่งทำชุดตรวจรับ / PO ไม่ตรงบิล → พี่โก้ · รอยามาส่ง → พี่โบว์
-ด่วน = ไม่มีจ่าย (จ่ายได้ 0) · จ่ายไม่พอ (หน่วยงานได้ไม่ครบใน 14 วัน) · ใกล้หมด (พอใช้ ≤ Lead Time) · ที่เหลือ = ตามปกติ
+ด่วน = ไม่มีจ่าย (จ่ายได้ 0) · จ่ายไม่พอ (หน่วยงานได้ไม่ครบใน 14 วัน) · ใกล้หมด (พอใช้ ≤ 7 วัน หรือน้อยกว่าใบเบิกใหญ่สุด 1 ใบใน 90 วัน) · ที่เหลือ = ตามปกติ
 """
 import argparse, csv, datetime as dt, os, re, shutil, sys, tempfile, warnings
 from collections import defaultdict
@@ -29,7 +29,8 @@ FOLLOW = os.path.join(HOME, r'Desktop\ยอดคงคลัง\รายง�
 URGENT_REQ_DAYS = 14        # หน่วยงานขอเบิกภายใน N วันแล้วได้ไม่ครบ = ด่วน (เท่า pr.URGENT_REQ_DAYS)
 INSPECT_LIMIT = 2           # ชุดตรวจรับ/ตรวจรับไม่ควรเกิน 2 วันทำการ (user สั่ง 11/12/2569 · เดิม 5 ตามหัวหน้า 20/11/2569)
 LOW_DAYS = 7                # คงเหลือจ่ายได้พอใช้ ≤ N วัน = ด่วน (ของจะหมดก่อนตรวจรับ/ส่งเสร็จ) — ไม่ใช้ Lead Time: ยาส่วนใหญ่ต่ำกว่า LT ด่วนจะล้น
-PARTIAL_DAYS = 7            # PO ส่งมาบางส่วน ยังค้างส่ง เกิน N วันนับจากวันออก PO = ทวง พร้อมบิลที่ได้/ของที่ได้/ยอดที่ขาด (user สั่ง 30/11/2569)
+BIG_REQ_DAYS = 90           # คงเหลือจ่ายได้ < ใบเบิกใหญ่สุด 1 ใบใน N วัน = ด่วน (ใบหน้ามาก็จ่ายไม่ครบ · user ยืนยันกฎถาวร 14/12/2569)
+PARTIAL_DAYS = 7           # PO ส่งมาบางส่วน ยังค้างส่ง เกิน N วันนับจากวันออก PO = ทวง พร้อมบิลที่ได้/ของที่ได้/ยอดที่ขาด (user สั่ง 30/11/2569)
 FOLLOW_CHANNEL = 'ไลน์กลุ่มจัดซื้อยา'   # "ทวงแล้ว" นับเฉพาะที่ทวงในกลุ่มนี้
 SKIP_HEAD = {'1650097': 'Remdesivir หัวหน้าซื้อเอง'}   # memory remdesivir-head-buys
 
@@ -134,13 +135,22 @@ H = header(ws, 6)
 DC = {k: need(H, n) for k, n in (('date', 'วันที่เบิก'), ('code', 'รหัส'), ('n', 'ปริมาณ (ออก)'), ('dept', 'หน่วยงานที่เบิก'),
                                   ('w', 'จำนวนที่ขอ'), ('x', 'เหตุผลจ่ายไม่ครบ'), ('no', 'เลขรับใบเบิก'))}
 since = today - dt.timedelta(days=URGENT_REQ_DAYS)
+since_big = today - dt.timedelta(days=BIG_REQ_DAYS)
 asked = defaultdict(lambda: {'w': 0, 'n': 0, 'date': None})    # (รหัส, หน่วยงาน, เลข บย.) → ขอ/จ่าย
 later = defaultdict(list)                                        # (รหัส, หน่วยงาน) → วันที่ที่มีการจ่าย > 0
+req_qty = defaultdict(float)                                     # (รหัส, หน่วยงาน, เลข บย.) → จ่ายรวมทุก lot ของใบนั้น
+req_date = {}
 for r in ws.iter_rows(min_row=7, values_only=True):
     d = r[DC['date']]
-    if not isinstance(d, dt.datetime) or d < since:
+    if not isinstance(d, dt.datetime) or d < since_big:
         continue
     code, dept = str(r[DC['code']] or '').strip(), str(r[DC['dept']] or '').strip()
+    no = str(r[DC['no']] or '').strip()
+    if no and dept not in pr.NOT_USE_DEPTS and num(r[DC['n']]) > 0:
+        req_qty[(code, dept, no)] += num(r[DC['n']])
+        req_date[(code, dept, no)] = d
+    if d < since:
+        continue
     if num(r[DC['n']]) > 0:
         later[(code, dept)].append(d)
     if r[DC['w']] not in (None, '') and str(r[DC['x']] or '').strip():
@@ -159,6 +169,11 @@ for (code, dept, no), v in asked.items():
     if gap > 0 and not any(d > v['date'] for d in later[(code, dept)]):   # มีจ่ายตามทีหลังแล้ว = ไม่นับ
         short[code].append((dept, gap, v['date']))
 
+big = {}                           # รหัส → (จำนวน, หน่วยงาน, วันที่) ใบเบิกใหญ่สุดใน BIG_REQ_DAYS วัน
+for (code, dept, no), q in req_qty.items():
+    if q > big.get(code, (0,))[0]:
+        big[code] = (q, dept, req_date[(code, dept, no)])
+
 
 def urgency(code):
     """(ด่วนไหม, เหตุผล) จากคลังฝั่งเรา"""
@@ -170,6 +185,9 @@ def urgency(code):
     days = avail[code] / rate[code] if rate.get(code) else None
     if avail[code] > 0 and days is not None and days <= LOW_DAYS:
         why.append(f'คลังเหลือพอใช้ประมาณ {days:.0f} วัน')
+    elif 0 < avail[code] < big.get(code, (0,))[0]:
+        q, dept, d = big[code]
+        why.append(f'คลังจ่ายได้ {qf(avail[code])} x {units.get(code, "")} น้อยกว่าใบเบิก 1 ใบ ({dept} {qf(q)} เมื่อ {dm(d)})')
     return bool(why), why
 
 
