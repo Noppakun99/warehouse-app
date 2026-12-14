@@ -188,6 +188,8 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
     const send = page.getByRole('button', { name: /^ส่งใบเบิก/ });
     await expect(send).toBeVisible({ timeout: 15_000 });
     await expect(bottomNav(page)).toBeHidden();
+    // คงเหลือในตะกร้ามีบรรทัดกล่องเหมือนหน้าค้นหา (user 14/12/2569 — เดิมโชว์แค่ 74,000 เม็ด)
+    await expect(page.getByText(/^= \d[\d,]* กล่อง/)).toBeVisible();
     const s = await send.boundingBox();
     expect(s.y + s.height, 'ปุ่มส่งใบเบิกล้นขอบล่างจอ').toBeLessThanOrEqual(560);
   });

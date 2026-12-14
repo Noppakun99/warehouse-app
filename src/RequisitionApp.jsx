@@ -1678,6 +1678,9 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
                         <span className="text-slate-500 dark:text-slate-400"> {unitLabel(item.unit)}</span>
                       </p>
                     )}
+                    {item.availableBase != null && packSummary(item.fefoLots) && (
+                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">= {packSummary(item.fefoLots)}</p>
+                    )}
                   </div>
                   <button onClick={() => { setCart(p => p.filter((_,j)=>j!==i)); setError(''); }}
                     className="shrink-0 text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg p-2 transition-colors"><Trash2 size={18} /></button>
