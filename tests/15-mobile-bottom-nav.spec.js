@@ -167,6 +167,31 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
     await expect(bottomNav(page)).toBeHidden();
   });
 
+  // รูปจาก user 14/12/2569 (ห้องยา 1 iPhone): เปิดตะกร้าจากการ์ด "ตะกร้าค้าง → เบิกต่อ" = page 'requisition-cart'
+  // ซึ่งไม่อยู่ใน NO_BOTTOM_NAV → แถบล่างทับแถบ "ส่งใบเบิก" เหลือขอบน้ำเงินโผล่นิดเดียว
+  // ตะกร้าค้างจำลองด้วย route (ไม่แตะ DB) · ปิดการเขียนทุกตัว
+  test('ตะกร้าที่เปิดจากการ์ดตะกร้าค้าง: ไม่มีแถบล่าง ปุ่มส่งใบเบิกไม่ถูกบัง', async ({ page }) => {
+    const draft = {
+      user_id: 0, department: 'ห้องยา G', requester_name: 'test', req_type: null, updated_at: new Date().toISOString(),
+      items: [{ code: '1000227', name: 'Acetaminophen 500mg ,Para', unit: 'เม็ด', lot: null, drugType: 'Tablet', requestedQty: 1000,
+        entryPack: 1000, entryLabel: 'กล่อง (1,000 เม็ด)', entryUnit: null, entryInner: null, entryHint: null, note: '', addedAt: new Date().toISOString() }],
+    };
+    await page.route('**/rest/v1/**', (route) => {
+      const r = route.request();
+      if (r.method() !== 'GET' && r.method() !== 'HEAD') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      if (r.url().includes('/requisition_cart_draft')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+      return route.continue();
+    });
+    await page.setViewportSize({ width: 375, height: 560 });
+    await page.reload();
+    await page.getByRole('button', { name: 'เบิกต่อ' }).click({ timeout: 15_000 });
+    const send = page.getByRole('button', { name: /^ส่งใบเบิก/ });
+    await expect(send).toBeVisible({ timeout: 15_000 });
+    await expect(bottomNav(page)).toBeHidden();
+    const s = await send.boundingBox();
+    expect(s.y + s.height, 'ปุ่มส่งใบเบิกล้นขอบล่างจอ').toBeLessThanOrEqual(560);
+  });
+
   test('หน้าคืนยา: ปุ่มบันทึกไม่ถูกแถบล่างบัง', async ({ page }) => {
     // จอเตี้ยให้ฟอร์มยาวกว่าจอ → แถบบันทึก (sticky) ต้องติดขอบล่างจริง ไม่งั้นเทสผ่านแม้แถบจมใต้แถบล่าง
     await page.setViewportSize({ width: 375, height: 560 });

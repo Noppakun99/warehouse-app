@@ -46,7 +46,9 @@ const BOTTOM_NAV = {
   ],
 };
 // หน้าที่มีแถบปุ่มล่างจอของตัวเอง (ส่งใบเบิก/อนุมัติ/ตะกร้า fixed bottom-0) — ไม่แสดงแถบล่าง กันทับปุ่มหลัก
-const NO_BOTTOM_NAV = new Set(['requisition']);
+// ต้องครบทุก page key ที่ render RequisitionApp (AppRoot) — ภายในหน้าสลับ step ไปตะกร้าได้เสมอ
+// (14/12/2569: 'requisition-cart' จากการ์ดตะกร้าค้างตกไป แถบล่างทับปุ่มส่งใบเบิกบน iPhone ห้องยา 1)
+const NO_BOTTOM_NAV = new Set(['requisition', 'requisition-cart', 'requisition-history']);
 
 // แถบเมนูเลื่อนได้ + ปุ่ม "เมนูด้านล่าง" ท้ายแถบ เมื่อยังมีเมนูซ่อนอยู่ข้างล่าง (user สั่ง 26/11/2569 — จอเตี้ยไม่รู้ว่ามีเมนูต่อ)
 // component แยก เพราะ renderSidebar ถูกเรียก 2 ที่ (แถบคอม + drawer มือถือ) แต่ละที่ต้องมี ref/สถานะเลื่อนของตัวเอง
