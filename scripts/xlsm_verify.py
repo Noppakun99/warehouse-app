@@ -1,13 +1,15 @@
 # ตรวจไฟล์ .xlsm หลังแก้ผ่าน COM (ขั้น 7–8 ของ /excel-com) — เทียบทีละเซลล์ + codepage/โมดูล VBA
 # ใช้: python -B scripts/xlsm_verify.py <ไฟล์เดิม> <ไฟล์ที่แก้> [--plan <plan.json จาก location-moves.mjs>]
 #   ไม่มี --plan = แสดงส่วนต่างอย่างเดียว (คนตัดสิน) · มี --plan = เซลล์ที่ต่างต้องอยู่ใน D/E ของแถวในแผนเท่านั้น
-#   --allow <allow.json> = โหมดแผนเซลล์ + ผลคำนวณตาม (ใช้โดย inspection-entry.py) ดู verify_allow()
+#   --allow <allow.json> = โหมดแผนเซลล์ + ผลคำนวณตาม (ใช้โดย inspection-entry.py · bill-entry.py) ดู verify_allow()
+#     มี "inserted" = โหมดแถวแทรก (ลงบิล: แทรกกลาง Master + ต่อท้าย รับยา/รับเข้า) เทียบหลังแปลงพิกัด work → orig
 #   exit 0 = ผ่าน · 1 = ไม่ผ่าน (ห้ามวางกลับ)
-import datetime, json, re, sys, warnings, zipfile
+import bisect, datetime, json, re, sys, warnings, zipfile
 from collections import Counter
 
 import olefile
 import openpyxl
+from openpyxl.formula.translate import Translator
 from openpyxl.utils import coordinate_to_tuple, get_column_letter, range_boundaries
 from oletools import olevba
 
@@ -106,52 +108,169 @@ def expect_ok(got, exp):
     kind, want = exp
     if kind == 'date':
         return isinstance(got, datetime.datetime) and got.date().isoformat() == want
+    if kind == 'num':
+        return isinstance(got, (int, float)) and not isinstance(got, bool) and abs(got - float(want)) < 1e-6
+    if kind == 'key':   # รหัส/เลขบิลที่ Excel เก็บเป็นตัวเลขหรือข้อความก็ได้ (1501106 · '1501106')
+        g = str(int(got)) if isinstance(got, float) and got.is_integer() else str(got).strip() if got is not None else ''
+        return g == str(want)
+    if kind == 'any':   # ค่าคงที่ใดก็ได้ — ผู้เรียกตรวจค่าเอง (รับเข้า = สำเนาแถว รับยา)
+        return got is not None and got != ''
     return isinstance(got, str) and got.strip() == want
 
 
+# อ้างอิงเซลล์ A1 (+ชื่อชีท) นอกข้อความ "…" และนอก [...] (structured ref / ไฟล์ภายนอก) — ไม่จับ LOG10( · ATAN2(
+_REF = re.compile(r'"(?:[^"]|"")*"|\[(?:[^\[\]]|\[[^\[\]]*\])*\]|'
+                  r"(?<![\w.$\]!'])(?P<pre>(?:'(?:[^']|'')+'|[^\s!'\"(),:;=+\-*/&<>^{}\[\]%]+)!)?"
+                  r'(?P<c1>\$?[A-Z]{1,3})(?P<d1>\$?)(?P<r1>\d+)(?::(?P<c2>\$?[A-Z]{1,3})(?P<d2>\$?)(?P<r2>\d+))?(?![\w(.!])')
+
+
+def ref_translator(inserted):
+    """inserted = {ชีท: [แถวที่แทรกในไฟล์ work]} → (inv, tr) · inv(ชีท, n) = แถว work → แถว orig
+    · tr(ข้อความสูตร, ชีทของสูตร) = เลขแถวทุก ref ที่ชี้ชีทมีแถวแทรกแปลงเป็นพิกัด orig
+    (แทรกกลางตาราง Master หรือต่อท้าย รับยา ใช้สูตรเดียว: ช่วง $Y$2:$Y$1507 หลังแทรก 7 แถว → 1500)"""
+    rows = {sn: sorted(set(v)) for sn, v in inserted.items() if v}
+
+    def inv(sn, n):
+        return n - bisect.bisect_right(rows[sn], n) if sn in rows else n
+
+    cache = {}
+
+    def tr(text, sheet):
+        if (text, sheet) in cache:
+            return cache[(text, sheet)]
+
+        def sub(m):
+            if m.group('c1') is None:
+                return m.group(0)
+            pre = m.group('pre') or ''
+            sn = pre[:-1].strip("'").replace("''", "'") if pre else sheet
+            if sn not in rows:
+                return m.group(0)
+            out = f'{pre}{m.group("c1")}{m.group("d1")}{inv(sn, int(m.group("r1")))}'
+            if m.group('c2'):
+                out += f':{m.group("c2")}{m.group("d2")}{inv(sn, int(m.group("r2")))}'
+            return out
+
+        cache[(text, sheet)] = out = _REF.sub(sub, text)
+        return out
+
+    return inv, tr
+
+
+def remap(cells, sn, inserted, inv, tr, values=None):
+    """เซลล์ work → (แถวเดิมในพิกัด orig, แถวแทรก {พิกัด work: ค่า}) · values = ค่าคำนวณของชีท (โหมดสูตร)
+    → สูตรแปลง ref เป็นพิกัด orig · ข้อความที่ขึ้นต้น "=" (ค่า = ตัวข้อความ เช่นชีท context) ไม่ใช่สูตร ไม่แปลง"""
+    ins = set(inserted.get(sn, ()))
+    main, new = {}, {}
+    for (r, c), v in cells.items():
+        if r in ins:
+            new[(r, c)] = v
+            continue
+        if values is not None and is_formula(v) and values.get((r, c)) != v:
+            if is_array(v):
+                c1, r1, c2, r2 = range_boundaries(v[2])
+                ref = f'{get_column_letter(c1)}{inv(sn, r1)}' + (f':{get_column_letter(c2)}{inv(sn, r2)}' if ':' in v[2] else '')
+                v = ('{array}', tr(v[1], sn), ref)
+            else:
+                v = tr(v, sn)
+        main[(inv(sn, r), c)] = v
+    return main, new
+
+
+def check_inserted(sn, new_f, fb_raw, boxes_w, want):
+    """แถวแทรก: ค่าคงที่ต้องอยู่ในแผน · สูตรต้องเท่าสูตรแถวบน (ใน work) เลื่อนลง 1 แถว = copy Formula2R1C1 จากแถวต้นแบบ"""
+    bad, derived = [], Counter()
+    for (r, c), v in sorted(new_f.items()):
+        col = get_column_letter(c)
+        addr = f'{col}{r}'
+        if addr in want:
+            continue
+        if is_formula(v):
+            above = fb_raw.get((r - 1, c))
+            if is_formula(above):
+                try:
+                    exp = Translator(ftext(above), origin=f'{col}{r - 1}').translate_formula(addr)
+                except Exception:
+                    exp = None
+                if exp == ftext(v):
+                    derived[col] += 1
+                    continue
+            bad.append(f'{addr} แถวแทรก สูตรไม่เท่าแถวบน {ftext(v)!r:.120} (แถวบน {ftext(above)!r:.120})')
+        elif any(r1 <= r <= r2 and c1 <= c <= c2 for r1, c1, r2, c2 in boxes_w):
+            derived[col + '(spill)'] += 1
+        else:
+            bad.append(f'{addr} แถวแทรก ค่าคงที่นอกแผน {v!r}')
+    return bad, derived
+
+
 def verify_allow(orig, work, allow):
-    """allow.json = {"cells": {"<ชีท>": {"P3271": ["text", "ตรวจรับแล้ว"], "Q3271": ["date", "2026-12-09"]}}}
+    """allow.json = {"cells": {"<ชีท>": {"P3271": ["text", "ตรวจรับแล้ว"], "Q3271": ["date", "2026-12-09"]}},
+                     "inserted": {"<ชีท>": [แถวที่แทรกในไฟล์ work]}}   ← ไม่ใส่ = ไม่มีแถวแทรก (พฤติกรรมเดิม)
+    ชนิดค่าที่คาด: text · date (ISO) · num · key (ตัวเลข/ข้อความ) · any (ค่าคงที่ไม่ว่าง ผู้เรียกตรวจเอง) · พิกัดในแผน = พิกัดใน work
     ผ่านเมื่อ: เซลล์ในแผนได้ค่าที่คาด (และเป็นค่าคงที่) · เซลล์อื่นที่ต่างต้องเป็นผลคำนวณตาม = สูตรข้อความเดิม
     หรืออยู่ในช่วง spill ของสูตร array ที่ข้อความเดิม · Master AQ/AR/AC เปลี่ยน = ไม่ผ่าน · error # / "ไม่ถูกต้อง" เพิ่ม = ไม่ผ่าน
-    · ค่าคงที่ในสูตร array {…} ใน sheet XML เท่าเดิม · VBA codepage + โมดูลเท่าเดิม"""
+    · ค่าคงที่ในสูตร array {…} ใน sheet XML เท่าเดิม · VBA codepage + โมดูลเท่าเดิม
+    แถวแทรก: แถวอื่นเทียบหลังแปลงพิกัด work → orig (ทั้งตำแหน่งเซลล์และเลขแถวใน ref ของสูตร) · ในแถวแทรก
+    ค่าคงที่ต้องอยู่ในแผน สูตรต้องเท่าแถวบนเลื่อน 1 แถว (copy จากแถวต้นแบบ) — ตรวจค่าผลสูตรเป็นหน้าที่ด่านใน ps1"""
     plan = {sn: {k: tuple(v) for k, v in cells.items()} for sn, cells in allow['cells'].items()}
+    inserted = {sn: sorted(set(v)) for sn, v in allow.get('inserted', {}).items()}
+    inv, tr = ref_translator(inserted)
     ok = True
-    va, vb = sheet_cells(orig, True), sheet_cells(work, True)
-    fa, fb = sheet_cells(orig, False), sheet_cells(work, False)
-    if list(va) != list(vb):
+    va, vb_raw = sheet_cells(orig, True), sheet_cells(work, True)
+    fa, fb_raw = sheet_cells(orig, False), sheet_cells(work, False)
+    if list(va) != list(vb_raw):
         print('✗ รายชื่อชีทไม่เท่าเดิม')
+        return False
+    missing_ins = set(inserted) - set(va)
+    if missing_ins:
+        print(f'✗ ชีทที่มีแถวแทรกไม่มีในไฟล์: {sorted(missing_ins)}')
         return False
     for sn in va:
         want = plan.get(sn, {})
-        boxes = spill_boxes(fa[sn], fb[sn])
-        derived, bad, planned = Counter(), [], 0
-        keys = {k for k in set(va[sn]) | set(vb[sn]) if not same(va[sn].get(k), vb[sn].get(k))}
-        keys |= {k for k in set(fa[sn]) | set(fb[sn]) if not same(fa[sn].get(k), fb[sn].get(k))}
+        bad = []
+        if inserted:
+            vb, _ = remap(vb_raw[sn], sn, inserted, inv, tr)
+            fb, new_f = remap(fb_raw[sn], sn, inserted, inv, tr, vb_raw[sn])
+            boxes_w = [(r1, c1, r2, c2) for v in fb_raw[sn].values() if is_array(v) and ':' in v[2]
+                       for c1, r1, c2, r2 in [range_boundaries(v[2])]]
+            bad, derived = check_inserted(sn, new_f, fb_raw[sn], boxes_w, want)
+            ins = set(inserted.get(sn, ()))
+            skip = {(inv(sn, r), c) for r, c in (coordinate_to_tuple(a) for a in want) if r not in ins}
+        else:
+            vb, fb = vb_raw[sn], fb_raw[sn]
+            derived = Counter()
+            skip = {coordinate_to_tuple(a) for a in want}
+        boxes = spill_boxes(fa[sn], fb)
+        planned = 0
+        keys = {k for k in set(va[sn]) | set(vb) if not same(va[sn].get(k), vb.get(k))}
+        keys |= {k for k in set(fa[sn]) | set(fb) if not same(fa[sn].get(k), fb.get(k))}
         for k in sorted(keys):
             col = get_column_letter(k[1])
             addr = f'{col}{k[0]}'
-            if addr in want:
+            if k in skip:
                 continue
+            if inserted.get(sn):
+                addr += ' (พิกัดเดิม)'
             if col in PROTECT.get(sn, ()):
-                bad.append(f'{addr} คอลัมน์ห้ามเปลี่ยน {va[sn].get(k)!r} → {vb[sn].get(k)!r}')
-            elif is_formula(fb[sn].get(k)) and ftext(fa[sn].get(k)) == ftext(fb[sn].get(k)):
+                bad.append(f'{addr} คอลัมน์ห้ามเปลี่ยน {va[sn].get(k)!r} → {vb.get(k)!r}')
+            elif is_formula(fb.get(k)) and ftext(fa[sn].get(k)) == ftext(fb.get(k)):
                 derived[col] += 1
             elif any(r1 <= k[0] <= r2 and c1 <= k[1] <= c2 for r1, c1, r2, c2 in boxes):
                 derived[col + '(spill)'] += 1
             else:
-                bad.append(f'{addr} นอกแผน {fa[sn].get(k)!r} → {fb[sn].get(k)!r} (ค่า {va[sn].get(k)!r} → {vb[sn].get(k)!r})')
+                bad.append(f'{addr} นอกแผน {fa[sn].get(k)!r} → {fb.get(k)!r} (ค่า {va[sn].get(k)!r} → {vb.get(k)!r})')
         for addr, exp in want.items():
             k = coordinate_to_tuple(addr)
-            if not expect_ok(vb[sn].get(k), exp) or is_formula(fb[sn].get(k)):
-                bad.append(f'{addr} ในแผนแต่ได้ {vb[sn].get(k)!r} (คาด {exp[1]})')
+            if not expect_ok(vb_raw[sn].get(k), exp) or is_formula(fb_raw[sn].get(k)):
+                bad.append(f'{addr} ในแผนแต่ได้ {vb_raw[sn].get(k)!r} (คาด {exp[0]} {exp[1]})')
             else:
                 planned += 1
         ea = sum(1 for v in va[sn].values() if isinstance(v, str) and v.startswith('#'))
-        eb = sum(1 for v in vb[sn].values() if isinstance(v, str) and v.startswith('#'))
+        eb = sum(1 for v in vb_raw[sn].values() if isinstance(v, str) and v.startswith('#'))
         if eb > ea:
             bad.append(f'error # เพิ่ม {ea} → {eb}')
         na = sum(1 for v in va[sn].values() if isinstance(v, str) and 'ไม่ถูกต้อง' in v)
-        nb = sum(1 for v in vb[sn].values() if isinstance(v, str) and 'ไม่ถูกต้อง' in v)
+        nb = sum(1 for v in vb_raw[sn].values() if isinstance(v, str) and 'ไม่ถูกต้อง' in v)
         if nb > na:
             bad.append(f'"ไม่ถูกต้อง" เพิ่ม {na} → {nb}')
         if want and planned != len(want):
