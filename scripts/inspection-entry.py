@@ -20,7 +20,7 @@ input.json: {"date": "09/12/2569",            ← วันตรวจรับ
   ใส่ครบ 5 ตัว = แผนโหมดทดสอบ: apply ไม่วางกลับ · ไม่นำเข้า · ไม่ออกเอกสาร · ดัชนี/รูปเขียนลง path ที่ให้
 แก้ build() แล้วต้องรัน scripts/inspection-backtest.py (เล่นซ้ำรอบตรวจรับเก่า) — คะแนนแย่ลง = ย้อนการแก้
 """
-import csv, datetime, filecmp, io, json, os, re, shutil, subprocess, sys, tempfile, warnings
+import csv, datetime, filecmp, io, json, os, re, shutil, subprocess, sys, tempfile, time, warnings
 from collections import Counter
 
 import openpyxl
@@ -405,13 +405,17 @@ def run_import(script, label):
         if attempt == 1 and 'fetch failed' in out:
             continue
         stop(f'{label} dry-run ไม่ผ่าน — ยังไม่ได้เขียน DB (ไฟล์ Excel วางกลับแล้ว สั่ง apply ซ้ำได้)')
-    for attempt in (1, 2):
+    # import receive/master = ลบทั้งตารางแล้วใส่ใหม่จาก Excel → เน็ตหลุดกลางเขียน (DB ค้างครึ่งตาราง) รันซ้ำแล้วครบเอง
+    # (14/12/2569 receive ค้าง 1,800/3,322 แถว รัน --commit ซ้ำแล้วครบ · backup ก่อนพังยังอยู่ใน backup/)
+    for attempt in (1, 2, 3):
         ok, out = run(['node', script, '--commit'], f'{label} --commit', ok_marks=('✓ เสร็จ', 'ตรงกับไฟล์'), bad_marks=('✗ เขียนไม่สำเร็จ',))
         if ok:
             return
-        if attempt == 1 and 'fetch failed' in out and 'กำลังเขียน' not in out:
+        if attempt < 3 and 'fetch failed' in out:
+            print(f'   เน็ตหลุด — รอ 20 วิแล้วลองใหม่ ({attempt}/2){" · DB อาจค้างครึ่งตาราง รอบใหม่เขียนทับทั้งตาราง" if "กำลังเขียน" in out else ""}')
+            time.sleep(20)
             continue
-        stop(f'{label} --commit ไม่ผ่าน — ดูข้อความข้างบน (มีคำสั่งกู้คืนถ้าเขียนไปแล้ว)')
+        stop(f'{label} --commit ไม่ผ่าน — ดูข้อความข้างบน (มีคำสั่งกู้คืนถ้าเขียนไปแล้ว) · เน็ตกลับมาแล้วสั่ง apply ซ้ำได้')
 
 
 def write_index(pl):
@@ -457,6 +461,21 @@ def clear_inbox(pl):
     print(f'── เอารูปออกจากโฟลเดอร์พัก {len(pl["photos"])} ไฟล์')
 
 
+def place_back(f):
+    """วางสำเนา work กลับไฟล์จริง (f = plan['files']) — ใช้ร่วม inspection-entry / bill-entry
+    สั่งซ้ำหลังวางกลับไปไฟล์เดียวแล้วล้ม (Excel เปิดไฟล์ = copy ไม่ได้) — ไฟล์ที่ = work แล้วข้าม"""
+    excel_free([f['recv']['src'], f['stock']['src']])
+    for key in ('recv', 'stock'):
+        if not (same_file(f[key]['src'], f[key]['orig']) or same_file(f[key]['src'], f[key]['work'])):
+            stop(f'ไฟล์จริงเปลี่ยนระหว่างทำ: {f[key]["src"]} — ไม่วางกลับ ทำแผนใหม่')
+    for key in ('recv', 'stock'):
+        if not same_file(f[key]['src'], f[key]['work']):
+            shutil.copy2(f[key]['work'], f[key]['src'])
+        if not same_file(f[key]['work'], f[key]['src']):
+            stop(f'วางกลับแล้วไม่ตรง {f[key]["src"]} — ตรวจด่วน')
+    print('\n── วางกลับ OneDrive 2 ไฟล์ (cmp ✓)')
+
+
 def apply(work):
     pl = json.load(open(os.path.join(work, 'plan.json'), encoding='utf-8'))
     state_path = os.path.join(work, 'state.json')
@@ -489,18 +508,8 @@ def apply(work):
                 stop('ด่านตรวจไฟล์ไม่ผ่าน — ไม่วางกลับ')
         mark('verify')
     if not pl['test'] and 'place' not in state:
-        # สั่งซ้ำหลังวางกลับไปไฟล์เดียวแล้วล้ม (Excel เปิดไฟล์ = copy ไม่ได้) — ไฟล์ที่ = work แล้วข้าม
-        excel_free([f['recv']['src'], f['stock']['src']])
-        for key in ('recv', 'stock'):
-            if not (same_file(f[key]['src'], f[key]['orig']) or same_file(f[key]['src'], f[key]['work'])):
-                stop(f'ไฟล์จริงเปลี่ยนระหว่างทำ: {f[key]["src"]} — ไม่วางกลับ ทำแผนใหม่')
-        for key in ('recv', 'stock'):
-            if not same_file(f[key]['src'], f[key]['work']):
-                shutil.copy2(f[key]['work'], f[key]['src'])
-            if not same_file(f[key]['work'], f[key]['src']):
-                stop(f'วางกลับแล้วไม่ตรง {f[key]["src"]} — ตรวจด่วน')
+        place_back(f)
         mark('place')
-        print('\n── วางกลับ OneDrive 2 ไฟล์ (cmp ✓)')
 
     def index_and_photos():
         if 'index' not in state:

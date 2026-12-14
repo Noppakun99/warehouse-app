@@ -62,6 +62,8 @@ $plan = Get-Content -Path $PlanPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $RECV_DATE = ConvertTo-Serial $plan.recv_date_iso
 $EXPECT_LAST = [int]$plan.recv_last_row
 $BILL_TOTAL = [double]$plan.grand_total
+# Y รวมที่ควรเพิ่ม — ชนิด คืน Y = 0 ตามสูตร (plan เก่าไม่มี grand_y = เท่ายอดบิล)
+$Y_TOTAL = if ($null -ne $plan.grand_y) { [double]$plan.grand_y } else { $BILL_TOTAL }
 $SNAP = [string]$plan.snapshot_sheet
 $lines = @($plan.lines | Sort-Object { [int]$_.idx })
 Write-Log "start $(Get-Date -Format s) lines=$($lines.Count) total=$BILL_TOTAL snapshot=$SNAP"
@@ -249,7 +251,8 @@ try {
     if ([double]$vv[1,21] -ne [double]$ln.qty) { $fail += "Master $i U = $($vv[1,21])" }
     if ([double]$vv[1,20] -ne 0) { $fail += "Master $i T = $($vv[1,20])" }
     $yRow = [double]$vv[1,25]
-    if ([math]::Abs($yRow - [double]$ln.total) -gt 0.005) { $fail += "Master $i Y = $yRow" }
+    $yExp = if ($null -ne $ln.y) { [double]$ln.y } else { [double]$ln.total }
+    if ([math]::Abs($yRow - $yExp) -gt 0.005) { $fail += "Master $i Y = $yRow ไม่ใช่ $yExp" }
     if ([double]$vv[1,27] -ne 0) { $fail += "Master $i AA ไม่เป็น 0" }
     if ("$($vv[1,43])" -ne "$($pv[1,43])") { $fail += "Master $i packsize $($vv[1,43]) ต้นแบบ $($pv[1,43])" }
     if ("$($vv[1,44])" -ne "$($pv[1,44])") { $fail += "Master $i หน่วยย่อย $($vv[1,44]) ต้นแบบ $($pv[1,44])" }
@@ -259,7 +262,7 @@ try {
   $yAfter = 0.0; $yv = $ws.Range("Y2:Y$last").Value2
   for ($i = 1; $i -le ($last - 1); $i++) { if ($yv[$i,1] -is [double]) { $yAfter += $yv[$i,1] } }
   Write-Log "Y รวมตาราง ก่อน $yBefore หลัง $yAfter ต่าง $($yAfter - $yBefore)"
-  if ([math]::Abs(($yAfter - $yBefore) - $BILL_TOTAL) -gt 0.01) { $fail += "Y เพิ่ม $($yAfter - $yBefore) ไม่เท่ายอดบิล $BILL_TOTAL" }
+  if ([math]::Abs(($yAfter - $yBefore) - $Y_TOTAL) -gt 0.01) { $fail += "Y เพิ่ม $($yAfter - $yBefore) ไม่เท่าที่คาด $Y_TOTAL (ยอดบิล $BILL_TOTAL)" }
   $nowOld = Get-Summary $wbS.Worksheets.Item($SNAP)
   foreach ($kk in $beforeSum[$SNAP].Keys) {
     if (-not $nowOld.Contains($kk)) { $fail += "[$SNAP] ไม่พบแถวสรุป $kk"; continue }

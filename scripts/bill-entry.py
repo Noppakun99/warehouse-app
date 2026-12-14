@@ -1,25 +1,45 @@
-"""ลงบิลยาเข้า ชีท รับยา (ไฟล์รับยา) + Master/รับเข้า (ยอดคลัง) — RSI สคริปต์กลางลงบิล เฟส 1 (14/12/2569)
+"""ลงบิลยาเข้า ชีท รับยา (ไฟล์รับยา) + Master/รับเข้า (ยอดคลัง) ครบวงจร — RSI สคริปต์กลางลงบิล (เฟส 1 · 2 = 14/12/2569)
 เดิมทุกรอบ copy bill<วันที่>.ps1 300 บรรทัดมาแก้มือ ~25–30 tool call · ตอนนี้: input.json → plan → apply
 ขั้น 1 plan  : python -B scripts/bill-entry.py plan <input.json> [--workdir <dir>]
                Excel ไม่เปิด → สำเนา 2 ไฟล์ไป <workdir>\\orig + work → หาแถวต้นแบบ Master (แถวสุดท้ายของรหัส)
-               + วันที่แจ้งสั่ง (รายงานการซื้อยา) + ด่านหยุด/เตือน → plan.json + พรีวิว 1 บรรทัด/รายการ · ไม่แตะไฟล์จริง
-ขั้น 2 apply : python -B scripts/bill-entry.py apply <workdir>
+               + วันที่แจ้งสั่ง (รายงานการซื้อยา) + ชื่อรูปปลายทาง/แถวดัชนีบิล + ด่านหยุด/เตือน → plan.json + พรีวิว · ไม่แตะไฟล์จริง
+ขั้น 2 apply : python -B scripts/bill-entry.py apply <workdir> [--po-commit] [--skip-handover]
                bill-write.ps1 (รับยา ต่อท้าย → Master แทรกแถว → รับเข้า) → xlsm_verify.py --allow (โหมดแถวแทรก) ทั้ง 2 ไฟล์
-               เฟส 1 หยุดที่นี่ — วางกลับ/นำเข้า/ดัชนี+รูป/ใบส่งบิล/po_match = เฟส 2 (ยังไม่ทำ)
+               → วางกลับ + cmp → import:receive / import:master (dry-run → --commit · เน็ตหลุดลองซ้ำเอง)
+               → ดัชนีบิล + copy รูป (cmp) + เอาออกจากโฟลเดอร์พัก
+               → ใบส่งบิล สบ. (bill_handover --bills <บิลซื้อรอบนี้ ไม่รวมยาเสพติด>) + _สถานะพิมพ์.csv + print-queue.py
+               → po_match.py dry-run แล้ว**หยุด** (ระบบจัดซื้อย้อนไม่ได้) — ตรวจแล้วสั่ง apply ซ้ำด้วย --po-commit
+               ด่านไหนไม่ผ่าน = หยุดทันที · สั่ง apply ซ้ำได้ ข้ามขั้นที่เสร็จแล้ว (<workdir>\\state.json)
+               --skip-handover = ออกใบส่งบิลเองแล้ว (เช่น มีบิลซื้อค้างส่งอื่นปนจน --bills ไม่ตรงชุด)
 input.json: {"date": "14/12/2569",                    ← วันรับของ (ลายมือบนบิล) = รับยา O / Master O
   "bills": [{"bill": "IV691201845", "company": "บริษัท ชุมชนเภสัชกรรม จำกัด (มหาชน)", "po": "226.05/2570",
              "total": 17590.00, "type": "ซื้อ",        ← ซื้อ (ค่าเริ่มต้น) | แลกเปลี่ยน (bill = เลข VX-…, po "-")
+                                                       | คืน (รพ.อื่นคืนยาที่ยืม · bill = เลขใบคืน · po "-" · ราคาทุนเดิม
+                                                         · company = บริษัทเดิมของยา · ทะเบียน รพ.ยืมยา P/Q/R ลงแยก
+                                                         · photos ต้องมี "loan_no": 62, "hospital": "รพ.ลาดหลุมแก้ว")
+             "note": "เทียบ PO/ใบเสนอราคาแล้ว ตรง",   ← ต่อท้ายหมายเหตุดัชนีทุกแถวของบิล (หรือ "ยังไม่ได้เทียบ PO: <เหตุ>")
              "lines": [{"code": "1500003", "lot": "26P125", "exp": "10/11/2029", "qty": 100, "price": 40, "total": 4000,
-                        "unit": "25เม็ด", "req": "26/11/2569"}]}]}   ← unit/req ใส่เมื่อจำเป็น
+                        "unit": "25เม็ด", "req": "26/11/2569",   ← unit/req ใส่เมื่อจำเป็น
+                        "label": "Acyclovir400", "note": "Covir 400 mg 100 box @40 · TPU 297508 GPU 230916"}],
+             "photos": [{"file": "S__1.jpg", "doc": "บิล"}, {"file": "S__2.jpg", "doc": "PO"},
+                        {"file": "S__3.jpg", "doc": "COA", "lot": "26P125", "note": "COA lot 26P125 ตรงบิล"}]}]}
   company = ชื่อเต็มตามชีท รับยา R · exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
   req = วันที่แจ้งสั่ง ไม่ใส่ = หาจากรายงานการซื้อยา (แจ้งล่าสุดที่ ≤ วันรับ) · "-" = ไม่มีวันแจ้ง
+  photos: file = ชื่อไฟล์ในโฟลเดอร์พัก บิลยา\\ (คืน = ใบคืนยา\\) หรือ path เต็ม · doc = เอกสารในดัชนี (บิล/COA/PO/ใบเสนอราคา/ใบนำส่ง/ใบคืน/รูปยา…)
+    รูปครอบทุกรายการของบิล เว้นแต่ใส่ "codes": [...] หรือ "lot" · 1 รูป × 1 รายการที่ครอบ = 1 แถวดัชนี
+    ชื่อ <ปปปป-ดด-วว>_<บิล>_<ชื่อย่อบริษัท>[_<label>]_<ท้าย>.<นามสกุลเดิม> (คืน: <วันที่>_ทะเบียน<ลำดับ>_<รพ.>[_<label>]_<ท้าย>)
+    label (จาก lines) ใส่เมื่อรูปครอบยาตัวเดียว · ท้าย = "name" ถ้าใส่ ไม่งั้น PO → PO226.05 · COA+lot → COA-<lot> · อื่น = doc
+    ชื่อย่อ = _ชื่อย่อบริษัท.csv (ไม่มี = ชื่อรูปเก่าในดัชนี + ⚠ เพิ่มลงตาราง · ใส่ "short" ในบิลได้) · ปลายทาง บิลยา_<ด.ค.ปป> / ใบยืม-คืนยา_<ด.ค.ปป>
+    แลกเปลี่ยน + photos = หยุด (รูป VX เก็บ เปลี่ยนคืนบริษัท\\ ชื่อขึ้นต้นเลข VX — ทำมือ)
 หยุด (ทำมือ): รหัสไม่มีใน Master (ยาใหม่) · บริษัท ≠ Master Q แถวต้นแบบ หรือไม่เคยส่งรหัสนี้ (เปลี่ยนบริษัท)
   · บิล+lot ซ้ำ · ผลรวมรายการ ≠ ยอดบิล · PO ผิดรูปแบบ · ชนิดอื่นนอกจาก ซื้อ/แลกเปลี่ยน · หาวันที่แจ้งสั่งไม่ได้
 เตือน: PO ไม่อยู่ใน _POจัดซื้อ_จับคู่บิล.csv · exp < 1 ปี · ราคาต่างครั้งก่อน > 10% · จำนวน×ราคา ≠ ยอดรายการ
   · VX บริษัทเดียวกันส่งคืนแล้วยังไม่รับกลับ
 ทดสอบ (ไม่แตะไฟล์จริง/DB): plan ... --src-recv <xlsm> --src-stock <xlsm> = แผนโหมดทดสอบ
+  apply โหมดทดสอบ: เขียน+ตรวจบนสำเนา · ดัชนี = สำเนาใน workdir · รูป copy ไป <workdir>\\test_dest (ไม่ลบจากโฟลเดอร์พัก)
+  · ไม่วางกลับ ไม่นำเข้า ไม่ออกใบส่งบิล ไม่ po_match
 """
-import csv, datetime, importlib.util, json, os, re, shutil, sys, tempfile, warnings, zipfile
+import csv, datetime, importlib.util, io, json, os, re, shutil, sys, tempfile, warnings, zipfile
 
 import openpyxl
 
@@ -41,10 +61,19 @@ REPORT = r'C:\Users\PRH0000484\OneDrive\รายงานการซื้อ�
 PO_CSV = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\ส่งบิลให้พี่โก้\_POจัดซื้อ_จับคู่บิล.csv'
 VX_CSV = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\เปลี่ยนคืนบริษัท\_ทะเบียนเลขรอบVX.csv'
 PY = ie.PY
+INBOX_ROOT = os.path.dirname(ie.INBOX)
+INBOX = {'ซื้อ': os.path.join(INBOX_ROOT, 'บิลยา'), 'คืน': os.path.join(INBOX_ROOT, 'ใบคืนยา')}
+INDEX_TYPE = {'ซื้อ': 'ซื้อ', 'คืน': 'การคืน'}   # ประเภทในดัชนีตามแถวเดิม (ซื้อ 900+ แถว · การคืน 11 แถว)
+PRINT_LOG = r'C:\Users\PRH0000484\Desktop\รวมเบิกยา\PDF\_สถานะพิมพ์.csv'
+NARCOTIC = 'กองควบคุมวัตถุเสพติด'   # บิลยาเสพติด เจ้าหน้าที่ส่งจัดซื้อเอง ไม่ออกใบส่งบิล (bill_handover ข้ามเองด้วย)
 TYPES = {   # ค่าที่เขียนตามชนิด (bill1214.ps1 · /bill-entry)
     'ซื้อ': {'etype': 'การซื้อ', 'pstat': 'รอตรวจรับ', 'mB': 'ยังไม่ได้ส่ง', 'mC': 'รอตรวจรับ', 'mtype': 'ซื้อยา'},
     'แลกเปลี่ยน': {'etype': 'แลกเปลี่ยนยา', 'pstat': 'ตรวจรับแล้ว', 'mB': 'ไม่มีการดำเนินการ', 'mC': 'แลกเปลี่ยนยา', 'mtype': 'แลกเปลี่ยนยา'},
+    # รพ.อื่นคืนยาที่เรายืมให้ (memory loan-slip-print · แถวต้นแบบ Hydrocortisone 24/11 · Mixtard 10/11) — ราคาทุนเดิม
+    # Master Y = 0 (สูตร Y ยกเว้นคืนยา) · ทะเบียน รพ.ยืมยา P/Q/R ยังลงแยก (ไม่อยู่ในสคริปต์นี้)
+    'คืน': {'etype': 'การคืน', 'pstat': 'รับจากการคืน', 'mB': 'ไม่มีการดำเนินการ', 'mC': 'คืนยา', 'mtype': 'คืนยา'},
 }
+Y_ZERO = {'คืน'}   # ชนิดที่ Master Y (มูลค่ารับซื้อ) = 0 ตามสูตร
 PO_OK = re.compile(r'^[1-9]\d{0,2}\.\d{2}/2570$|^[89]\d{2}\.\d{2}/2569$')   # 0 นำ / ปีผิด = หยุด (ยกเว้น PO 8xx–9xx /2569)
 
 
@@ -140,8 +169,11 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
         bill, co, po = str(b['bill']).strip(), str(b['company']).strip(), str(b.get('po') or '-').strip()
         typ = str(b.get('type') or 'ซื้อ').strip()
         if typ not in TYPES:
-            stop(f'บิล {bill}: ชนิด {typ!r} สคริปต์ยังไม่รองรับ (ซื้อ/แลกเปลี่ยน เท่านั้น) — สนับสนุน/บริจาค/ยืม ทำมือ')
-        if typ == 'ซื้อ':
+            stop(f'บิล {bill}: ชนิด {typ!r} สคริปต์ยังไม่รองรับ (ซื้อ/แลกเปลี่ยน/คืน เท่านั้น) — สนับสนุน/บริจาค/ยืม ทำมือ')
+        if typ == 'คืน':
+            if po != '-' or 'คืน' not in bill:
+                stop(f'บิล {bill}: คืน ต้องใช้เลขที่บิล = เลขใบคืน (เช่น "ใบคืนยา รพ.… ว/ด/ปป" · "คืนตาม LN-70/xxx") และ po "-"')
+        elif typ == 'ซื้อ':
             if not PO_OK.match(po):
                 stop(f'บิล {bill}: PO {po!r} ผิดรูปแบบ (ต้อง เช่น 226.05/2570 ไม่มี 0 นำ · /2569 ได้เฉพาะ PO 8xx–9xx)')
             if po_key(po) not in po_set:
@@ -190,8 +222,8 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             last_price = t[9]
             if isinstance(last_price, (int, float)) and last_price and abs(price - last_price) / last_price > 0.10:
                 warn.append(f'{code} {name}: ราคา {price:g} ต่างครั้งก่อน {last_price:g} (Master!J{tpl}) เกิน 10% — ลง _ข้อสังเกตบิลและใบเบิก.csv')
-            if typ == 'แลกเปลี่ยน':
-                req, req_src = '-', 'แลกเปลี่ยน'
+            if typ in ('แลกเปลี่ยน', 'คืน'):
+                req, req_src = '-', typ
             elif x.get('req'):
                 req = '-' if str(x['req']).strip() == '-' else parse_day(x['req']).isoformat()
                 req_src = 'ใส่เอง'
@@ -207,15 +239,17 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 elif (recv_day - d).days > 90:
                     warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) เก่ากว่า 90 วัน — ตรวจแล้วใส่ "req"')
             lines.append({'idx': len(lines) + 1, 'code': code, 'lot': lot, 'exp': exp.isoformat(), 'qty': qty, 'price': price,
-                          'total': total, 'bill': bill, 'po': po, 'co': co, 'prev': tco, 'req': req, 'req_src': req_src,
+                          'total': total, 'y': 0 if typ in Y_ZERO else total, 'bill': bill, 'po': po, 'co': co, 'prev': tco, 'req': req, 'req_src': req_src,
                           'tpl': tpl, 'form': form, 'name': name, 'unit': unit, 'tplA': k(t[0]), 'tplD': k(t[3]), 'tplE': k(t[4]),
-                          'rr': rr, **TYPES[typ]})
+                          'rr': rr, 'label': str(x.get('label') or '').strip(), 'lnote': str(x.get('note') or '').strip(),
+                          **TYPES[typ]})
             rr += 1
     # แถว Master หลังแทรก (bill-write.ps1 แทรกจากต้นแบบล่างสุดขึ้นบน กลุ่มต้นแบบเดียวกันเรียงตาม idx)
     for ln in lines:
         ln['mr'] = ln['tpl'] + 1 + sum(1 for o in lines if o['tpl'] < ln['tpl']) \
             + sum(1 for o in lines if o['tpl'] == ln['tpl'] and o['idx'] < ln['idx'])
-    return {'lines': lines, 'warn': warn, 'snapshot': snap, 'grand_total': round(sum(x['total'] for x in lines), 2)}
+    return {'lines': lines, 'warn': warn, 'snapshot': snap, 'grand_total': round(sum(x['total'] for x in lines), 2),
+            'grand_y': round(sum(x['y'] for x in lines), 2)}
 
 
 def allow_recv(lines, recv_iso):
@@ -229,6 +263,106 @@ def allow_recv(lines, recv_iso):
              'A': ['text', '-'] if ln['req'] == '-' else ['date', ln['req']]}
         cells.update({f'{col}{r}': v for col, v in c.items() if v[1] != ''})
     return cells
+
+
+def plan_photos(inp, lines, recv_day, index_path, dest_root, shorts=None):
+    """รูปบิล → ชื่อปลายทาง + แถวดัชนีบิล 13 ช่อง (1 รูป × 1 รายการที่รูปครอบ = 1 แถว — ตามดัชนีที่ลงมือ 11–14/12/2569)
+    คืน (photos [{src, dst, bill, doc}], index_rows, warn)"""
+    std = shorts if shorts is not None else ie.short_table()[0]
+    hist = None
+    tag = f'{recv_day.year + 543}-{recv_day.month:02d}-{recv_day.day:02d}'
+    mon = f'{ie.MONTHS[recv_day.month]}{(recv_day.year + 543) % 100}'
+    photos, rows, warn = [], [], []
+    for b in inp['bills']:
+        bill, typ = str(b['bill']).strip(), str(b.get('type') or 'ซื้อ').strip()
+        bl = [x for x in lines if x['bill'] == bill]
+        ph = b.get('photos') or []
+        if not ph:
+            warn.append(f'บิล {bill}: ไม่มี photos — ลงดัชนีบิล + ย้ายรูปเอง (รูปบิลคือหลักฐานเดียว)')
+            continue
+        if typ not in INBOX:
+            stop(f'บิล {bill}: ชนิด {typ} ยังไม่รองรับ photos (รูป VX เก็บ เปลี่ยนคืนบริษัท\\ ชื่อขึ้นต้นเลข VX) — เอา photos ออกแล้วลงรูปเอง')
+        co, bnote = bl[0]['co'], str(b.get('note') or '').strip()
+        if typ == 'คืน':
+            no, hosp = str(b.get('loan_no') or '').strip(), str(b.get('hospital') or '').strip()
+            if not no.isdigit() or not hosp or ie.BAD_NAME.search(hosp):
+                stop(f'บิล {bill}: คืน + photos ต้องใส่ "loan_no" (ลำดับทะเบียนยืม-คืน) และ "hospital" (เช่น รพ.ลาดหลุมแก้ว ห้ามมี _ / \\)')
+            head, dest = f'{tag}_ทะเบียน{no}_{hosp}', os.path.join(dest_root, f'ใบยืม-คืนยา_{mon}')
+            auto = f'{hosp}คืนยาที่ยืม (ทะเบียนลำดับ {no})'
+        else:
+            sh, s_std = str(b.get('short') or '').strip(), std.get(co, '')
+            if sh and s_std and sh != s_std:
+                stop(f'บิล {bill}: short "{sh}" ไม่ตรงตารางชื่อย่อ "{s_std}" ({co}) — เอา short ออก หรือแก้ {ie.SHORTS}')
+            if not sh and not s_std:
+                hist = hist if hist is not None else ie.short_history(index_path)
+                sh = hist.get(co, '')
+                if not sh:
+                    stop(f'บิล {bill}: ไม่รู้ชื่อย่อบริษัท "{co}" — ใส่ "short" ในบิล แล้วเพิ่มแถว {ie.SHORTS}')
+            if not s_std:
+                warn.append(f'ชื่อย่อ "{sh}" ไม่อยู่ในตาราง — เพิ่ม {co} ลง _ชื่อย่อบริษัท.csv')
+            sh = sh or s_std
+            if ie.BAD_NAME.search(sh):
+                stop(f'บิล {bill}: ชื่อย่อ {sh!r} มีอักขระต้องห้าม')
+            fbill = re.sub(r'[/\\]', '-', bill).replace(' ', '')   # กติกาเดียวกับ inspection-entry
+            head, dest = f'{tag}_{fbill}_{sh}', os.path.join(dest_root, f'บิลยา_{mon}')
+            yy = (recv_day.year + 543) % 100
+            auto = f'PO {bl[0]["po"]} · บิล {money(float(b["total"]))} · คลังรับ {recv_day.day:02d}/{recv_day.month:02d}/{yy} (ลายมือ)'
+            if 'เทียบ' not in bnote:
+                warn.append(f'บิล {bill}: note ไม่บอกผลเทียบ PO/ใบเสนอราคา ("เทียบ PO/ใบเสนอราคาแล้ว ตรง" หรือ "ยังไม่ได้เทียบ PO: <เหตุ>")')
+        bill_note = ' · '.join(s for s in (auto, bnote) if s)
+        has_coa = set()
+        for p in ph:
+            file, doc = str(p.get('file') or '').strip(), str(p.get('doc') or '').strip()
+            src = file if os.path.isabs(file) else os.path.join(INBOX[typ], file)
+            if not file or not doc:
+                stop(f'บิล {bill}: photos ต้องมี file และ doc ทุกรูป ({p})')
+            if not os.path.isfile(src):
+                stop(f'ไม่พบรูป {src}')
+            if src in {x['src'] for x in photos}:
+                stop(f'{file}: อยู่ใน photos 2 ครั้ง')
+            sel = bl
+            if p.get('codes'):
+                sel = [x for x in sel if x['code'] in {str(c).strip() for c in p['codes']}]
+            if p.get('lot'):
+                sel = [x for x in sel if x['lot'] == str(p['lot']).strip()]
+            if not sel:
+                stop(f'{file}: codes/lot ไม่ตรงรายการใดในบิล {bill}')
+            codes = {x['code'] for x in sel}
+            label = sel[0]['label'] if len(codes) == 1 else ''
+            if len(codes) == 1 and not label:
+                stop(f'{sel[0]["code"]} {sel[0]["name"]}: ใส่ "label" ในรายการ (ยา+ความแรง ไม่เว้นวรรค เช่น Losartan50) — ใช้ตั้งชื่อรูป {file}')
+            name = str(p.get('name') or '').strip()
+            if not name:
+                pm = re.match(r'(\d+\.\d+)/', sel[0]['po'])
+                name = f'PO{pm.group(1)}' if doc == 'PO' and pm else f'COA-{p["lot"]}' if doc == 'COA' and p.get('lot') else doc
+            if ie.BAD_NAME.search(name) or ie.BAD_NAME.search(label):
+                stop(f'{file}: label/name มีอักขระต้องห้าม (\\ / : * ? " < > | _) — label={label!r} name={name!r}')
+            fn = '_'.join(s for s in (head, label, name) if s) + (os.path.splitext(file)[1].lower() or '.jpg')
+            dst = os.path.join(dest, fn)
+            if os.path.exists(dst) or dst in {x['dst'] for x in photos}:
+                stop(f'{file}: ชื่อปลายทางซ้ำ {fn} — ใส่ "name" ให้รูปนี้ (เช่น COA-2)')
+            photos.append({'src': src, 'dst': dst, 'bill': bill, 'doc': doc})
+            if doc == 'COA':
+                has_coa |= codes
+            for x in sel:
+                q = int(x['qty']) if float(x['qty']).is_integer() else x['qty']
+                note = ' · '.join(s for s in (str(p.get('note') or '').strip(), x['lnote'], bill_note) if s)
+                rows.append([short(recv_day), bill, co, x['code'], x['name'], x['lot'], short(datetime.date.fromisoformat(x['exp'])),
+                             q, x['unit'], INDEX_TYPE[typ], doc, dst, note])
+        if typ == 'ซื้อ':
+            if not any(str(p.get('doc')).strip() == 'บิล' for p in ph):
+                warn.append(f'บิล {bill}: ไม่มีรูป doc "บิล"')
+            for c in sorted({x['code'] for x in bl} - has_coa):
+                if not any('COA' in x['lnote'] for x in bl if x['code'] == c):
+                    warn.append(f'บิล {bill} {c}: ไม่มีรูป COA — จด "ไม่มี COA แนบมากับบิล" ใน note ของรายการ')
+    for r in rows:
+        if any(re.search(r'[\x00-\x1f\x7f-\x9f]', str(v)) for v in r):
+            stop(f'แถวดัชนีมีอักขระควบคุม (path/เลขบิลเพี้ยน?): {r[:4]} {r[11]}')
+    for d in sorted({INBOX[str(b.get('type') or 'ซื้อ').strip()] for b in inp['bills'] if b.get('photos')}):
+        extra = sorted(set(os.listdir(d)) - {os.path.basename(p['src']) for p in photos}) if os.path.isdir(d) else []
+        if extra:
+            warn.append(f'ไฟล์ใน {os.path.basename(d)}\\ ที่ไม่อยู่ใน input: {extra}')
+    return photos, rows, warn
 
 
 def plan(input_path):
@@ -262,11 +396,23 @@ def plan(input_path):
     res = build(inp, recv_day, recv, recv_last, names, master, master_last, inrows,
                 req_dates(REPORT), read_csv(PO_CSV), read_csv(VX_CSV))
     lines = res['lines']
+    if test:   # ดัชนี/รูปโหมดทดสอบลง workdir — ไม่แตะดัชนีจริง/ไม่ลบรูปจากโฟลเดอร์พัก
+        index_path, dest_root = os.path.join(work, 'test_index.csv'), os.path.join(work, 'test_dest')
+        shutil.copy2(ie.INDEX, index_path)
+    else:
+        index_path, dest_root = ie.INDEX, ie.DEST_ROOT
+    photos, index_rows, pwarn = plan_photos(inp, lines, recv_day, index_path, dest_root)
+    res['warn'] += pwarn
+    buy = [x for x in lines if x['etype'] == 'การซื้อ']
+    handover_bills = list(dict.fromkeys(x['bill'] for x in buy if NARCOTIC not in x['co']))
+    pos = list(dict.fromkeys(x['po'] for x in buy))
     json.dump({'cells': {'รับยา': allow_recv(lines, recv_day.isoformat())}, 'inserted': {'รับยา': [x['rr'] for x in lines]}},
               open(os.path.join(work, 'allow_recv.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     pl = {'created': datetime.datetime.now().isoformat(timespec='seconds'), 'test': test, 'date_th': short(recv_day),
           'recv_date_iso': recv_day.isoformat(), 'recv_last_row': recv_last, 'master_last_row': master_last,
-          'snapshot_sheet': res['snapshot'], 'grand_total': res['grand_total'], 'files': files, 'lines': lines, 'warn': res['warn']}
+          'snapshot_sheet': res['snapshot'], 'grand_total': res['grand_total'], 'grand_y': res['grand_y'], 'files': files, 'lines': lines,
+          'warn': res['warn'], 'index': index_path, 'dest': dest_root, 'photos': photos, 'index_rows': index_rows,
+          'handover_bills': handover_bills, 'pos': pos}
     json.dump(pl, open(os.path.join(work, 'plan.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
     bills = {x['bill'] for x in lines}
@@ -277,6 +423,10 @@ def plan(input_path):
         print(f'  รับยา!{x["rr"]} Master!{x["tpl"]}→{x["mr"]} · {x["code"]} {x["name"][:30]} [{x["unit"]}] · lot {x["lot"]}'
               f' exp {short(datetime.date.fromisoformat(x["exp"]))} · {x["qty"]:g} × {x["price"]:g} = {money(x["total"])}'
               f' · {x["bill"]} PO {x["po"]} · {x["mtype"]} · แจ้งสั่ง {req} ({x["req_src"]})')
+    for p in photos:
+        n = sum(1 for r in index_rows if r[11] == p['dst'])
+        print(f'  รูป {os.path.basename(p["src"])} → {os.path.relpath(p["dst"], dest_root)}  ({p["doc"]} · ดัชนี {n} แถว)')
+    print(f'  ใบส่งบิล: {", ".join(handover_bills) or "ไม่มี (ไม่มีบิลซื้อ / ยาเสพติดเท่านั้น)"} · po_match: {", ".join(pos) or "ไม่มี"}')
     for w in res['warn']:
         print(f'  ⚠ {w}')
     print(f'workdir: {work}\nถัดไป: python -B scripts/bill-entry.py apply "{work}"')
@@ -345,10 +495,119 @@ def apply(work):
             if not ok:
                 stop('ด่านตรวจไฟล์ไม่ผ่าน — ไม่วางกลับ')
         mark('verify')
+
+    photos = pl.get('photos') or []
+
+    def index_and_photos(clear):
+        if 'index_written' not in state:
+            for d in {os.path.dirname(p['dst']) for p in photos}:
+                os.makedirs(d, exist_ok=True)
+            pl['dest'] = os.path.commonpath([os.path.dirname(p['dst']) for p in photos])
+            ie.write_index(pl)
+            mark('index_written')
+        if clear:
+            ie.clear_inbox(pl)
+        mark('index')
+
     if pl['test']:
-        print('\n✓ โหมดทดสอบจบ — เขียน+ตรวจบนสำเนาผ่าน · ไม่วางกลับ · ไม่นำเข้า')
+        if photos and 'index' not in state:
+            index_and_photos(clear=False)
+        print('\n✓ โหมดทดสอบจบ — เขียน+ตรวจบนสำเนาผ่าน · ดัชนี/รูปลง workdir (รูปในโฟลเดอร์พักยังอยู่)'
+              ' · ไม่วางกลับ · ไม่นำเข้า · ไม่ออกใบส่งบิล · ไม่ po_match')
         return
-    print(f'\n✓ เขียน+ตรวจผ่าน ไฟล์อยู่ {work}\\work — เฟส 1 ยังไม่วางกลับ/นำเข้า/ดัชนี/ใบส่งบิล/po_match (ทำตาม /bill-entry ขั้นถัดไป)')
+
+    if photos and 'index_written' not in state:   # รูปหายก่อนวางกลับ = หยุดตอนยังไม่แตะไฟล์จริง
+        lost = [p['src'] for p in photos if not os.path.isfile(p['src'])]
+        if lost:
+            stop(f'รูปในแผนหายจากโฟลเดอร์พัก {lost} — ทำแผนใหม่')
+    if 'place' not in state:
+        ie.place_back(f)
+        mark('place')
+    if 'import_receive' not in state:
+        ie.run_import('scripts/import-receive.mjs', 'import:receive')
+        mark('import_receive')
+    if 'import_master' not in state:
+        ie.run_import('scripts/import-master.mjs', 'import:master')
+        mark('import_master')
+    if photos and 'index' not in state:
+        index_and_photos(clear=True)
+
+    if pl.get('handover_bills') and 'handover' not in state:
+        handover(work, pl, state, mark)
+    if os.path.exists(os.path.join(work, 'handover.json')) and 'queue' not in state:
+        ok, _ = run(PY + [os.path.join(HERE, 'print-queue.py')], 'คิวพิมพ์')
+        if not ok:
+            stop('print-queue.py ไม่สำเร็จ — สั่ง apply ซ้ำ')
+        mark('queue')
+
+    if pl.get('pos') and 'po' not in state:
+        pm = PY + [os.path.join(HERE, 'po_match.py')]
+        if '--po-commit' not in sys.argv:
+            ok, out = run(pm, 'po_match (dry-run — ยังไม่ลงยามาส่ง)', timeout=1800)
+            if not ok:
+                stop('po_match dry-run ไม่ผ่าน (เน็ต?) — สั่ง apply ซ้ำ')
+            pats = [re.compile(rf'(?<![\d.])0*{n}\.{m}(?!\d)') for n, m, _ in filter(None, map(po_key, pl['pos']))]
+            mine = [x for x in out.splitlines() if any(p.search(x) for p in pats)]
+            print('\n── บรรทัด po_match ของ PO รอบนี้:\n' + ('\n'.join(mine) or '(ไม่เจอ — ดูข้างบน)'))
+            print(f'\n⏸ หยุดก่อนลงยามาส่ง (ระบบจัดซื้อย้อนไม่ได้) — ตรวจ dry-run แล้วสั่ง:'
+                  f'\n   python -B scripts/bill-entry.py apply "{work}" --po-commit')
+            return
+        ok, _ = run(pm + ['--commit'], 'po_match --commit (ลงยามาส่ง)', timeout=1800)
+        if not ok:
+            stop('po_match --commit ไม่ผ่าน — ดูข้อความข้างบน (บาง PO อาจลงไปแล้ว รัน po_match.py dry-run ดูก่อนสั่งซ้ำ)')
+        mark('po')
+        run(pm, 'po_match รอบสด (อัปเดต _POจัดซื้อ_จับคู่บิล.csv)', timeout=1800)
+
+    print(f'\n✓ ลงบิล {pl["date_th"]} ครบ {len(pl["lines"])} รายการ — Excel 2 ไฟล์ · DB · ดัชนี {len(pl.get("index_rows") or [])} แถว/รูป {len(photos)}'
+          f' · ใบส่งบิล {", ".join(pl.get("handover_bills") or []) or "-"} · ยามาส่ง {", ".join(pl.get("pos") or []) or "-"}')
+    for w in pl['warn']:
+        print(f'  ⚠ {w}')
+    print('ทำต่อเอง: ⚠ ราคา/หน่วย/บริษัท → _ข้อสังเกตบิลและใบเบิก.csv · เช็ค 2 ข้อก่อนแจ้งพี่โก้ (ผิดปกติ/ยาด่วน — /bill-entry ข้อ 8)'
+          ' · ยาสนับสนุน/ของแถม = ใบของแถม · ชนิดคืน = ทะเบียน รพ.ยืมยา P/Q/R · python scripts/check-complete.py')
+
+
+def handover(work, pl, state, mark):
+    """ใบส่งบิล สบ. ของบิลซื้อรอบนี้ (ชุดเป๊ะ) → _สถานะพิมพ์.csv (handover.json = ออกแล้ว ใช้สั่งคิวพิมพ์)"""
+    hp = os.path.join(work, 'handover.json')
+    bills = ','.join(pl['handover_bills'])
+    if 'handover_pdf' not in state:
+        if '--skip-handover' in sys.argv:
+            print('\n── ข้ามใบส่งบิล (--skip-handover — ออกเองแล้ว)')
+            mark('handover')
+            return
+        bh = os.path.join(HERE, 'bill_handover.py')
+        ok, out = run(PY + [bh, '--bills', bills], 'ใบส่งบิล (พรีวิว)')
+        if not ok or 'preview:' not in out:
+            stop('ใบส่งบิลพรีวิวไม่ผ่าน — "bills found … != expected" = มีบิลซื้อค้างส่งอื่นปน (ถาม user ว่าบิลนั้นส่งแล้วหรือยัง)'
+                 f' · ออกเองตาม /bill-entry ข้อ 6 แล้วสั่ง apply "{work}" --skip-handover')
+        ok, out = run(PY + [bh, '--bills', bills, '--commit'], 'ใบส่งบิล --commit')
+        m = re.search(r'^COMMITTED (.+?\.pdf) ', out, re.M)
+        if not ok or not m or not os.path.isfile(m.group(1)):
+            stop('ออกใบส่งบิลไม่สำเร็จ — เช็ค _ทะเบียนส่งบิลจัดซื้อ.csv ว่าเขียนแล้วหรือยังก่อนสั่งซ้ำ')
+        json.dump({'pdf': m.group(1)}, open(hp, 'w', encoding='utf-8'), ensure_ascii=False)
+        mark('handover_pdf')
+    pdf = json.load(open(hp, encoding='utf-8'))['pdf']
+    queue_add(pdf)
+    mark('handover')
+
+
+def queue_add(path):
+    """ต่อท้าย _สถานะพิมพ์.csv 1 แถว (CRLF) — .tmp → เทียบของเดิมเป็น prefix → os.replace"""
+    raw = open(PRINT_LOG, 'rb').read()
+    if any(r[1:2] == [path] for r in csv.reader(io.StringIO(raw.decode('utf-8-sig')))):
+        print(f'── {os.path.basename(path)} อยู่ในคิวพิมพ์แล้ว')
+        return
+    now = datetime.datetime.now()
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator='\r\n').writerow([f'{now:%d/%m/}{now.year + 543} {now:%H:%M}', path, '', ''])
+    new = raw + (b'' if raw.endswith(b'\n') else b'\r\n') + buf.getvalue().encode('utf-8')
+    tmp = PRINT_LOG + '.tmp'
+    open(tmp, 'wb').write(new)
+    if not open(tmp, 'rb').read().startswith(raw):
+        os.remove(tmp)
+        stop('เขียน _สถานะพิมพ์.csv ไม่ตรงที่คาด — ไม่แทนที่ของเดิม')
+    os.replace(tmp, PRINT_LOG)
+    print(f'── เพิ่มคิวพิมพ์: {path}')
 
 
 if __name__ == '__main__':
