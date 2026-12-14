@@ -4,6 +4,7 @@ import { fetchInventoryNameCodeMap, fetchStockCard, fetchAllStockCardIssues, fet
 import { buildStockCard, filterStockCard, orderLots, defaultLot, sortRowsByDate, kindBadgeOf, rowTitle, displayRef, rowIssues } from './lib/stockCard'
 import { buildVendorExchanges } from './lib/vendorExchange'
 import { exportToExcel } from './lib/exportExcel'
+import { openPrintView } from './lib/openPrintView'
 import DrugSearchBar from './DrugSearchBar'
 import BackButton from './BackButton'
 import FilterSheet, { FilterButton } from './FilterSheet'
@@ -77,15 +78,6 @@ const STOCKCARD_EXCEL_COLS = [
   { header: 'Exp',              value: (r) => fmtThai(r.exp) },
 ]
 
-// เปิด print URL แบบ iOS/LINE-safe — WebView บล็อก window.open → fallback <a> click (Rule #4)
-function openPrintUrl(url) {
-  const w = window.open(url, '_blank')
-  if (w) return w
-  const a = document.createElement('a')
-  a.href = url; a.target = '_blank'; a.rel = 'noopener'
-  document.body.appendChild(a); a.click(); a.remove()
-  return null
-}
 
 // ใบพิมพ์การ์ดคลัง — Blob URL (ห้าม document.write: พังบน iOS Safari, Rule #4)
 // ออกตามที่เห็นบนจอ (ข้อตกลงข้อ 6): sections = [{ info: lot, rows }] — lot เดียว 1 ช่วง · ทุก lot แบ่งช่วงทีละ lot
@@ -172,9 +164,7 @@ ${body}
 <div class="note">ยอดไม่ตรง = คงเหลือที่ไล่จากประวัติรับ-เบิก ไม่ตรงกับคงเหลือก่อนเบิกตามชีทเบิก (มีการเคลื่อนไหวที่ไม่ได้ลงบันทึกก่อนแถวนั้น) — ไม่ใช่การคำนวณผิด · ข้อมูลก่อนเริ่มใช้ระบบ = ประวัติก่อน ต.ค.68 ไม่ได้นำเข้า ไม่ใช่ของหาย</div>
 </body></html>`
 
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-  openPrintUrl(url)
-  setTimeout(() => URL.revokeObjectURL(url), 60000)
+  openPrintView(html)   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
 }
 
 // badge ชนิดรายการ — สีตามความหมาย (เข้า=เขียว, ไม่หักยอด=เทา, ออก=ขาว)

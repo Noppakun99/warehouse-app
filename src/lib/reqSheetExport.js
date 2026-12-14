@@ -155,7 +155,7 @@ const toDataUrl = (blob) => new Promise((resolve, reject) => {
   const fr = new FileReader(); fr.onload = () => resolve(fr.result); fr.onerror = reject; fr.readAsDataURL(blob);
 });
 
-async function inlineWebFont(html) {
+export async function inlineWebFont(html) {
   const m = html.match(FONT_IMPORT_RE);
   if (!m) return html;
   try {

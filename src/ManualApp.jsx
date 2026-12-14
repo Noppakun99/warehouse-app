@@ -7,13 +7,15 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   BookOpen, CalendarRange, Search, ChevronDown, Plus, Pencil, Trash2, X, RefreshCcw, Info,
-  Workflow, Megaphone, ClipboardCheck, Split, Wrench,
+  Workflow, Megaphone, ClipboardCheck, Split, Wrench, Printer, Loader2,
 } from 'lucide-react';
 import BackButton from './BackButton';
 import ConfirmModal from './ConfirmModal';
 import { manualFor } from './lib/appManual';
 import { WORKFLOW_PHASES, WORKFLOW_KINDS, WORKFLOW_SYSTEMS, WORKFLOW_VERSION } from './lib/warehouseWorkflow';
 import { WORK_SCHEDULE_DAYS, fetchWorkSchedule, upsertWorkScheduleRow, deleteWorkScheduleRow } from './lib/db';
+import { printManualGuide, printWarehouseWorkflow, printWorkSchedule } from './lib/manualPrint';
+import Toast from './Toast';
 
 const TABS = [
   { key: 'manual', label: 'คู่มือการใช้แอป', icon: BookOpen },
@@ -24,6 +26,18 @@ const TABS = [
 export default function ManualApp({ auth = {}, onGoBack, canGoBack, onRefresh }) {
   const [tab, setTab] = useState('manual');
   const tabs = TABS.filter(t => !t.roles || t.roles.includes(auth.role));
+  const [printing, setPrinting] = useState(false);
+  const [toast, setToast] = useState(null);
+  // พิมพ์เฉพาะแถบที่เปิด กางทุกหัวข้อ (user ตัดสิน 25/11/2569) — คู่มือพิมพ์ทุกหัวข้อของ role ไม่สนคำค้น
+  const printTab = async () => {
+    const printedBy = auth?.name || auth?.username || '';
+    if (tab === 'manual') return printManualGuide(auth.role, { printedBy });
+    if (tab === 'workflow') return printWarehouseWorkflow({ printedBy });
+    setPrinting(true);
+    try { printWorkSchedule(await fetchWorkSchedule(), WORK_SCHEDULE_DAYS, { printedBy }); }
+    catch (e) { setToast({ tone: 'error', message: e.message || 'โหลดตารางการทำงานไม่สำเร็จ' }); }
+    finally { setPrinting(false); }
+  };
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
       <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-4 sm:px-6 py-3 sticky top-0 z-30">
@@ -35,21 +49,28 @@ export default function ManualApp({ auth = {}, onGoBack, canGoBack, onRefresh })
             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">วิธีใช้แอปตามหน้าที่ของคุณ และตารางงานเจ้าหน้าที่คลังยา</p>
           </button>
         </div>
-        <div role="tablist" className="mt-3 flex flex-wrap gap-2">
-          {tabs.map(t => {
-            const on = tab === t.key;
-            const Icon = t.icon;
-            return (
-              <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm transition-colors ${on
-                  ? 'bg-sky-600 text-white font-semibold'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'}`}>
-                <Icon size={15} /> {t.label}
-              </button>
-            );
-          })}
+        <div className="mt-3 flex items-start gap-2">
+          <div role="tablist" className="flex flex-wrap gap-2 min-w-0 flex-1">
+            {tabs.map(t => {
+              const on = tab === t.key;
+              const Icon = t.icon;
+              return (
+                <button key={t.key} role="tab" aria-selected={on} onClick={() => setTab(t.key)}
+                  className={`shrink-0 whitespace-nowrap flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm transition-colors ${on
+                    ? 'bg-sky-600 text-white font-semibold'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'}`}>
+                  <Icon size={15} /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+          <button onClick={printTab} disabled={printing} title="พิมพ์แถบนี้ (กางทุกหัวข้อ)"
+            className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50">
+            {printing ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />} พิมพ์
+          </button>
         </div>
       </div>
+      {toast && <Toast {...toast} onClose={() => setToast(null)} />}
 
       <div className="max-w-4xl mx-auto px-4 py-5">
         {tab === 'manual' ? <ManualTab role={auth.role} />

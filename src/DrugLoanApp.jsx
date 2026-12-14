@@ -6,6 +6,7 @@ import {
 import BackButton from './BackButton';
 import ConfirmModal from './ConfirmModal';
 import { exportToExcel } from './lib/exportExcel';
+import { openPrintView } from './lib/openPrintView';
 import {
   fetchDrugLoans, insertDrugLoan, updateDrugLoan, deleteDrugLoan, importDrugLoans, fetchOpenLoanSlips,
   LOAN_DIRECTION, loanOverdueDays,
@@ -188,15 +189,7 @@ export default function DrugLoanApp({ auth = {}, onRefresh, onGoBack, canGoBack 
       </tbody></table>
       <script>window.onload=function(){window.print()}</script>
       </body></html>`;
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-    const win = window.open(url, '_blank');
-    if (win === null) {
-      // In-app WebView (LINE/FB) บล็อก window.open → นำทางผ่าน <a> click แทน (Critical Rule #4)
-      const a = document.createElement('a');
-      a.href = url; a.target = '_blank'; a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    openPrintView(html);   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
   };
 
   // ปุ่มรับคืน/คืนยา = ออกใบแจ้งรับคืน (ไม่เขียน return_date ตรง — import จาก Excel ทับ/Excel ไม่รู้ · เหตุการณ์ 10/11/2569)

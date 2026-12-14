@@ -17,6 +17,7 @@ import { dimStatus, diffLabel, computeCountMatch, DIM_COUNT, missingDims } from 
 import { rankCountPriority } from './lib/countPriority'
 import { printCountCertificate } from './lib/stockCountCertificate'
 import { exportToExcel } from './lib/exportExcel'
+import { openPrintView } from './lib/openPrintView'
 import DrugSearchBar from './DrugSearchBar'
 import BackButton from './BackButton'
 import Toast from './Toast'
@@ -290,16 +291,7 @@ function printCountSheet(items, { counterName, dateLabel }) {
   </table>
   <p class="foot">พิมพ์เมื่อ ${fmtThaiDate(new Date().toISOString())} — ช่องสีเหลืองสำหรับกรอกมือขณะเดินนับ</p>
   </body></html>`
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const win = window.open(url, '_blank')
-  if (win) { setTimeout(() => URL.revokeObjectURL(url), 30000); return }
-  // fallback: in-app WebView (LINE/FB) บล็อก window.open('_blank') → คืน null
-  // นำทางผ่าน <a> click แทน (WebView ยอมให้คลิกลิงก์ แต่บล็อก popup) — Rule #4
-  const a = document.createElement('a')
-  a.href = url; a.target = '_blank'; a.rel = 'noopener'
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  openPrintView(html)   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
 }
 
 // ============================================================

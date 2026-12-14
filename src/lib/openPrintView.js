@@ -8,6 +8,14 @@
 
 const REVOKE_MS = 30000;   // เผื่อเวลาให้หน้าต่างโหลด Blob เสร็จก่อนคืนหน่วยความจำ
 
+// กล่องเลือก [พิมพ์] [บันทึก PDF] ทุกปุ่มพิมพ์ (user ตัดสิน 25/11/2569) — PrintChoiceHost (AppRoot) ลงทะเบียนตัวเปิดกล่อง
+// ไม่มี host (ยังไม่ล็อกอิน/สคริปต์) = เปิดหน้าพิมพ์ตรงแบบเดิม · lib นี้จึงไม่ต้อง import React
+let choiceHandler = null;
+export function setPrintChoiceHandler(fn) {
+  choiceHandler = fn;
+  return () => { if (choiceHandler === fn) choiceHandler = null; };
+}
+
 /**
  * @param {string} html  HTML เต็มหน้า (รวม <!DOCTYPE>)
  * @param {Window|null} [preopenedWin]  หน้าต่างที่เปิดไว้ตอน user คลิก (กัน popup blocker
@@ -15,6 +23,13 @@ const REVOKE_MS = 30000;   // เผื่อเวลาให้หน้า�
  * @returns {Window|null} หน้าต่างที่เปิด (null = ใช้ fallback <a>)
  */
 export function openPrintView(html, preopenedWin) {
+  // หน้าต่างที่ผู้เรียกเปิดรอไว้แล้ว = ผู้ใช้เลือกพิมพ์มาแล้ว (กล่องเลือกเรียกกลับมาทางนี้) · อื่นๆ ถามก่อน
+  if (!preopenedWin && choiceHandler) { choiceHandler({ html }); return null; }
+  return openPrintWindow(html, preopenedWin);
+}
+
+// เปิดหน้าพิมพ์ทันที (ไม่ผ่านกล่องเลือก) — ใช้โดยปุ่ม "พิมพ์" ในกล่องเลือก
+export function openPrintWindow(html, preopenedWin) {
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const revoke = () => setTimeout(() => URL.revokeObjectURL(url), REVOKE_MS);
 

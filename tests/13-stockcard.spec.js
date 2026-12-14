@@ -153,8 +153,12 @@ test.describe('จอคอม', () => {
     await page.getByRole('button', { name: 'Excel', exact: true }).click()
     expect((await dl).suggestedFilename()).toMatch(/^stockcard_1000227_lot-.+_\d{4}-\d{2}-\d{2}\.xlsx$/)
 
-    const popupP = context.waitForEvent('page', { timeout: 10_000 }).catch(() => null)
     await page.getByRole('button', { name: 'พิมพ์', exact: true }).click()
+    // กล่องเลือก [พิมพ์] [บันทึก PDF] (PrintChoiceModal — ทุกปุ่มพิมพ์ 11/12/2569)
+    const choice = page.getByRole('dialog', { name: 'พิมพ์หรือบันทึก PDF' })
+    await expect(choice).toBeVisible()
+    const popupP = context.waitForEvent('page', { timeout: 10_000 }).catch(() => null)
+    await choice.getByRole('button', { name: 'พิมพ์', exact: true }).click()
     const popup = await popupP
     expect(popup).not.toBeNull()
     await popup.waitForLoadState('domcontentloaded')

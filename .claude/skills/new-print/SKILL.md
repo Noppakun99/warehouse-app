@@ -1,6 +1,6 @@
 ---
 name: new-print
-description: Create a print view via window.open + Blob URL (iOS-safe) in warehouse-app, and the mandatory bug-hunt check for paginated A4 forms (buildPaginatedHtml). Use when adding a printable document or report — or BEFORE editing ใบเบิกเวชภัณฑ์ยา/ใบขอเบิก/ใบปะหน้า, PDF ใบเบิกจากแอป, paginatedPrint.js, pagesToPdfBlob (ขนาดตัวอักษร ระยะลายเซ็น หน้าว่าง เส้นตารางหาย แถวโดนตัด)
+description: Create a print view via openPrintView (กล่องเลือก พิมพ์/บันทึก PDF · Blob URL iOS-safe) in warehouse-app, and the mandatory bug-hunt check for paginated A4 forms (buildPaginatedHtml). Use when adding a printable document or report — or BEFORE editing ใบเบิกเวชภัณฑ์ยา/ใบขอเบิก/ใบปะหน้า, PDF ใบเบิกจากแอป, paginatedPrint.js, pagesToPdfBlob (ขนาดตัวอักษร ระยะลายเซ็น หน้าว่าง เส้นตารางหาย แถวโดนตัด)
 ---
 
 ## ⛔ แก้ใบพิมพ์แบ่งหน้า (buildPaginatedHtml) — ตรวจทั้งเมทริกซ์ ไม่ใช่ใบเดียว (user สั่ง 25/11/2569)
@@ -25,7 +25,15 @@ description: Create a print view via window.open + Blob URL (iOS-safe) in wareho
 - ③ ผู้จ่าย / ⑤ ผู้อนุมัติ: `sig(..., under=true)` ชื่อในวงเล็บใต้เส้น
 - **④ ผู้รับยา: `sig('4', 'ผู้รับยา', [])` = เซ็นบนเส้น "(ลงชื่อ) …… (ผู้รับยา)" อย่างเดียว ไม่มีบรรทัด `(.......)` ใต้เส้น** แล้วต่อด้วยตำแหน่ง/วันที่ (user สั่ง 25/11/2569) · แก้ช่องเซ็นต้องแก้ส่วนท้ายใน fixture ให้ตรงด้วย แล้วรันตัวตรวจทั้งเมทริกซ์
 
-Create a new print function for a warehouse-app page using window.open popup with Thai formatting.
+## มาตรฐานพิมพ์ + PDF (ทุกใบใหม่ · 14/12/2569)
+
+- **ส่ง HTML เต็มหน้าเข้า `openPrintView(html)` ([openPrintView.js](src/lib/openPrintView.js)) เท่านั้น** — ห้าม `window.open`/`document.write` เอง · ได้กล่องเลือก **[พิมพ์] [บันทึก PDF]** (`PrintChoiceHost` ใน [PrintChoiceModal.jsx](src/PrintChoiceModal.jsx) mount ใน AppRoot) + Blob URL + fallback `<a>` ของ LINE WebView อัตโนมัติ (user ตัดสิน 25/11/2569: ทุกปุ่มพิมพ์มีกล่องนี้)
+- หน้าต่างที่ต้องเปิดตรงไม่ผ่านกล่อง (กล่องของตัวเอง เช่น `ReqOutputModal`) = `openPrintWindow(html)` หรือส่ง `preopenedWin`
+- PDF ([printPdf.js](src/lib/printPdf.js) `printHtmlToPdfBlob`) อ่าน `@page { size; margin: Nmm }` ของใบ → **ใส่ `@page` ที่มีขอบเป็น mm ทุกใบ** · ชื่อไฟล์ = `<title>` · ฟอนต์ใช้ `<link>` Google Fonts Sarabun ได้ (ฝังให้เอง) · ใช้ `<thead>` (PDF วาดหัวตารางซ้ำต้นหน้าให้) · กฎ `@media screen` ไม่มีผลใน PDF · `@media print` มีผล · ปุ่มทุกตัวถูกซ่อน · ไม่มี `<img>` ภายนอก (วาดผ่าน SVG โหลดรูปนอกไม่ได้)
+- ทดสอบ PDF โดยไม่ล็อกอิน: Playwright เปิด localhost:5173 → `setPrintChoiceHandler` จับ html → `printHtmlToPdfBlob` → PyMuPDF แปลงรูปดู · **import ต้องใช้ path `/@fs/C:/Users/PRH0000484/warehouse-app/src/lib/<x>.js`** (Vite แปลง import ภายในเป็น /@fs — import `/src/lib/...` ได้ module คนละตัว handler ไม่ติด)
+- ยังไม่ได้ลอง PDF บน iPhone/Safari (taint → html2canvas ไม่มีฟอนต์ Sarabun)
+
+Create a new print function for a warehouse-app page with Thai formatting.
 
 ## Steps
 
@@ -38,7 +46,7 @@ Create a new print function for a warehouse-app page using window.open popup wit
    - Whether to filter rows (e.g. partial approval → approved only)
 
 2. **Generate `print{Name}(data)` function** with:
-   - `window.open()` popup
+   - build HTML string แล้ว `openPrintView(html)` (ดูมาตรฐานด้านบน)
    - Sarabun font via Google Fonts import
    - Table with columns as specified
    - Header style: `background: transparent; color: #000; font-weight: 700; border-bottom: 2px solid #000;`
@@ -72,7 +80,7 @@ Create a new print function for a warehouse-app page using window.open popup wit
 6. **Confirm** the full function before editing any file.
 
 ## Notes
-- Always use `window.open('', '_blank')` then `doc.write(html)` then `doc.close()` then `win.print()`
+- ~~`window.open` + `doc.write`~~ เลิกใช้ (พังบน iOS Safari · ไม่มีกล่อง PDF) — `openPrintView(html)` เท่านั้น
 - Font size default: 15px body, 16px signature
 - Table `font-size: 15px` for readability
 - Date display: use `toLocaleString('th-TH', { dateStyle: 'long', timeStyle: 'short' })`

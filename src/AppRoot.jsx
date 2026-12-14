@@ -44,6 +44,8 @@ import DrugLoanApp        from './DrugLoanApp';
 import LineTaskApp        from './LineTaskApp';
 import StockCardApp       from './StockCardApp';
 import NotificationBell   from './NotificationBell';
+import PrintChoiceHost    from './PrintChoiceModal';
+import { openPrintView } from './lib/openPrintView';
 import DashboardV2Preview from './DashboardV2Preview'; // prototype ชั่วคราว — เปิดด้วย ?v2 (ลบได้ทั้งบรรทัด)
 import AppShell           from './AppShell';
 import DrugProfileModal   from './DrugProfileModal';
@@ -358,6 +360,9 @@ export default function AppRoot() {
           onOpenHistory={openHistoryFor}
         />
       )}
+
+      {/* กล่องเลือก [พิมพ์] [บันทึก PDF] ของทุกหน้าพิมพ์ที่ผ่าน openPrintView */}
+      {auth && <PrintChoiceHost />}
 
       {/* ── Toast stack (ใบเบิกใหม่) ── */}
       {/* จอเล็กยกขึ้นพ้นแถบปุ่มล่างจอของ AppShell (h-16) */}
@@ -1281,16 +1286,7 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
       ${section('ใกล้พ้นกำหนด', due, '#b45309')}
       <script>window.onload=function(){window.print()}</script>
       </body></html>`;
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank');
-    if (win === null) {
-      // In-app WebView (LINE/FB) บล็อก window.open → นำทางผ่าน <a> click แทน (Rule #4)
-      const a = document.createElement('a');
-      a.href = url; a.target = '_blank'; a.rel = 'noopener';
-      document.body.appendChild(a); a.click(); a.remove();
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    openPrintView(html);   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
   };
   const Row = (r) => {
     const rk = rowKey(r);
@@ -2268,14 +2264,7 @@ function printStockSummary(rows, uploadInfo) {
 <p class="foot">พิมพ์เมื่อ ${today} · * = มีหลายหน่วย (ปัดเศษขึ้น) · ยาตัดออกจากบัญชีไม่แสดง</p>
 </body></html>`;
 
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url  = URL.createObjectURL(blob);
-  const win  = window.open(url, '_blank');
-  if (win) { setTimeout(() => URL.revokeObjectURL(url), 30000); return; }
-  const a = document.createElement('a');
-  a.href = url; a.target = '_blank'; a.rel = 'noopener';
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  openPrintView(html);   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
 }
 
 // ---- Stock Summary Modal ----
