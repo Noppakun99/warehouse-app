@@ -21,7 +21,11 @@
       "WebFetch(domain:api.github.com)",
       "PowerShell(git pull)",
       "Read(//c/Users/PRH0000484/**)",
-      "Bash(cd \"c:/Users/PRH0000484/warehouse-app\" && echo \"=== AppRoot: route ของ users/audit ===\" && grep -n \"case 'users'\\\\|case 'audit'\\\\|UserManagementApp\\\\|AuditLogApp\" src/AppRoot.jsx | head -8 && echo \"=== GRANTABLE_SYSTEMS ===\" && grep -n \"GRANTABLE_SYSTEMS\" src/UserManagementApp.jsx | head -3 && sed -n \"/const GRANTABLE_SYSTEMS/,/^\\\\]/p\" src/UserManagementApp.jsx | tail -8 && echo \"=== ACTION_LABELS ท้าย ===\" && grep -n \"ACTION_LABELS = {\" src/AuditLogApp.jsx)"
+      "Bash(cd \"c:/Users/PRH0000484/warehouse-app\" && echo \"=== AppRoot: route ของ users/audit ===\" && grep -n \"case 'users'\\\\|case 'audit'\\\\|UserManagementApp\\\\|AuditLogApp\" src/AppRoot.jsx | head -8 && echo \"=== GRANTABLE_SYSTEMS ===\" && grep -n \"GRANTABLE_SYSTEMS\" src/UserManagementApp.jsx | head -3 && sed -n \"/const GRANTABLE_SYSTEMS/,/^\\\\]/p\" src/UserManagementApp.jsx | tail -8 && echo \"=== ACTION_LABELS ท้าย ===\" && grep -n \"ACTION_LABELS = {\" src/AuditLogApp.jsx)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "ClaudeInChromeDomain(www.youtube.com)",
+      "ClaudeInChromeDomain(localhost:5173)",
+      "ClaudeInChromeDomain(hcode.moph.go.th)"
     ],
     "additionalDirectories": [
       "C:\\Users\\PRH0000484\\warehouse-app\\src"
