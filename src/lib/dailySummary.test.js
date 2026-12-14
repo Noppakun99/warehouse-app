@@ -145,6 +145,9 @@ section('Test 5: buildSummaryText')
   assertTrue(diff.includes('• บิล B1 · GPO · รับ 1/12/2026 · ค้าง 10 วัน · 2 รายการ'), 'บิลค้าง')
   assertTrue(diff.includes('• บิล B2 · LBS · ไม่ทราบวันรับ · 1 รายการ'), 'waitDays null')
   assertTrue(diff.includes('📝 ใบเบิกออนไลน์รอลงชีท 1 ใบ'), 'ใบเบิกรอลงชีท')
+  const idx = (s) => lines.findIndex(l => l.startsWith(s))
+  assertTrue(idx('🔶') < idx('📝') && idx('📝') < idx('↩️') && idx('↩️') < idx('⛔') && idx('⛔') < idx('📦'),
+    'ลำดับ: หมดอายุ → ใบเบิกออนไลน์ → คืนบริษัท → ยาหมด → รอตรวจรับ (user สั่ง 14/12/2569)')
   assertEq(lines.at(-1), 'รายการเต็มดูในแอปคลังยา', 'บรรทัดท้าย')
 
   const noChange = buildSummaryText({ ...base, mode: 'diff', stageChanges: [], returnDueNew: [], stockoutNew: [] })

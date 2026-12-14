@@ -96,7 +96,10 @@ export function buildSummaryText(d) {
     }
   }
 
-  // 2. ถึงกำหนดคืนบริษัท — ไม่มีเลยไม่ต้องขึ้นหัวข้อ
+  // 2. ใบเบิกออนไลน์ — ต่อจากหมดอายุ (user สั่ง 14/12/2569 · เดิมอยู่ท้ายสุด)
+  out.push('', `📝 ใบเบิกออนไลน์รอลงชีท ${d.pendingReqs == null ? 'นับไม่ได้' : `${d.pendingReqs} ใบ`}`)
+
+  // 3. ถึงกำหนดคืนบริษัท — ไม่มีเลยไม่ต้องขึ้นหัวข้อ
   const rdNew = d.returnDueNew || []
   if (d.returnDueCount > 0) {
     out.push('', `↩️ ถึงกำหนดคืนบริษัท ${d.returnDueCount} lot${diff ? ` · ใหม่ ${rdNew.length}` : ''}`)
@@ -106,14 +109,14 @@ export function buildSummaryText(d) {
     }
   }
 
-  // 3. ยาจ่ายได้หมด
+  // 4. ยาจ่ายได้หมด
   const soNew = d.stockoutNew || []
   out.push('', `⛔ ยาจ่ายได้หมด ${d.stockoutCount} รหัส${diff ? ` · เพิ่งหมด ${soNew.length}` : ''}`)
   if (diff && soNew.length) {
     out.push(...limitLines(soNew.map(s => `• ${s.name} (${s.code}) — ${s.hasPending ? 'มีของรอตรวจรับ' : 'ไม่มีของรอตรวจรับ'}`), topN))
   }
 
-  // 4. ของรอตรวจรับ — บิลค้างนานสุดก่อน (user เลือก 09/12/2569)
+  // 5. ของรอตรวจรับ — บิลค้างนานสุดก่อน (user เลือก 09/12/2569)
   out.push('')
   if (!d.pendingCodes) out.push('📦 ไม่มีของรอตรวจรับ')
   else {
@@ -122,8 +125,6 @@ export function buildSummaryText(d) {
       `• บิล ${b.bill} · ${b.company} · ${b.waitDays == null ? 'ไม่ทราบวันรับ' : `รับ ${b.receivedLabel} · ค้าง ${b.waitDays} วัน`} · ${b.items} รายการ`), topPending, 'บิล'))
   }
 
-  // 5. ใบเบิกออนไลน์
-  out.push('', `📝 ใบเบิกออนไลน์รอลงชีท ${d.pendingReqs == null ? 'นับไม่ได้' : `${d.pendingReqs} ใบ`}`)
   out.push('', 'รายการเต็มดูในแอปคลังยา')
   return out.join('\n')
 }
