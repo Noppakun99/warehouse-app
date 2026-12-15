@@ -143,7 +143,7 @@ export function PendingReceiveModal({ rows, onClose, onOpenDrug, onGoMap, auth }
   const shown = useMemo(() => {
     const t = norm(q).trim();
     if (!t) return rows;
-    return rows.filter(r => [r.name, r.code, r.lot, r.location, r.invoice].some(v => norm(v).includes(t)));
+    return rows.filter(r => [r.name, r.code, r.lot, r.location, r.invoice, r.po].some(v => norm(v).includes(t)));
   }, [rows, q]);
   const over7 = rows.filter(r => r.waitDays != null && r.waitDays > 7).length;
   const qText = q.trim();
@@ -187,7 +187,7 @@ export function PendingReceiveModal({ rows, onClose, onOpenDrug, onGoMap, auth }
           </div>
           <div className="relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="ค้นหาชื่อยา รหัส lot ตำแหน่ง หรือเลขบิล…"
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="ค้นหาชื่อยา รหัส lot ตำแหน่ง เลขบิล หรือเลข PO…"
               className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500" />
           </div>
           {q && <p className="text-xs text-slate-500 dark:text-slate-400">พบ {shown.length.toLocaleString()} จาก {rows.length.toLocaleString()} lot</p>}
