@@ -90,6 +90,15 @@ eq('problem Dexa', types(inv.problems.filter(p => p.drug_code === '1501115')), [
 eq('problem เถาเอ็นอ่อน', types(inv.problems.filter(p => p.drug_code === '25')), [
   'error:เทียบ BASE_UNIT ไม่ได้ (หน่วยย่อย "เม็ด")', 'warn:ไม่พบ TPU (ส่ง 99 + ชื่อยา Master)',
 ]);
+const buOf = (o, t = []) => {
+  const r = buildInventoryReport({ ledgerRows: [L({ sub_unit: 'เม็ด', ...o })], tpuRows: t, taxRows, period: '2026-10', dateSend: SEND });
+  return [r.rows[0].BASE_UNIT, r.problems.some(p => p.type.startsWith('เทียบ BASE_UNIT'))];
+};
+const para = (base_unit) => [{ drug_code: '1000227', company: 'องค์การเภสัชกรรม', tpu_code: '1', trade_name: 'X', base_unit }];
+eq('ไม่มี TPU + รหัสในตาราง → ค่ารายรหัส', buOf({ drug_code: '1000227' }), ['tablet', false]);
+eq('ตารางรายรหัสชนะหน่วยย่อยที่ Master พิมพ์ไม่ตรง (Pseudoephedrine "หลอด")', buOf({ drug_code: '1660116', sub_unit: 'หลอด' }), ['bottle', false]);
+eq('มี TPU → ใช้ base_unit ของตาราง TPU ไม่ใช่ค่ารายรหัส', buOf({ drug_code: '1000227' }, para('capsule')), ['capsule', false]);
+eq('มี TPU แต่ base_unit ว่าง → ยังเป็น error ไม่แอบใช้ค่ารายรหัส', buOf({ drug_code: '1000227' }, para(null)), ['', true]);
 eq('Dicloxacillin ไม่มี problem', inv.problems.filter(p => p.drug_code === '1000112').length, 0);
 const openInv = buildInventoryReport({ ledgerRows: [L({ status: 'open' })], tpuRows, taxRows, period: '2026-10', dateSend: SEND });
 eq('งวดยังไม่ปิด = error', types(openInv.problems), ['error:งวด 2026-10 ยังไม่ปิด (1 แถว)']);

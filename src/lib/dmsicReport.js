@@ -43,8 +43,37 @@ const RECORD_ONLY = 'บันทึกเท่านั้น'
 const NON_DRUG_KIND = 'เวชภัณฑ์มิใช่ยา'
 
 // หน่วยย่อยภาษาไทย → DispUnit ของ TMT เฉพาะคำที่ไม่กำกวม — เม็ด (tablet/capsule) · ขวด (bottle/bag) · หลอด
-// กำกวม จึงไม่อยู่ในนี้: ต้องเติม drug_tpu_map.base_unit (แถว TPU 99 ก็ใส่ base_unit ได้)
+// กำกวม จึงไม่อยู่ในนี้: มี TPU = drug_tpu_map.base_unit · ไม่มี TPU = BASE_UNIT_BY_CODE
 const THAI_BASE_UNIT = { amp: 'ampoule', ampoule: 'ampoule', 'แอมป์': 'ampoule', vial: 'vial', 'ไวแอล': 'vial', 'ซอง': 'sachet' }
+
+// BASE_UNIT รายรหัสของยาที่ไม่มี TPU (ส่ง 99) — user ยืนยันรายการ 15/12/2569 · คำตรวจกับ DispUnit ใน MasterTMT_20260420 แล้ว
+// ใช้เฉพาะแถวที่ไม่มี TPU (ได้ TPU เมื่อไร ใช้ค่าจากตาราง TPU เอง) · ยาสมุนไพรเป็นคำไทย (ตัดสิน 14/12/2569 เหมือน import-tpu.mjs)
+// รหัสใหม่เพิ่มทีละตัวเมื่อยืนยันรูปแบบยาแล้ว ไม่เดาจากหน่วยย่อย
+const BASE_UNIT_BY_CODE = {
+  '1000227': 'tablet',   // Acetaminophen 500mg
+  '1000038': 'tablet',   // Aspirin 300mg
+  '1460541': 'tablet',   // Griseofulvin 500mg
+  '1580024': 'tablet',   // Thiamine 100mg
+  '1460034': 'tablet',   // Warfarin 5mg
+  '1660045': 'tablet',   // Bisoprolol 2.5mg
+  '1580021': 'lozenge',  // Clotrimazole ยาอม 10mg
+  '1660047': 'capsule',  // Kapanol 20mg
+  '1000090': 'bottle',   // Dex-oph ยาหยอดตา 4ml
+  '1000136': 'bottle',   // Formalin 450cc
+  '1660116': 'bottle',   // Pseudoephedrine syrup 60ml
+  '1000222': 'bottle',   // Olive oil 450ml
+  '1660040': 'bottle',   // Aromatic ammonia spirit 450ml
+  '1650003': 'bottle',   // Ethyl alcohol 95% 450ml
+  '1460159': 'bottle',   // Ferrous fumarate drop 15ml
+  '95': 'tube',          // Clotrimazole cream 10g (สสจ.)
+  '1660030': 'tube',     // Zinc oxide cream 25g
+  '97': 'jar',           // ขี้ผึ้งทาน้ำกัดเท้า 5g ตลับ (สสจ.)
+  '100': 'jar',          // Whitfield's ointment 10g ตลับ (สสจ.)
+  '1670042': 'ขวด',      // ยาธาตุอบเชย 120ml
+  '85': 'ขวด',           // ยาหอมเทพจิตร 30g
+  '1590020': 'แคปซูล',   // ยาแคปซูลบำรุงโลหิต
+  '1660131': 'หลอด',     // พญายอครีม 5g
+}
 
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim()
 const blank = (v) => { const s = clean(v); return s === '' || s === '-' }
@@ -100,7 +129,7 @@ function describe(led, tpus, push) {
   if (!(packSize > 0)) push('error', 'ไม่มี PACK_SIZE')
   else if (!isInt(packSize)) push('error', `PACK_SIZE เป็นทศนิยม (${packSize})`)
 
-  const baseUnit = clean(t?.base_unit) || THAI_BASE_UNIT[clean(led.sub_unit).toLowerCase()] || ''
+  const baseUnit = clean(t?.base_unit) || (tpu === TPU_NOT_FOUND && BASE_UNIT_BY_CODE[code]) || THAI_BASE_UNIT[clean(led.sub_unit).toLowerCase()] || ''
   if (!baseUnit) push('error', `เทียบ BASE_UNIT ไม่ได้ (หน่วยย่อย "${clean(led.sub_unit) || '-'}")`)
 
   return { code, company, tpu, tradeName, packSize, baseUnit }
@@ -445,7 +474,7 @@ export const problemDetail = (type) => (/\(([^()]*)\)$/.exec(clean(type)) || [])
 
 // หัวกลุ่มภาษาคน + สิ่งที่ต้องทำ (ui-style-guide §7 ห้ามใช้ข้อความดิบเป็นหัวข้อ) — จับด้วยคำขึ้นต้นของ category
 const PROBLEM_HELP = [
-  ['เทียบ BASE_UNIT ไม่ได้', 'ไม่รู้หน่วยนับมาตรฐาน (BASE_UNIT)', 'เติมหน่วยนับในตาราง TPU ของคู่ยา-บริษัทนี้'],
+  ['เทียบ BASE_UNIT ไม่ได้', 'ไม่รู้หน่วยนับมาตรฐาน (BASE_UNIT)', 'มี TPU: เติมหน่วยนับในตาราง TPU · ไม่มี TPU: แจ้งผู้ดูแลระบบเพิ่มรหัสยาในตารางหน่วยนับ'],
   ['ไม่มีเลขผู้เสียภาษีบริษัท', 'บริษัทยังไม่มีเลขผู้เสียภาษี', 'ขอเลขจากใบกำกับภาษี แล้วเติมตารางเลขภาษีบริษัท'],
   ['ไม่มี Lot', 'ไม่มีเลข Lot', 'แก้ Lot ใน Master แล้วนำเข้างวดใหม่'],
   ['ไม่มีบริษัท', 'ไม่มีชื่อบริษัท', 'แก้บริษัทใน Master แล้วนำเข้างวดใหม่'],
