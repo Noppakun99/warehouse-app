@@ -85,6 +85,9 @@ const NOTIF_LABELS = {
   add_work_schedule:            { label: 'เพิ่มตารางการทำงาน',     color: 'text-sky-600',     dot: 'bg-sky-400' },
   edit_work_schedule:           { label: 'แก้ตารางการทำงาน',       color: 'text-sky-600',     dot: 'bg-sky-400' },
   delete_work_schedule:         { label: 'ลบแถวตารางการทำงาน',    color: 'text-red-600',     dot: 'bg-red-400' },
+  // ── รายงาน 5 แฟ้ม DMSIC ──
+  send_dmsic:                   { label: 'ส่งรายงาน DMSIC',         color: 'text-teal-600',    dot: 'bg-teal-400' },
+  delete_dmsic_period:          { label: 'ลบงวดในระบบ DMSIC',       color: 'text-red-600',     dot: 'bg-red-400' },
 };
 
 const NOTIFY_ACTIONS = Object.keys(NOTIF_LABELS);
@@ -205,6 +208,14 @@ function notifMessage(n) {
     }
     case 'add_work_schedule':
     case 'edit_work_schedule':
+    case 'send_dmsic':
+    case 'delete_dmsic_period': {
+      const fileTh = { INVENTORY: 'แฟ้ม 5 คงคลัง', DISTRIBUTION: 'แฟ้ม 4 การจ่าย', RECEIPT: 'แฟ้ม 3 รับยา' }[d.dmsic_file] || d.dmsic_file || '';
+      if (n.action === 'delete_dmsic_period') return `${who} ลบ${fileTh} งวด ${d.period} ในระบบ DMSIC${d.result === 'ok' ? '' : ' (ไม่สำเร็จ)'}`;
+      return d.result === 'ok'
+        ? `${who} ส่ง${fileTh} งวด ${d.period} เข้า DMSIC ${d.rows} แถว`
+        : `${who} ส่ง${fileTh} งวด ${d.period} เข้า DMSIC ไม่ผ่าน`;
+    }
     case 'delete_work_schedule': {
       const verb = n.action === 'add_work_schedule' ? 'เพิ่ม' : n.action === 'edit_work_schedule' ? 'แก้' : 'ลบ';
       return `${who} ${verb}ตารางการทำงาน${d.person ? ` ของ ${d.person}` : ''}`;

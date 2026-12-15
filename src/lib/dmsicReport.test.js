@@ -4,7 +4,9 @@ import {
   buildInventoryReport, buildDistributionReport,
   INVENTORY_COLS, DISTRIBUTION_COLS, dmsicSheetRows, sendStamp, dmsicFileName, dmsicTotals,
   problemCategory, problemDetail, problemHelp, groupProblems, dmsicProblemRows, dmsicLineText, dmsicProblemsHtml,
+  buildReceiptReport, receiptKind, thaiExpToText, RECEIPT_COLS, dmsicPayload,
 } from './dmsicReport.js';
+import { extractRecords, periodRecords, parseApiErrors, statusText, fieldOf, pageTotal } from './dmsicApi.js';
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -179,6 +181,89 @@ const line = dmsicLineText({ file: 'INVENTORY', periodText: 'ต.ค. 2569', row
 eq('ข้อความไลน์ 2 บรรทัดแรก', line.slice(0, 2), ['รายงาน 5 แฟ้ม DMSIC — แฟ้ม 5 คงคลัง (INVENTORY) งวด ต.ค. 2569', '4 แถว · มูลค่า 4,670.00 บาท · TPU 99 = 2 แถว']);
 eq('ข้อความไลน์ ไม่มีปัญหา', dmsicLineText({ file: 'INVENTORY', periodText: 'ต.ค. 2569', rows: [], problems: [] }).split('\n').pop(), 'ไม่มีปัญหา พร้อมส่ง');
 eq('ใบพิมพ์ escape HTML', dmsicProblemsHtml({ file: 'INVENTORY', periodText: 'x', rows: [], problems: [{ level: 'error', type: 'a<b', drug_name: '<script>' }] }).includes('&lt;script&gt;'), true);
+
+console.log('=== แฟ้ม 3 RECEIPT ===');
+eq('GPO ซื้อ = 1/38', receiptKind('การซื้อ', 'องค์การเภสัชกรรม'), { flag: '1', buy: 38 });
+eq('ชุมชนเภสัชกรรม ไม่ใช่ GPO = 32', receiptKind('การซื้อ', 'บริษัท ชุมชนเภสัชกรรม จำกัด (มหาชน)'), { flag: '1', buy: 32 });
+eq('สนับสนุน = 2/97', receiptKind('การสนับสนุน', 'สสจ.'), { flag: '2', buy: 97 });
+eq('ยืม = 4/99 · คืน = 4/99', [receiptKind('การยืม', 'รพ.ปทุมธานี'), receiptKind('การคืน', 'รพ.ปทุมธานี')], [{ flag: '4', buy: 99 }, { flag: '4', buy: 99 }]);
+eq('แลกเปลี่ยนยาหมดอายุ = 9/99', receiptKind('แลกเปลี่ยนยาหมดอายุ', 'บริษัท ก'), { flag: '9', buy: 99 });
+eq('ชนิดไม่รู้จัก = null ไม่เดา', receiptKind('การแลก', 'บริษัท ก'), null);
+eq('thaiExpToText DD/MM/YYYY', thaiExpToText('31/03/2028'), '20280331');
+eq('thaiExpToText วันเลขเดียว', thaiExpToText('1/4/2028'), '20280401');
+eq('thaiExpToText ISO', thaiExpToText('2028-03-31'), '20280331');
+eq('thaiExpToText วันไม่มีจริง/ว่าง', [thaiExpToText('31/02/2028'), thaiExpToText('')], [null, null]);
+
+const R = (o) => ({ receive_date: '2026-10-05', bill_number: 'IV1', po_number: 'PO 01', purchase_type: 'การซื้อ', receive_status: 'ตรวจรับแล้ว',
+  drug_code: '1000112', drug_name: 'Dicloxacillin 250mg', drug_type: 'Tablet', supplier_current: 'องค์การเภสัชกรรม', lot: 'A1',
+  exp: '31/03/2028', qty_received: 2, price_per_unit: 500, ...o });
+const receiveRows = [
+  R({}),
+  R({ qty_received: 3 }),                                           // PK เดียวกัน รูปเดียวกัน → รวม 5
+  R({ bill_number: 'IV2', supplier_current: 'บริษัท ข  จำกัด', lot: 'B2', price_per_unit: 400, receive_status: 'รอตรวจรับ' }), // packsize 400 · TPU บริษัทบิล · รอตรวจรับ = เตือน
+  R({ bill_number: 'D1', purchase_type: 'การบริจาค', qty_received: 1, price_per_unit: 520, exp: '2028-03-31' }), // exp ISO ก็รับ
+  R({ qty_received: 1, price_per_unit: 510 }),                      // PK ซ้ำ IV1 ราคาต่าง → error ไม่รวม
+  R({ drug_code: 'S009', drug_type: 'เวชภัณฑ์มิใช่ยา', lot: '-' }), // ไม่ส่ง
+  R({ drug_code: '9999', lot: 'X', bill_number: 'IV3' }),           // ไม่มีในทะเบียนงวด
+  R({ purchase_type: 'การแลก', bill_number: 'IV4' }),               // ชนิดไม่รู้จัก
+  R({ bill_number: 'IV5', exp: '31/02/2028', qty_received: 1.5, price_per_unit: 0 }),
+];
+const rTpu = [...tpuRows, { drug_code: '1000112', company: 'บริษัท ข จำกัด', tpu_code: '700001', trade_name: 'DICLOX B', base_unit: 'capsule' }];
+const rTax = [...taxRows, { company: 'บริษัท ข จำกัด', tax_id: '0105500000001' }];
+const rcv = buildReceiptReport({ receiveRows, ledgerRows, tpuRows: rTpu, taxRows: rTax, period: '2026-10', dateSend: SEND });
+eq('จำนวน record (IV1 รวม · IV2 · D1 · IV4 · IV5)', rcv.rows.length, 5);
+const iv1 = rcv.rows.find(r => r.RCV_NO === 'IV1');
+eq('IV1 ฟิลด์ครบตามลำดับสเปก', Object.keys(iv1), RECEIPT_COLS);
+eq('IV1 ค่า', iv1, {
+  HOSP_CODE: 'EA0010763', WORKING_CODE: '1000112', TRADE_NAME: 'DICLOXACILLIN GPO (dicloxacillin 250 mg) capsule', TPUID: '623456',
+  VENDOR_NAME: 'องค์การเภสัชกรรม', VENDOR_TAX_ID: '0994000158378', QTY_RCV: 5, PACK_SIZE: 500, BASE_UNIT: 'capsule',
+  PACK_COST: 500, TOTAL_VALUE: 2500, LOT_NO: 'A1', EXPIRE_DATE: '20280331', RCV_NO: 'IV1', PO_NO: 'PO 01', CNT_NO: '',
+  DATE_RCV: '20261005', BUY_METHOD_ID: 38, CO_PURCHASE_ID: 1, RCV_FLAG: '1', PERIOD_RPT: '202610', DATE_SEND: SEND,
+});
+const iv2 = rcv.rows.find(r => r.RCV_NO === 'IV2');
+eq('IV2 บริษัทจากบิล → TPU/เลขภาษีของบริษัทนั้น · packsize lot B2 · ซื้อ 32',
+  [iv2.VENDOR_NAME, iv2.TPUID, iv2.TRADE_NAME, iv2.VENDOR_TAX_ID, iv2.PACK_SIZE, iv2.BUY_METHOD_ID, iv2.TOTAL_VALUE],
+  ['บริษัท ข จำกัด', '700001', 'DICLOX B', '0105500000001', 400, 32, 800]);
+const d1 = rcv.rows.find(r => r.RCV_NO === 'D1');
+eq('D1 บริจาค 2/97 ราคาขาย', [d1.RCV_FLAG, d1.BUY_METHOD_ID, d1.PACK_COST, d1.EXPIRE_DATE], ['2', 97, 520, '20280331']);
+eq('problem แฟ้ม 3', types(rcv.problems), [
+  'error:บิลเดียวกันมี lot ซ้ำแต่ราคา/บริษัท/ชนิดการรับต่างกัน',
+  'error:ไม่พบ lot ในทะเบียนงวด (บิล IV3)',
+  'error:ชนิดการรับยังไม่มีในตาราง (การแลก)',
+  'error:ไม่มีวันหมดอายุ',
+  'error:จำนวนรับเป็นทศนิยม (1.5)',
+  'error:ราคาเป็น 0 (ของบริจาค/แถมต้องใส่ราคาขาย)',
+  'warn:ยังไม่ตรวจรับ',
+].sort());
+eq('totals แฟ้ม 3 (2500 + 800 + 520 + 1000 + 0)', [dmsicTotals('RECEIPT', rcv.rows).rows, dmsicTotals('RECEIPT', rcv.rows).value], [5, 4820]);
+const rcvP = buildReceiptReport({ receiveRows: [R({ qty_received: 60, price_per_unit: 339.9033 })], ledgerRows, tpuRows: rTpu, taxRows: rTax, period: '2026-10', dateSend: SEND });
+eq('ราคาเกิน 2 ตำแหน่ง: TOTAL_VALUE = QTY × PACK_COST ที่ปัดแล้ว (สเปกข้อ 11 · ไม่ใช่ 20394.20)',
+  [rcvP.rows[0].PACK_COST, rcvP.rows[0].TOTAL_VALUE], [339.9, 20394]);
+eq('ทุกกลุ่มปัญหาแฟ้ม 3 มีหัวข้อ+สิ่งที่ต้องทำ', groupProblems(rcv.problems).every(g => g.title && g.action), true);
+eq('ชื่อไฟล์แฟ้ม 3', dmsicFileName('RECEIPT', '2026-12', '20270105080309'), '3.Receipt_งวด2026-12_ออก5.1.70.xlsx');
+const pay = dmsicPayload([iv1], RECEIPT_COLS, '20261215093000');
+eq('payload API = { contents } ชนิดตาม PharSend', [Object.keys(pay), Object.keys(pay.contents[0]), typeof pay.contents[0].BUY_METHOD_ID,
+  typeof pay.contents[0].RCV_FLAG, typeof pay.contents[0].QTY_RCV, pay.contents[0].DATE_SEND],
+  [['contents'], RECEIPT_COLS, 'number', 'string', 'number', '20261215093000']);
+
+console.log('=== อ่านผล API DMSIC ===');
+eq('extractRecords array', extractRecords([{ a: 1 }]), [{ a: 1 }]);
+eq('extractRecords { content }', extractRecords({ content: [{ a: 1 }], totalElements: 1 }), [{ a: 1 }]);
+eq('extractRecords ซ้อน { data: { content } }', extractRecords({ data: { content: [{ a: 1 }] } }), [{ a: 1 }]);
+eq('extractRecords รูปไม่รู้จัก = null', [extractRecords({ foo: 1 }), extractRecords('x'), extractRecords(null)], [null, null, null]);
+eq('fieldOf camelCase', fieldOf({ dateOnhand: '20261130' }, 'DATE_ONHAND'), '20261130');
+eq('periodRecords แฟ้ม 5 ใช้ DATE_ONHAND · ข้าม รพ.อื่น/งวดอื่น', periodRecords('INVENTORY', [
+  { HOSP_CODE: 'EA0010763', DATE_ONHAND: '20261130' }, { hospCode: 'EA0010763', dateOnhand: '20261130' },
+  { HOSP_CODE: 'X', DATE_ONHAND: '20261130' }, { HOSP_CODE: 'EA0010763', DATE_ONHAND: '20261031' },
+], '2026-11'), { count: 2, keys: ['20261130'] });
+eq('periodRecords แฟ้ม 3 ใช้ PERIOD_RPT', periodRecords('RECEIPT', [{ PERIOD_RPT: '202611' }, { PERIOD_RPT: '202610' }], '2026-11'), { count: 1, keys: ['202611'] });
+eq('parseApiErrors contents[N] → รหัส/lot',
+  parseApiErrors({ errors: [{ field: 'contents[1].LOT_NO', defaultMessage: 'must not be blank' }] }, [{ WORKING_CODE: 'A' }, { WORKING_CODE: '1000112', LOT_NO: 'B2' }]),
+  ['แถว 2 (1000112 lot B2) LOT_NO: must not be blank']);
+eq('parseApiErrors { error }', parseApiErrors({ error: 'You are not authenticated.' }), ['You are not authenticated.']);
+eq('parseApiErrors ข้อความดิบ', parseApiErrors('Bad Gateway'), ['Bad Gateway']);
+eq('pageTotal Spring Page / ซ้อน / ไม่บอก', [pageTotal({ content: [], totalElements: 5 }), pageTotal({ data: { total: 7 } }), pageTotal([1]), pageTotal({ content: [] })], [5, 7, null, null]);
+eq('statusText 403 = token', statusText(403).startsWith('token'), true);
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 if (fail) process.exit(1);

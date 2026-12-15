@@ -243,6 +243,141 @@ export function buildDistributionReport({ dispenseRows, ledgerRows, tpuRows, per
   return { rows, problems: dedupeProblems(problems) }
 }
 
+// ── แฟ้ม 3 RECEIPT (user ตัดสิน 15/12/2569 — CONTEXT §รายงาน 5 แฟ้ม)
+// งวด = วันรับของ (receive_date) · RCV_NO = เลขที่บิล · BUY_METHOD_ID กฎร่าง รอหัวหน้า/จัดซื้อยืนยันก่อนส่งจริงครั้งแรก
+// RCV_FLAG ตามสเปก: 1 ซื้อ · 2 ชดเชย/บริจาค/ของแถม · 4 ยืมยา · 9 อื่น ๆ
+export const GPO_NAME = 'องค์การเภสัชกรรม' // เทียบตรงตัว — "ชุมชนเภสัชกรรม" / "โรงงานเภสัชกรรมทหาร" ไม่ใช่ GPO
+const RECEIPT_KIND = {
+  'การซื้อ': { flag: '1', buy: null },
+  'การบริจาค': { flag: '2', buy: 97 },
+  'การสนับสนุน': { flag: '2', buy: 97 },
+  'การยืม': { flag: '4', buy: 99 },
+  'การคืน': { flag: '4', buy: 99 },
+  'แลกเปลี่ยนยา': { flag: '9', buy: 99 },
+  'แลกเปลี่ยนยาหมดอายุ': { flag: '9', buy: 99 },
+}
+export const CO_PURCHASE_NONE = 1
+
+/** ชนิดการรับ + บริษัท → { flag, buy } · ชนิดที่ไม่รู้จัก = null (ห้ามเดา) */
+export function receiptKind(purchaseType, company) {
+  const k = RECEIPT_KIND[clean(purchaseType)]
+  if (!k) return null
+  if (k.buy !== null) return k
+  return { flag: k.flag, buy: normCompany(company) === GPO_NAME ? 38 : 32 }
+}
+
+/** exp ของ receive_logs 'DD/MM/YYYY' (ค.ศ.) → 'YYYYMMDD' · ISO ก็รับ · รูปอื่น/ว่าง → null */
+export function thaiExpToText(exp) {
+  const s = clean(exp)
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s)
+  if (!m) return expToText(s)
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(y, mo, 0).getDate()) return null
+  return `${y}${String(mo).padStart(2, '0')}${String(d).padStart(2, '0')}`
+}
+
+/**
+ * แฟ้ม 3 RECEIPT — แถวรับยาที่ receive_date อยู่ในงวด (ไม่ส่งเวชภัณฑ์มิใช่ยา)
+ * ขนาดบรรจุ/หน่วยย่อย/ชนิดยา จากแถวบัญชีงวดเดียวกัน รหัส + lot (หลายแถวต้องรูปเดียวกัน แบบแฟ้ม 4)
+ * บริษัท = บริษัทในบิล (supplier_current) ใช้ทั้ง VENDOR และ key TPU
+ * 1 record ต่อ PK ของ DMSIC (รหัส + lot + exp + เลขบิล) — แถวซ้ำ PK ที่ราคา/ขนาดบรรจุ/บริษัท/ชนิดการรับต่างกัน = error (ส่งไปจะถูกปฏิเสธทั้งชุด)
+ */
+export function buildReceiptReport({ receiveRows, ledgerRows, tpuRows, taxRows, period, dateSend }) {
+  const problems = []
+  const tpus = tpuIndex(tpuRows)
+  const taxes = new Map((taxRows || []).map(r => [normCompany(r.company), clean(r.tax_id)]))
+  const byLot = new Map()
+  for (const led of ledgerRows || []) {
+    const lk = `${clean(led.drug_code)}|${clean(led.lot)}`
+    if (!byLot.has(lk)) byLot.set(lk, [])
+    byLot.get(lk).push(led)
+  }
+  const sameShape = (a, b) => num(a.pack_size) === num(b.pack_size) && clean(a.sub_unit) === clean(b.sub_unit)
+    && clean(a.drug_type) === clean(b.drug_type)
+
+  const groups = new Map()
+  for (const r of receiveRows || []) {
+    if (!isDrugKind(r.drug_type)) continue
+    const company = normCompany(r.supplier_current)
+    const lot = clean(r.lot)
+    const base = { drug_code: clean(r.drug_code), drug_name: clean(r.drug_name), lot, company }
+    const push = problemFactory(problems, 'RECEIPT', base)
+
+    const cands = byLot.get(`${base.drug_code}|${lot}`) || []
+    if (!cands.length || !cands.every(c => sameShape(c, cands[0]))) {
+      push('error', cands.length ? 'แถวบัญชีของ lot นี้ขนาดบรรจุไม่ตรงกัน' : `ไม่พบ lot ในทะเบียนงวด (บิล ${clean(r.bill_number) || '-'})`)
+      continue
+    }
+    const led = cands[0]
+    if (!isDrugKind(led.drug_type)) continue
+    const d = describe({ ...led, drug_code: r.drug_code, drug_name: r.drug_name, company }, tpus, push)
+
+    if (blank(lot)) push('error', 'ไม่มี Lot')
+    const exp = thaiExpToText(r.exp)
+    if (!exp) push('error', 'ไม่มีวันหมดอายุ')
+    if (blank(company)) push('error', 'ไม่มีบริษัท (VENDOR_NAME)')
+    const taxId = taxes.get(company) || ''
+    if (!blank(company) && !taxId) push('error', 'ไม่มีเลขผู้เสียภาษีบริษัท')
+    const billNo = clean(r.bill_number)
+    if (blank(billNo)) push('error', 'ไม่มีเลขที่บิล (RCV_NO)')
+    const rcvDate = expToText(r.receive_date)
+    if (!rcvDate) push('error', 'ไม่มีวันรับของ')
+    const kind = receiptKind(r.purchase_type, company)
+    if (!kind) push('error', `ชนิดการรับยังไม่มีในตาราง (${clean(r.purchase_type) || '-'})`)
+    const qty = num(r.qty_received)
+    if (!(qty > 0)) push('error', 'จำนวนรับเป็น 0')
+    else if (!isInt(round4(qty))) push('error', `จำนวนรับเป็นทศนิยม (${round4(qty)})`)
+    const price = round4(r.price_per_unit)
+    if (!(price > 0)) push('error', 'ราคาเป็น 0 (ของบริจาค/แถมต้องใส่ราคาขาย)')
+    if (clean(r.receive_status) === 'รอตรวจรับ') push('warn', 'ยังไม่ตรวจรับ')
+
+    const key = [d.code, lot, exp || clean(r.exp), billNo].join('|')
+    const shape = [d.packSize, price, company, kind?.flag, kind?.buy].join('|')
+    const g = groups.get(key)
+    if (g) {
+      if (g.shape !== shape) push('error', 'บิลเดียวกันมี lot ซ้ำแต่ราคา/บริษัท/ชนิดการรับต่างกัน')
+      else g.qty += qty
+      continue
+    }
+    groups.set(key, {
+      shape, d, lot, exp, taxId, billNo, rcvDate, kind, qty, price, drugName: clean(r.drug_name),
+      po: clean(r.po_number),
+    })
+  }
+
+  const rows = [...groups.values()].map(g => {
+    const qty = round4(g.qty)
+    // สเปกแฟ้ม 3 ข้อ 11: TOTAL_VALUE = QTY_RCV × PACK_COST (ราคาที่ปัด 2 ตำแหน่งแล้ว ไม่ใช่ราคาจริงในชีท)
+    const packCost = round2(g.price)
+    return {
+      HOSP_CODE,
+      WORKING_CODE: g.d.code,
+      TRADE_NAME: g.d.tradeName,
+      TPUID: g.d.tpu,
+      VENDOR_NAME: g.d.company,
+      VENDOR_TAX_ID: g.taxId,
+      QTY_RCV: qty,
+      PACK_SIZE: g.d.packSize,
+      BASE_UNIT: g.d.baseUnit,
+      PACK_COST: packCost,
+      TOTAL_VALUE: round2(qty * packCost),
+      LOT_NO: g.lot,
+      EXPIRE_DATE: g.exp || '',
+      RCV_NO: g.billNo,
+      PO_NO: blank(g.po) ? '' : g.po,
+      CNT_NO: '',
+      DATE_RCV: g.rcvDate || '',
+      BUY_METHOD_ID: g.kind?.buy ?? 0,
+      CO_PURCHASE_ID: CO_PURCHASE_NONE,
+      RCV_FLAG: g.kind?.flag ?? '',
+      PERIOD_RPT: periodRpt(period),
+      DATE_SEND: dateSend,
+    }
+  })
+  rows.sort((a, b) => a.DATE_RCV.localeCompare(b.DATE_RCV) || a.RCV_NO.localeCompare(b.RCV_NO) || a.WORKING_CODE.localeCompare(b.WORKING_CODE))
+  return { rows, problems: dedupeProblems(problems) }
+}
+
 // ── ไฟล์ส่ง PharSend (แกะโปรแกรม V1.3 14/12/2569 — Desktop\ยอดคงคลัง\INVS\06_โปรแกรมส่ง_PharSend\_PharSend_ทำงานอย่างไร.md)
 // อ่านชีทแรก · หัวคอลัมน์ต้องตรงชื่อเป๊ะ · ฟิลด์ String อ่านด้วย GetText() → เซลล์ตัวเลขในคอลัมน์ข้อความ = "ประเภทข้อมูลไม่ตรงกับแฟ้มมาตรฐาน"
 // Int32 ทศนิยมถูกปัดเงียบ · เซลล์ Int32 ว่าง = 0 เงียบ → จึงต้องเป็น problem error ในตัวคำนวณ ไม่ใช่ปล่อยให้โปรแกรมปัด
@@ -250,7 +385,12 @@ export const INVENTORY_COLS = ['HOSP_CODE', 'WORKING_CODE', 'TRADE_NAME', 'TPUID
   'PACK_SIZE', 'BASE_UNIT', 'PACK_COST', 'VALUE_ONHAND', 'LOT_NO', 'EXPIRE_DATE', 'DATE_ONHAND', 'DATE_SEND']
 export const DISTRIBUTION_COLS = ['HOSP_CODE', 'WORKING_CODE', 'TRADE_NAME', 'TPUID', 'QTY_DIS', 'PACK_SIZE', 'BASE_UNIT', 'VALUE',
   'DIS_DEPT_GROUP', 'PERIOD_RPT', 'DATE_SEND']
-const NUMBER_FIELDS = new Set(['QTY_ONHAND', 'PACK_SIZE', 'PACK_COST', 'VALUE_ONHAND', 'QTY_DIS', 'VALUE'])
+export const RECEIPT_COLS = ['HOSP_CODE', 'WORKING_CODE', 'TRADE_NAME', 'TPUID', 'VENDOR_NAME', 'VENDOR_TAX_ID', 'QTY_RCV', 'PACK_SIZE',
+  'BASE_UNIT', 'PACK_COST', 'TOTAL_VALUE', 'LOT_NO', 'EXPIRE_DATE', 'RCV_NO', 'PO_NO', 'CNT_NO', 'DATE_RCV', 'BUY_METHOD_ID',
+  'CO_PURCHASE_ID', 'RCV_FLAG', 'PERIOD_RPT', 'DATE_SEND']
+export const DMSIC_COLS = { INVENTORY: INVENTORY_COLS, DISTRIBUTION: DISTRIBUTION_COLS, RECEIPT: RECEIPT_COLS }
+const NUMBER_FIELDS = new Set(['QTY_ONHAND', 'PACK_SIZE', 'PACK_COST', 'VALUE_ONHAND', 'QTY_DIS', 'VALUE',
+  'QTY_RCV', 'TOTAL_VALUE', 'BUY_METHOD_ID', 'CO_PURCHASE_ID'])
 
 /** แถวรายงาน → array-of-arrays สำหรับชีทแรก: หัว = ชื่อฟิลด์ · ฟิลด์ตัวเลขเป็น number · ที่เหลือเป็น string เสมอ (เซลล์ข้อความ) */
 export function dmsicSheetRows(rows, cols, dateSend) {
@@ -266,15 +406,24 @@ export function sendStamp(dateSend) {
   return m ? `${Number(m[3])}.${Number(m[2])}.${(Number(m[1]) + 543) % 100}` : ''
 }
 
-/** ชื่อไฟล์ส่ง — 5.Inventory_งวด2026-12_ออก5.1.70.xlsx / 4.Distribution_… */
+const FILE_NAME = { INVENTORY: '5.Inventory', DISTRIBUTION: '4.Distribution', RECEIPT: '3.Receipt' }
+const VALUE_KEY = { INVENTORY: 'VALUE_ONHAND', DISTRIBUTION: 'VALUE', RECEIPT: 'TOTAL_VALUE' }
+
+/** แถวรายงาน → body ของ API DMSIC `{ contents: [...] }` — ชนิดเดียวกับไฟล์ PharSend (ตัวเลขเป็น number · ที่เหลือ string) */
+export function dmsicPayload(rows, cols, dateSend) {
+  const [head, ...body] = dmsicSheetRows(rows, cols, dateSend)
+  return { contents: body.map(r => Object.fromEntries(head.map((c, i) => [c, r[i]]))) }
+}
+
+/** ชื่อไฟล์ส่ง — 5.Inventory_งวด2026-12_ออก5.1.70.xlsx / 4.Distribution_… / 3.Receipt_… */
 export function dmsicFileName(file, period, dateSend) {
-  const name = file === 'DISTRIBUTION' ? '4.Distribution' : '5.Inventory'
+  const name = FILE_NAME[file] || FILE_NAME.INVENTORY
   return `${name}_งวด${period}_ออก${sendStamp(dateSend)}.xlsx`
 }
 
 /** สรุปยอดของไฟล์ที่จะส่ง */
 export function dmsicTotals(file, rows) {
-  const valueKey = file === 'DISTRIBUTION' ? 'VALUE' : 'VALUE_ONHAND'
+  const valueKey = VALUE_KEY[file] || VALUE_KEY.INVENTORY
   const list = rows || []
   const sum = (rs) => round2(rs.reduce((s, r) => s + num(r[valueKey]), 0))
   const tpu99Rows = list.filter(r => r.TPUID === TPU_NOT_FOUND)
@@ -308,6 +457,16 @@ const PROBLEM_HELP = [
   ['หน่วยงานไม่อยู่ในตารางกลุ่มหน่วยเบิก', 'หน่วยงานยังไม่มีกลุ่มหน่วยเบิก', 'แจ้งผู้ดูแลระบบเพิ่มหน่วยงานในตารางกลุ่มหน่วยเบิก'],
   ['ไม่พบแถวบัญชีในงวด', 'แถวเบิกไม่ตรงทะเบียนคงคลัง', 'ตรวจชนิดรายการ/ราคาของแถวเบิกกับ Master'],
   ['ไม่พบ TPU', 'ไม่พบรหัส TPU — ส่งเป็น 99', 'ส่งได้ · ขอเอกสาร (บิล/COA) จากบริษัทแล้วเติมตาราง TPU'],
+  ['ไม่พบ lot ในทะเบียนงวด', 'lot ยังไม่อยู่ในทะเบียนงวดนี้', 'Master นับบิลนี้เป็นเดือนอื่น — ตรวจวันรับของในชีทรับยา หรือส่งหลังนำเข้างวดถัดไป'],
+  ['แถวบัญชีของ lot นี้ขนาดบรรจุไม่ตรงกัน', 'lot เดียวกันมีหลายขนาดบรรจุ', 'แก้ขนาดบรรจุ/หน่วยย่อยใน Master ให้ตรงกัน'],
+  ['ไม่มีเลขที่บิล', 'ไม่มีเลขที่บิล', 'แก้เลขที่บิลในชีทรับยา แล้วนำเข้าใหม่'],
+  ['ไม่มีวันรับของ', 'ไม่มีวันรับของ', 'แก้วันที่รับในชีทรับยา แล้วนำเข้าใหม่'],
+  ['ชนิดการรับยังไม่มีในตาราง', 'ชนิดการรับยังไม่มีรหัส DMSIC', 'แจ้งผู้ดูแลระบบเพิ่มชนิดการรับในตาราง RCV_FLAG/BUY_METHOD'],
+  ['จำนวนรับเป็น 0', 'จำนวนรับเป็น 0', 'แก้จำนวนในชีทรับยา'],
+  ['จำนวนรับเป็นทศนิยม', 'จำนวนรับเป็นทศนิยม', 'แก้จำนวนในชีทรับยาเป็นจำนวนเต็ม (DMSIC รับจำนวนเต็ม)'],
+  ['ราคาเป็น 0', 'ราคาเป็น 0', 'ใส่ราคาขายของผู้จำหน่ายในชีทรับยา (สเปกห้ามราคา 0)'],
+  ['บิลเดียวกันมี lot ซ้ำ', 'บิลเดียวกันมี lot ซ้ำแต่ราคาต่างกัน', 'ตรวจบิลในชีทรับยา — DMSIC ห้ามรหัส+lot+exp+บิลซ้ำ'],
+  ['ยังไม่ตรวจรับ', 'บิลยังไม่ตรวจรับ', 'ส่งได้ · ตามผู้ตรวจรับ'],
 ]
 /** category → { title, action } · ไม่รู้จัก = ใช้ category เป็นหัวข้อ */
 export function problemHelp(category) {
@@ -341,7 +500,7 @@ export function dmsicProblemRows(problems) {
 }
 
 const fmt2 = (v) => num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const FILE_TH = { INVENTORY: 'แฟ้ม 5 คงคลัง (INVENTORY)', DISTRIBUTION: 'แฟ้ม 4 การจ่าย (DISTRIBUTION)' }
+const FILE_TH = { INVENTORY: 'แฟ้ม 5 คงคลัง (INVENTORY)', DISTRIBUTION: 'แฟ้ม 4 การจ่าย (DISTRIBUTION)', RECEIPT: 'แฟ้ม 3 รับยา (RECEIPT)' }
 
 /** ข้อความไลน์สรุปก่อนส่ง (ให้หัวหน้าดู) — บรรทัด 1 หัวเรื่อง · บรรทัด 2 ยอด · ต่อด้วยปัญหาตามกลุ่ม */
 export function dmsicLineText({ file, periodText, rows, problems }) {

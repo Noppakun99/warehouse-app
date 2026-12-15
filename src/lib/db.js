@@ -2200,6 +2200,9 @@ export async function fetchNotifications(scope = null) {
     'add_work_schedule',
     'edit_work_schedule',
     'delete_work_schedule',
+    // ── รายงาน 5 แฟ้ม DMSIC ──
+    'send_dmsic',
+    'delete_dmsic_period',
   ]
   let query = supabase
     .from('audit_logs')
@@ -4426,6 +4429,15 @@ async function fetchWholeTable(table, orderCol) {
 
 export const fetchDrugTpuMap = () => fetchWholeTable('drug_tpu_map', 'id')
 export const fetchVendorTaxIds = () => fetchWholeTable('vendor_tax_id', 'company')
+
+/** แฟ้ม 3 RECEIPT: แถวรับยาที่วันรับของ (receive_date) อยู่ในช่วง — แบ่งหน้าเรียง id · error = throw (ข้อมูลขาดแล้วไฟล์ส่งผิดเงียบ) */
+export async function fetchReceiveLogsByReceiveDate(isoFrom, isoTo) {
+  if (!supabase) return []
+  return _pagedSelect(() => supabase.from('receive_logs')
+    .select('id, receive_date, bill_number, po_number, purchase_type, receive_status, drug_code, drug_name, drug_type, supplier_current, lot, exp, qty_received, price_per_unit')
+    .gte('receive_date', isoFrom).lte('receive_date', isoTo)
+    .order('id'))
+}
 
 // rows = { drug_code, company, tpu_code, trade_name, base_unit, source, note } · ทับคู่ (drug_code, company) เดิม
 export async function upsertDrugTpuMap(rows, auth = {}, details = {}) {

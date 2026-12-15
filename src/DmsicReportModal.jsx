@@ -1,12 +1,12 @@
-// DmsicReportModal — ออกไฟล์รายงาน 5 แฟ้ม DMSIC (แฟ้ม 5 INVENTORY / แฟ้ม 4 DISTRIBUTION) จากทะเบียนคงคลังรายเดือน
-// ADR-0031 ข้อ 5 · หัวหน้าส่งเองผ่านโปรแกรม PharSend · ไม่เขียนข้อมูลยา เขียนแค่ audit export_excel
+// DmsicReportModal — รายงาน 5 แฟ้ม DMSIC (แฟ้ม 5 INVENTORY / แฟ้ม 4 DISTRIBUTION / แฟ้ม 3 RECEIPT)
+// ADR-0031 · ส่งเข้า API ตรง (DmsicSendDialog) หรือออกไฟล์ไปส่งผ่าน PharSend · ไม่เขียนข้อมูลยา เขียนแค่ audit
 import { useState, useEffect, useMemo } from 'react';
 import {
-  X, FileSpreadsheet, Download, FileDown, Printer, Copy, Check, RefreshCcw, AlertTriangle, ChevronDown, Info, CheckCircle,
+  X, FileSpreadsheet, Download, FileDown, Printer, Copy, Check, RefreshCcw, AlertTriangle, ChevronDown, Info, CheckCircle, Send,
 } from 'lucide-react';
-import { fetchLedgerPeriod, fetchDrugTpuMap, fetchVendorTaxIds, fetchAllDispenseLogs } from './lib/db';
+import { fetchLedgerPeriod, fetchDrugTpuMap, fetchVendorTaxIds, fetchAllDispenseLogs, fetchReceiveLogsByReceiveDate } from './lib/db';
 import {
-  buildInventoryReport, buildDistributionReport, formatDateSend, INVENTORY_COLS, DISTRIBUTION_COLS,
+  buildInventoryReport, buildDistributionReport, buildReceiptReport, formatDateSend, INVENTORY_COLS, DISTRIBUTION_COLS, RECEIPT_COLS,
   dmsicSheetRows, dmsicFileName, dmsicTotals, groupProblems, problemLevelLabel, problemDetail, dmsicProblemRows,
   dmsicLineText, dmsicProblemsHtml,
 } from './lib/dmsicReport';
@@ -14,6 +14,7 @@ import { exportSheetsToExcel } from './lib/exportExcel';
 import { openPrintView } from './lib/openPrintView';
 import { copyText } from './lib/clipboard';
 import ConfirmModal from './ConfirmModal';
+import DmsicSendDialog from './DmsicSendDialog';
 import { Stat } from './HistorySummary';
 
 const HOSPITAL_NAME = 'โรงพยาบาลประชาธิปัตย์';
@@ -25,7 +26,9 @@ const fmtNum = (n) => new Intl.NumberFormat('th-TH').format(n || 0);
 const FILES = {
   INVENTORY: { label: 'แฟ้ม 5 คงคลัง', sheet: 'INVENTORY', cols: INVENTORY_COLS, pharSend: 'Inventory' },
   DISTRIBUTION: { label: 'แฟ้ม 4 การจ่าย', sheet: 'DISTRIBUTION', cols: DISTRIBUTION_COLS, pharSend: 'Distribution' },
+  RECEIPT: { label: 'แฟ้ม 3 รับยา', sheet: 'RECEIPT', cols: RECEIPT_COLS, pharSend: 'Receipt' },
 };
+const VALUE_LABEL = { INVENTORY: 'มูลค่าคงคลัง', DISTRIBUTION: 'มูลค่าเบิกจ่าย', RECEIPT: 'มูลค่ารับเข้า' };
 // สีตามระดับปัญหา — ต้องแก้ = red · เตือน = orange (semantic warning ของ ui-style-guide)
 const LEVEL_TONE = {
   error: { head: 'text-red-600 dark:text-red-400', pill: 'bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300', bar: 'border-l-red-400 dark:border-l-red-500' },
@@ -58,12 +61,13 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
   const [loadError, setLoadError] = useState('');
   const [openGroups, setOpenGroups] = useState(() => new Set());
   const [confirmErr, setConfirmErr] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [busy, setBusy] = useState(null);        // 'send' | 'problems'
   const [copied, setCopied] = useState(null);
 
   // เปิดใหม่ = เริ่มจากงวดที่หน้าแสดง · ตาราง TPU/เลขภาษีเคลียร์ตอนปิด (เคลียร์ตอนเปิด ตัวโหลดรอบเดียวกันยังเห็นของเก่า)
   useEffect(() => {
-    if (!open) { setRefs(null); return; }
+    if (!open) { setRefs(null); setSendOpen(false); return; }
     setPeriod(defaultPeriod); setFile('INVENTORY'); setData(null); setLoadError('');
   }, [open, defaultPeriod]);
 
@@ -85,6 +89,10 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
         if (ledgerRows.length > 0) {
           if (file === 'INVENTORY') {
             result = buildInventoryReport({ ledgerRows, tpuRows: r.tpu, taxRows: r.tax, period, dateSend: '' });
+          } else if (file === 'RECEIPT') {
+            // งวดแฟ้ม 3 = วันรับของ (user ตัดสิน 15/12/2569) · ขนาดบรรจุ/หน่วยจากทะเบียนงวดเดียวกัน
+            const receiveRows = await fetchReceiveLogsByReceiveDate(`${period}-01`, lastDayIso(period));
+            result = buildReceiptReport({ receiveRows, ledgerRows, tpuRows: r.tpu, taxRows: r.tax, period, dateSend: '' });
           } else {
             const dispenseRows = await fetchAllDispenseLogs(
               { isoFrom: `${period}-01`, isoTo: lastDayIso(period) },
@@ -172,7 +180,7 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
       <AlertTriangle size={20} className="text-red-500 shrink-0 mt-0.5" />
       <div className="min-w-0">
         <p className="text-sm font-bold text-red-700 dark:text-red-300">ต้องแก้ {fmtNum(errorCount)} รายการก่อนส่ง</p>
-        <p className="text-xs text-red-600/80 dark:text-red-300/80 mt-0.5">ออกไฟล์ได้ แต่ PharSend อาจปฏิเสธ หรือส่งค่าผิดไป DMSIC{warnCount > 0 ? ` · เตือนอีก ${fmtNum(warnCount)} รายการ (ส่งได้)` : ''}</p>
+        <p className="text-xs text-red-600/80 dark:text-red-300/80 mt-0.5">ส่งเข้า DMSIC ไม่ได้จนกว่าจะแก้ (DMSIC ปฏิเสธทั้งชุดถ้าผิดแม้แถวเดียว){warnCount > 0 ? ` · เตือนอีก ${fmtNum(warnCount)} รายการ (ส่งได้)` : ''}</p>
       </div>
     </div>
   ) : (
@@ -196,7 +204,7 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
             <span className="p-2 rounded-xl bg-teal-100 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 shrink-0"><FileSpreadsheet size={18} /></span>
             <div className="min-w-0 flex-1">
               <h2 id="dmsic-title" className="text-base font-bold text-slate-800 dark:text-slate-100">รายงาน 5 แฟ้ม DMSIC</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">ออกไฟล์จากทะเบียนคงคลัง แล้วส่งเองผ่านโปรแกรม PharSend</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">ส่งเข้า DMSIC จากที่นี่ หรือออกไฟล์ไปส่งผ่านโปรแกรม PharSend</p>
             </div>
             <button type="button" onClick={onClose} aria-label="ปิด"
               className="p-2 -mr-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"><X size={18} /></button>
@@ -211,7 +219,7 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
             </div>
             <div>
               <span className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">แฟ้ม</span>
-              <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800" role="tablist">
+              <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-100 dark:bg-slate-800" role="tablist">
                 {Object.entries(FILES).map(([k, v]) => (
                   <button key={k} type="button" role="tab" aria-selected={file === k} onClick={() => setFile(k)}
                     className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${file === k
@@ -247,8 +255,8 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
               {/* การ์ดแบบเดียวกับสรุปหน้าประวัติรับยา (HistorySummary) · มือถือ: ใบมูลค่าเต็มแถวบนสุด */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
                 <Stat tone="amber" className="col-span-2 sm:col-span-1"
-                  label={file === 'DISTRIBUTION' ? 'มูลค่าเบิกจ่าย' : 'มูลค่าคงคลัง'} value={fmtBaht(totals.value)} unit="บาท"
-                  sub={file === 'DISTRIBUTION' ? `ทั้งงวด ${pText}` : `ณ สิ้นงวด ${pText}`} />
+                  label={VALUE_LABEL[file]} value={fmtBaht(totals.value)} unit="บาท"
+                  sub={file === 'INVENTORY' ? `ณ สิ้นงวด ${pText}` : file === 'RECEIPT' ? `วันรับของใน ${pText}` : `ทั้งงวด ${pText}`} />
                 <Stat tone="emerald" label="แถวในไฟล์" value={fmtNum(totals.rows)} unit="แถว"
                   sub={`${fmtNum(totals.codes)} รหัสยา${file === 'DISTRIBUTION' ? ` · ${fmtNum(totals.deptGroups)} กลุ่มหน่วยเบิก` : ''}`} />
                 <Stat label="ไม่พบรหัส TPU" value={fmtNum(totals.tpu99)} unit="แถว"
@@ -336,7 +344,7 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
 
               <p className="text-xs text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
                 <Info size={14} className="shrink-0 mt-0.5" />
-                ส่งผ่านโปรแกรม PharSend เลือกแฟ้ม {f.pharSend} แล้วเลือกไฟล์ที่ดาวน์โหลด · รายการปัญหาไม่อยู่ในไฟล์ส่ง
+                กด "ส่งเข้า DMSIC" แล้ววาง token จากเว็บ DMSIC · ทางสำรอง: ดาวน์โหลดไฟล์แล้วส่งผ่าน PharSend แฟ้ม {f.pharSend} · รายการปัญหาไม่อยู่ในไฟล์ส่ง
               </p>
             </>
           )}
@@ -362,10 +370,16 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
             {copied === 'ok' ? <Check size={15} /> : <Copy size={15} />}
             {copied === 'ok' ? 'คัดลอกแล้ว' : copied === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอกข้อความไลน์'}
           </button>
-          <button type="button" onClick={handleDownload} disabled={!canSend || busy === 'send'}
-            className="ml-auto inline-flex items-center gap-1.5 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white rounded-xl py-2 px-4 font-semibold text-sm transition-colors shadow-sm disabled:opacity-50">
+          <button type="button" onClick={handleDownload} disabled={!canSend || busy === 'send'} title="ไฟล์ Excel สำหรับส่งผ่านโปรแกรม PharSend (ทางสำรอง)"
+            className={`${toolBtn} ml-auto bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200`}>
             {busy === 'send' ? <RefreshCcw size={15} className="animate-spin" /> : <Download size={15} />}
-            ดาวน์โหลดไฟล์ส่ง
+            ดาวน์โหลดไฟล์
+          </button>
+          <button type="button" onClick={() => setSendOpen(true)} disabled={!canSend || errorCount > 0}
+            title={errorCount > 0 ? `แก้ ${fmtNum(errorCount)} รายการก่อน จึงจะส่งได้` : 'ส่งเข้า API DMSIC โดยตรง'}
+            className="inline-flex items-center gap-1.5 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white rounded-xl py-2 px-4 font-semibold text-sm transition-colors shadow-sm disabled:opacity-50">
+            <Send size={15} />
+            ส่งเข้า DMSIC
           </button>
         </div>
       </div>
@@ -383,6 +397,21 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
       onConfirm={doDownload}
       onClose={() => setConfirmErr(false)}
     />
+    {ready && sendOpen && (
+      <DmsicSendDialog
+        onClose={() => setSendOpen(false)}
+        file={file}
+        fileLabel={f.label}
+        cols={f.cols}
+        period={period}
+        periodText={pText}
+        rows={ready.rows}
+        totals={totals}
+        warnCount={warnCount}
+        auth={auth}
+        onMessage={onMessage}
+      />
+    )}
     </>
   );
 }

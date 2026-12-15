@@ -261,6 +261,8 @@ const ACTION_LABELS = {
   import_vendor_tax_id:         { label: 'นำเข้าเลขภาษีบริษัท',       color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   delete_vendor_tax_id:         { label: 'ถอนเลขภาษีบริษัท',         color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
   delete_drug_tpu_map:          { label: 'ถอน TPU ของยา',            color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
+  send_dmsic:                   { label: 'ส่งรายงาน DMSIC',          color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
+  delete_dmsic_period:          { label: 'ลบงวดในระบบ DMSIC',        color: 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'       },
   // ── Stock Count (ADR-0008) ──
   create_stock_count:           { label: 'ตรวจนับคงคลัง',           color: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'},
   create_annual_count:          { label: 'เริ่มรอบตรวจนับประจำปี',   color: 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'},
@@ -436,6 +438,21 @@ function formatDetails(action, details, recordCount) {
       // เดิมโชว์ "role: admin · user_id: 633b0c5c-…" = ศัพท์ระบบ + UUID ที่คนอ่านไม่ได้ความหมาย
       // user_id ยังใช้ในการนับ DAU/WAU (fetchUserActivityStats) แต่ไม่ต้องโชว์ให้คนอ่าน
       return `เข้าสู่ระบบในสิทธิ์${ROLE_TH[d.role] || d.role || 'ไม่ระบุ'}`;
+
+    // รายงาน 5 แฟ้ม DMSIC (DmsicSendDialog) — details ไม่มี token
+    case 'send_dmsic':
+    case 'delete_dmsic_period': {
+      const fileTh = { INVENTORY: 'แฟ้ม 5 คงคลัง', DISTRIBUTION: 'แฟ้ม 4 การจ่าย', RECEIPT: 'แฟ้ม 3 รับยา' }[d.dmsic_file] || d.dmsic_file;
+      const ok = d.result === 'ok';
+      return [
+        `${fileTh} งวด ${d.period}`,
+        action === 'send_dmsic'
+          ? (ok ? `ส่งแล้ว ${d.rows} แถว${d.server_count != null ? ` (ในระบบ ${d.server_count})` : ''}` : `DMSIC ไม่รับ (HTTP ${d.http})`)
+          : (ok ? `ลบงวดเดิม ${d.server_rows} แถว` : `ลบไม่สำเร็จ (HTTP ${d.http})`),
+        d.replaced ? `แทนชุดเดิม ${d.replaced} แถว` : null,
+        d.value != null && `มูลค่า ${Number(d.value).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท`,
+      ].filter(Boolean).join(' · ');
+    }
 
     default: {
       if (!details) return '-';
@@ -627,7 +644,7 @@ export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack }) {
     { label: 'จ่ายยา',     keys: ['import_dispense', 'update_dispense', 'delete_dispense'] },
     { label: 'คืนยา',      keys: ['insert_return', 'confirm_return', 'update_return', 'delete_return', 'flag_swap_return', 'swap_return_action', 'seed_swap_policy'] },
     { label: 'ยืม-คืนยา',  keys: ['insert_drug_loan', 'return_drug_loan', 'update_drug_loan', 'delete_drug_loan', 'import_drug_loan', 'create_loan_slip', 'cancel_loan_slip', 'reconcile_loan_slip'] },
-    { label: 'คลัง/Inventory', keys: ['import_inventory', 'move_location', 'reconcile_location_move', 'create_stock_count', 'create_annual_count', 'close_annual_count', 'add_annual_count_lot', 'add_unknown_count_item', 'update_stock_count', 'clear_stock_count_item', 'refresh_annual_count_qty', 'followup_stock_count', 'delete_stock_count', 'seed_ledger', 'close_ledger_period', 'reopen_ledger_period', 'add_ledger_adjustment', 'import_drug_tpu_map', 'import_vendor_tax_id', 'delete_vendor_tax_id', 'delete_drug_tpu_map', 'create_temperature_log', 'update_temperature_log', 'delete_temperature_log', 'import_temperature_log'] },
+    { label: 'คลัง/Inventory', keys: ['import_inventory', 'move_location', 'reconcile_location_move', 'create_stock_count', 'create_annual_count', 'close_annual_count', 'add_annual_count_lot', 'add_unknown_count_item', 'update_stock_count', 'clear_stock_count_item', 'refresh_annual_count_qty', 'followup_stock_count', 'delete_stock_count', 'seed_ledger', 'close_ledger_period', 'reopen_ledger_period', 'add_ledger_adjustment', 'import_drug_tpu_map', 'import_vendor_tax_id', 'delete_vendor_tax_id', 'delete_drug_tpu_map', 'send_dmsic', 'delete_dmsic_period', 'create_temperature_log', 'update_temperature_log', 'delete_temperature_log', 'import_temperature_log'] },
     { label: 'ส่งบัญชี (AP)', keys: ['ap_acknowledge', 'ap_unacknowledge', 'ap_mark_inspected', 'ap_uninspect', 'ap_send_batch', 'ap_unsend_batch', 'ap_mark_posted', 'ap_unpost', 'ap_reset_batch', 'print_ap_batch', 'print_ack_batch', 'export_ap_batch'] },
     { label: 'วิเคราะห์สั่งซื้อ', keys: ['analysis_run', 'analysis_view', 'delete_analysis_run', 'update_reorder_config', 'import_reorder_config', 'import_purchase_request', 'import_purchase_order', 'mark_ordered', 'unmark_ordered', 'print_po', 'reconcile_excel'] },
     { label: 'บัญชียา (PTC)', keys: ['add_formulary_change', 'update_formulary_change', 'delete_formulary_change'] },
