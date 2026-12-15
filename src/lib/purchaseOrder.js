@@ -106,7 +106,11 @@ export function matchCatalogDrug(item, catalog = []) {
   return best && !tie ? { code: best.code, name: best.name } : null;
 }
 
-const isPendingInspect = (st) => String(st || '').split('|')[0].trim().startsWith('รอตรวจรับ');
+// สถานะตรวจรับของแถวรับยา (ชีทรับยา → receive_logs.receive_status) · 'pending' | 'done' | null (ไม่มีสถานะ)
+export const inspectState = (st) => {
+  const s = String(st || '').split('|')[0].trim();
+  return s.startsWith('รอตรวจรับ') ? 'pending' : s.startsWith('ตรวจรับแล้ว') ? 'done' : null;
+};
 
 export function poState({ order, receivedValue, rowCount }) {
   if (order && String(order.current_status || '').trim() === 'ยกเลิก') return PO_STATE.CANCELLED;
@@ -131,12 +135,15 @@ function aggregateArrived(rows) {
     const code = String(r.drug_code || '').trim() || '-';
     const unit = r.drug_unit || r.unit_per_bill || '';
     const k = `${code}|${unit}`;
-    if (!m.has(k)) m.set(k, { code, name: r.drug_name || '-', unit, qty: 0, value: 0, lots: new Set(), bills: new Set() });
+    if (!m.has(k)) m.set(k, { code, name: r.drug_name || '-', unit, qty: 0, value: 0, lots: new Set(), bills: new Set(), pendingLots: 0, doneLots: 0 });
     const a = m.get(k);
     a.qty += num(r.qty_received);
     a.value += num(r.total_price_vat);
     a.lots.add(String(r.lot || '-'));
     a.bills.add(`${r.bill_number || ''}|${r.receive_date || ''}`);
+    const st = inspectState(r.receive_status);
+    if (st === 'pending') a.pendingLots += 1;
+    else if (st === 'done') a.doneLots += 1;
   }
   return [...m.values()]
     .map(a => ({ ...a, qty: round2(a.qty), value: round2(a.value), lots: a.lots.size, bills: a.bills.size }))
@@ -194,11 +201,13 @@ export function buildPoCards({ orders = [], receiveRows = [], catalog = [], toda
     for (const r of rows) {
       const bill = String(r.bill_number || '').trim();
       const bk = `${bill}|${r.supplier_current || ''}|${r.receive_date || ''}`;
-      if (!bills.has(bk)) bills.set(bk, { bill: bill && bill !== '-' ? bill : '', date: r.receive_date || '', value: 0, items: 0, pending: false });
+      if (!bills.has(bk)) bills.set(bk, { bill: bill && bill !== '-' ? bill : '', date: r.receive_date || '', value: 0, items: 0, pending: false, inspected: false });
       const b = bills.get(bk);
       b.value += num(r.total_price_vat);
       b.items += 1;
-      if (isPendingInspect(r.receive_status)) b.pending = true;
+      const st = inspectState(r.receive_status);
+      if (st === 'pending') b.pending = true;
+      else if (st === 'done') b.inspected = true;
     }
     const billList = [...bills.values()].map(b => ({ ...b, value: round2(b.value) }));
     const receivedValue = round2(rows.reduce((s, r) => s + num(r.total_price_vat), 0));

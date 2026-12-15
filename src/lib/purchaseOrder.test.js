@@ -4,7 +4,7 @@
 
 import {
   normalizePo, medicineItems, itemTokens, itemArrived, matchCatalogDrug, poState, buildPoCards, filterPoCards, summarizePoCards,
-  trackerRowToOrder, PO_STATE,
+  trackerRowToOrder, inspectState, PO_STATE,
 } from './purchaseOrder.js'
 
 let pass = 0, fail = 0
@@ -104,6 +104,19 @@ const partialGlued = buildPoCards({
 eq(partialGlued.items, { arrived: 2, notYet: [], unknown: true }, 'ชื่อพิมพ์ติดกัน + ยอดเงินยังขาด → ระบุชื่อไม่ได้ (PO 033.05)')
 eq(partialGlued.agg.map(a => [a.code, a.qty, a.unit, a.value, a.lots]), [['1053001', 200, '30เม็ด', 8132, 2], ['1460291', 10, '400เม็ด', 888, 1]], '2 lot รหัสเดียวรวมกัน')
 eq([c207.bills.length, c207.pendingBills, c207.bills[0].value], [1, 1, 5400], 'บิลเดียว 2 รายการ · รอตรวจรับ')
+
+section('สถานะตรวจรับ ราย lot / ยา / บิล')
+eq([inspectState('รอตรวจรับ|คงไว้'), inspectState('ตรวจรับแล้ว'), inspectState(' ตรวจรับแล้ว | คงไว้'), inspectState(''), inspectState(null)], ['pending', 'done', 'done', null, null], 'แยกสถานะจากช่องแรกของ receive_status')
+const mixed = buildPoCards({
+  orders: [{ po_number: 'PO 030.05/2570', company_name: 'GPO', medicine_text: 'GG syr · HCTZ', total_amount_vat: 5673, current_status: 'รอตรวจรับ', po_issued_date: '2026-12-08' }],
+  receiveRows: [
+    { id: 21, po_number: '30.05/2570', bill_number: 'B21', receive_date: '2026-10-19', drug_code: '1540005', drug_name: 'HCTZ 25mg', lot: 'T1', qty_received: 1, drug_unit: '500เม็ด', total_price_vat: 150, receive_status: 'ตรวจรับแล้ว' },
+    { id: 22, po_number: '30.05/2570', bill_number: 'B22', receive_date: '2026-10-20', drug_code: '1540005', drug_name: 'HCTZ 25mg', lot: 'T2', qty_received: 9, drug_unit: '500เม็ด', total_price_vat: 1350, receive_status: 'รอตรวจรับ' },
+    { id: 23, po_number: '30.05/2570', bill_number: 'B22', receive_date: '2026-10-20', drug_code: '1500052', drug_name: 'GG syr', lot: 'M1', qty_received: 300, drug_unit: 'ขวด', total_price_vat: 4173, receive_status: 'รอตรวจรับ' },
+  ], today: '2026-12-15' })[0]
+eq(mixed.agg.map(a => [a.code, a.pendingLots, a.doneLots]), [['1500052', 1, 0], ['1540005', 1, 1]], 'ยา: นับ lot รอตรวจรับ/ตรวจรับแล้ว แยกต่อรหัส')
+eq(mixed.bills.map(b => [b.bill, b.pending, b.inspected]), [['B21', false, true], ['B22', true, false]], 'บิล: ตรวจรับแล้ว vs รอตรวจรับ')
+eq(mixed.pendingBills, 1, 'นับบิลรอตรวจรับ')
 eq([byKey['86.05/2570'].state, byKey['86.05/2570'].ageDays, byKey['86.05/2570'].po], [PO_STATE.COMPLETE, null, '086.05/2570'], 'ครบแล้วไม่นับอายุ · โชว์เลขแบบระบบจัดซื้อ')
 eq([byKey['210.05/2570'].state, byKey['210.05/2570'].receivedValue], [PO_STATE.NONE, 0], 'ยังไม่มาส่ง')
 eq([byKey['100/2569'].state, byKey['100/2569'].company], [PO_STATE.UNTRACKED, 'บริษัท ง'], 'PO ปีงบ 69 มีแต่ในชีทรับยา')

@@ -1,9 +1,9 @@
 // มุมมอง "จัดตาม PO" ในประวัติรับยา — 1 การ์ด = 1 PO ตอบหัวหน้า "PO นี้มาอะไรแล้ว อะไรยังไม่มา" · "ยานี้อยู่ PO ไหน" (ช่องค้นหาของหน้า)
 // ข้อมูล/ตรรกะทั้งหมดอยู่ใน lib/purchaseOrder.js (test:po) · mockup docs/mockups/po-view.html (user เคาะรอบ 4 02/12/2569)
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { ChevronRight, ChevronDown, ChevronUp, Info, Clock, CheckCircle2 } from 'lucide-react';
 import { fetchPoOverview } from './lib/db';
-import { buildPoCards, filterPoCards, summarizePoCards, PO_STATE } from './lib/purchaseOrder';
+import { buildPoCards, filterPoCards, summarizePoCards, inspectState, PO_STATE } from './lib/purchaseOrder';
 import { qtyWithUnit } from './lib/drugProfile';
 
 const PAGE = 20;
@@ -28,6 +28,25 @@ const CHIPS = [
   ['all', 'ทั้งหมด', c => c.state !== PO_STATE.UNTRACKED],
   ['out', 'ไม่อยู่ในระบบจัดซื้อ', c => c.state === PO_STATE.UNTRACKED],
 ];
+
+// สถานะตรวจรับตามชีทรับยา (receive_status) — ไม่ใช่สถานะในระบบจัดซื้อ (ระบบจัดซื้ออัปเดตช้ากว่า)
+const INSPECT_BADGE = {
+  pending: { label: 'รอตรวจรับ', Icon: Clock, cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200' },
+  done: { label: 'ตรวจรับแล้ว', Icon: CheckCircle2, cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200' },
+};
+function InspectBadge({ st, text }) {
+  const b = INSPECT_BADGE[st];
+  if (!b) return null;
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap ${b.cls}`}>
+      <b.Icon size={11} aria-hidden="true" />{text || b.label}
+    </span>
+  );
+}
+const aggInspect = (a) => {
+  if (a.pendingLots > 0) return { st: 'pending', text: a.doneLots > 0 ? `รอตรวจรับ ${a.pendingLots} จาก ${a.pendingLots + a.doneLots} lot` : 'รอตรวจรับ' };
+  return a.doneLots > 0 ? { st: 'done' } : { st: null };
+};
 
 function ItemsBlock({ c }) {
   const money = <p className="text-xs text-slate-400 dark:text-slate-500 tabular-nums">ยอดเงิน มาแล้ว {baht(c.receivedValue)} จาก {baht(c.total)} บาท</p>;
@@ -88,7 +107,7 @@ function BillsBlock({ c }) {
           <span className="font-mono text-slate-800 dark:text-slate-100">{b.bill || '(ไม่มีเลขบิล)'}</span>
           <span className="text-slate-500 dark:text-slate-400">{beShort(b.date)}</span>
           <span className="tabular-nums text-slate-700 dark:text-slate-200">{baht(b.value)}</span>
-          {b.pending && <span className="text-amber-700 dark:text-amber-300">รอตรวจรับ</span>}
+          <InspectBadge st={b.pending ? 'pending' : b.inspected ? 'done' : null} />
         </span>
       ))}
     </span>
@@ -108,11 +127,13 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
           <ul className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
             {c.agg.map(a => {
               const pct = base > 0 ? Math.min(100, (a.value / base) * 100) : 0;
+              const ins = aggInspect(a);
               return (
                 <li key={`${a.code}|${a.unit}`} className="px-3 py-2 grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-1 items-center">
                   <span className="col-span-2 md:col-span-1 min-w-0">
                     <span className="block text-sm font-medium text-slate-800 dark:text-slate-100 break-words">{a.name}</span>
                     <span className="block text-xs text-slate-400 dark:text-slate-500">{a.code}{a.lots > 1 ? ` · ${a.lots} lot` : ''}{a.bills > 1 ? ` · ${a.bills} บิล` : ''}</span>
+                    {ins.st && <span className="block mt-1"><InspectBadge st={ins.st} text={ins.text} /></span>}
                   </span>
                   <span className="text-sm tabular-nums text-slate-700 dark:text-slate-200 md:text-right">{qtyWithUnit(a.qty, a.unit)}</span>
                   <span className="grid gap-1 justify-items-end">
@@ -147,6 +168,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-slate-800 dark:text-slate-100 break-words">{r.drug_name}</span>
                     <span className="block text-xs text-slate-500 dark:text-slate-400 break-words">Lot {r.lot || '-'} · Exp {r.exp || '-'} · บิล {r.bill_number || '-'} · {beShort(r.receive_date)}</span>
+                    {inspectState(r.receive_status) && <span className="block mt-1"><InspectBadge st={inspectState(r.receive_status)} /></span>}
                   </span>
                   <span className="text-right shrink-0 text-sm tabular-nums">
                     <span className="block text-slate-800 dark:text-slate-100">{qtyWithUnit(Number(r.qty_received) || 0, r.drug_unit || r.unit_per_bill)}</span>
@@ -164,6 +186,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
                     <th scope="col" className="text-left font-semibold px-2 py-1.5">Lot · Exp</th>
                     <th scope="col" className="text-right font-semibold px-2 py-1.5">จำนวน</th>
                     <th scope="col" className="text-left font-semibold px-2 py-1.5">บิล · วันรับ</th>
+                    <th scope="col" className="text-left font-semibold px-2 py-1.5">ตรวจรับ</th>
                     <th scope="col" className="text-right font-semibold px-2 py-1.5">มูลค่ารวมภาษี</th>
                   </tr>
                 </thead>
@@ -174,6 +197,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
                       <td className="px-2 py-1.5 whitespace-nowrap text-slate-700 dark:text-slate-200"><span className="font-mono text-xs">{r.lot || '-'}</span> · {r.exp || '-'}</td>
                       <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-200">{qtyWithUnit(Number(r.qty_received) || 0, r.drug_unit || r.unit_per_bill)}</td>
                       <td className="px-2 py-1.5 whitespace-nowrap text-slate-700 dark:text-slate-200"><span className="font-mono text-xs">{r.bill_number || '-'}</span> · {beShort(r.receive_date)}</td>
+                      <td className="px-2 py-1.5 whitespace-nowrap">{inspectState(r.receive_status) ? <InspectBadge st={inspectState(r.receive_status)} /> : <span className="text-slate-400 dark:text-slate-500">-</span>}</td>
                       <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-200">{baht(r.total_price_vat)}</td>
                     </tr>
                   ))}
