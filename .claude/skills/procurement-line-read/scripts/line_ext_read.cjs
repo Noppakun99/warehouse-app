@@ -10,6 +10,8 @@ const fs = require('fs'), os = require('os'), path = require('path')
 const EXT = 'chrome-extension://ophjlpahpchlmihnnnihgmmeilfjmjjc/index.html'
 const DL = path.join(os.homedir(), 'Downloads')
 const GROUPS = { 'จัดซื้อยา': 'จัดซื้อยา', 'หัวหน้า': 'Papassara', 'neohos': 'NeoHos' }
+// ห้องเพื่อนร่วมงาน/กลุ่มงาน: แค่บอกว่ามีข้อความค้างอ่าน + พรีวิวข้อความล่าสุดจากรายการแชท — ไม่เปิดห้อง จึงไม่ขึ้นอ่านแล้ว (15/12/2569)
+const WATCH = /^(~Ko~|Chom$|รัตน์|มาร์ค|Jomjam|พี่ปิ๋วER|เจ้าหน้าที่รพ|กลุ่มเบิกยา)|ศ\.1/
 const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const pad = n => String(n).padStart(2, '0')
@@ -18,7 +20,8 @@ const minute = ts => { const d = new Date(ts); return `${d.getFullYear()}.${pad(
 const LIST = `(()=>[...document.querySelectorAll('[class*="chatlistItem-module__chatlist_item__"][data-mid]')].map(e=>{
   const t=e.querySelector('[class*="chatlistItem-module__title_box"]')
   return {mid:e.dataset.mid,name:(t?.querySelector('[class*="chatlistItem-module__text"]')||t)?.innerText.trim()||'',
-    unread:e.querySelector('[class*="message_count"]')?.innerText||''}}))()`
+    unread:e.querySelector('[class*="message_count"]')?.innerText||'',
+    preview:e.innerText.split('\\n').map(s=>s.trim()).filter(Boolean).slice(1).filter(s=>!/^\\(\\d+\\)$/.test(s)).slice(0,-1).join(' ')}}))()`
 const LIST_BOX = `[...document.querySelectorAll('[class*="chatlist-module__chatlist_wrap"], [class*="chatlist-module__chatlist_wrap"] *')].find(e=>e.scrollHeight>e.clientHeight+50&&/auto|scroll/.test(getComputedStyle(e).overflowY))`
 const MSGS = `(()=>[...document.querySelectorAll('.message_list [data-message-select-id][data-timestamp]')].filter(e=>!/messageDate-module__date_wrap/.test(e.className)).map(e=>{
   const pre=e.querySelector('[class*="textMessageContent-module__text"]'); let text
@@ -114,6 +117,9 @@ async function readRoom(ev, mid, until) {
   try {
     const list = await chatList(ev)
     if (process.argv.includes('--list')) { list.forEach(c => console.log(c.mid, c.name, c.unread && `ยังไม่อ่าน ${c.unread}`)); return }
+    const waiting = list.filter(c => c.unread && WATCH.test(c.name))
+    console.log(waiting.length ? `ห้องอื่นที่ค้างอ่าน (พรีวิวข้อความล่าสุดเท่านั้น ไม่ได้เปิดห้อง):` : 'ห้องอื่นที่เฝ้าดู: ไม่มีข้อความค้างอ่าน')
+    waiting.forEach(c => console.log(`  • ${c.name} — ค้าง ${c.unread} · ${c.preview}`))
     for (const key of keys) {
       try {
         const hit = list.filter(c => c.name.includes(GROUPS[key]))
