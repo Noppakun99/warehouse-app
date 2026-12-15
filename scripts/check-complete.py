@@ -495,7 +495,7 @@ else:
         ok(f'นัดล่วงหน้า {len(later)} รายการ · ใกล้สุด {be(min(later))}')
 
 # 10b) ไลน์กลุ่มจัดซื้อยา — ข้อความที่ยังไม่อ่าน/ยังไม่ลงทะเบียน (user สั่ง 03/12/2569 · สกิล /procurement-line-read)
-#     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569 — ไลน์ PC ส่งออกอัตโนมัติไม่ได้ user ส่งออกเอง) · INVS Community (user เพิ่ม 14/12/2569)
+#     + แชทหัวหน้า · กลุ่ม NeoHos (user เลือก 04/12/2569) — 3 แชทนี้ดึงจาก Chrome ด้วย read_line.py --all (15/12/2569) · INVS Community (user เพิ่ม 14/12/2569)
 head('ไลน์ จัดซื้อยา · หัวหน้า · NeoHos · ห้องยา · INVS Community (Downloads\\[LINE]*.txt) ↔ อ่านแล้ว')
 try:
     import json, subprocess
@@ -518,7 +518,7 @@ for st in sts or []:
     else:
         ok(f"{st['name']}: อ่านครบถึง {st['last']}")
     if st['exported'][:10] < today.isoformat():
-        print(f"  … {st['name']}: ไฟล์ส่งออก {st['exported']} ไม่ใช่ของวันนี้ — ขอ user ส่งออกแชทใหม่")
+        print(f"  … {st['name']}: ไฟล์ส่งออก {st['exported']} ไม่ใช่ของวันนี้ — " + ('รัน read_line.py --all (ดึงจาก Chrome)' if st['group'] in ('จัดซื้อยา', 'หัวหน้า', 'neohos') else 'ขอ user ส่งออกแชทใหม่'))
 
 # 11) รายงานแจ้งซื้อยารอบล่าสุด (A1 "UPDATE: วันที่ d/m/yy") ต้องมีสำเนาส่งหัวหน้า (สกิล purchase-request-report ขั้น 6b)
 #     รอบ 9/10/2569 publish แล้วไม่ได้ส่ง ไม่มีใครเห็น 5 วัน (scrutinize 15/10/2569) · สำเนาวันที่ ≥ วันรอบ = ส่งแล้ว
