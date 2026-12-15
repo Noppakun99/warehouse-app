@@ -4,7 +4,7 @@
 
 import {
   normalizePo, medicineItems, itemTokens, itemArrived, matchCatalogDrug, poState, buildPoCards, filterPoCards, summarizePoCards,
-  trackerRowToOrder, inspectState, PO_STATE,
+  trackerRowToOrder, inspectState, exactPoQuery, PO_STATE,
 } from './purchaseOrder.js'
 
 let pass = 0, fail = 0
@@ -123,6 +123,7 @@ eq([byKey['100/2569'].state, byKey['100/2569'].company], [PO_STATE.UNTRACKED, '�
 eq(summarizePoCards(cards), { total: 4, none: 1, partial: 1, complete: 1, over: 0, cancelled: 0, untracked: 1 }, 'สรุปนับ')
 
 section('filterPoCards')
+eq([exactPoQuery('33.05/2570'), exactPoQuery('PO 033.05/2570'), exactPoQuery(' 100/2569 '), exactPoQuery('33.05'), exactPoQuery('Sertraline'), exactPoQuery(null)], ['33.05/2570', '33.05/2570', '100/2569', null, null, null], 'exactPoQuery: เลขเต็มมีปีเท่านั้น')
 const keys = (q) => filterPoCards(cards, q).map(x => [x.card.key, x.via])
 eq(keys('086.05'), [['86.05/2570', 'po']], 'ค้นเลขแบบมี 0 นำหน้า')
 eq(keys('86.05/2570'), [['86.05/2570', 'po']], 'ค้นเลขแบบชีท')

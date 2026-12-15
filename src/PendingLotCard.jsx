@@ -9,6 +9,7 @@ import { printTrackingList } from './lib/trackingPrint';
 import { exportToExcel } from './lib/exportExcel';
 import { copyText } from './lib/clipboard';
 import { pendingReceiveLineText } from './lib/pendingReceiveLine';
+import { exactPoQuery, normalizePo } from './lib/purchaseOrder';
 
 // ข้อความ/สีเดียวกับคอลัมน์ "รอตรวจรับมา" เดิม และใบพิมพ์ (trackingPrint fmtWaitDays)
 function waitBadge(d) {
@@ -143,6 +144,9 @@ export function PendingReceiveModal({ rows, onClose, onOpenDrug, onGoMap, auth }
   const shown = useMemo(() => {
     const t = norm(q).trim();
     if (!t) return rows;
+    // เลข PO เต็มมีปี = เทียบตรงตัว ("33.05/2570" ไม่ติด 233.05/2570) — กติกาเดียวกับหน้าจัดตาม PO
+    const po = exactPoQuery(q);
+    if (po) return rows.filter(r => normalizePo(r.po) === po);
     return rows.filter(r => [r.name, r.code, r.lot, r.location, r.invoice, r.po].some(v => norm(v).includes(t)));
   }, [rows, q]);
   const over7 = rows.filter(r => r.waitDays != null && r.waitDays > 7).length;

@@ -248,11 +248,14 @@ const normQ = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
 
 // ค้นการ์ด: เลข PO (ไม่สน 0 นำหน้า) · บริษัท · เลขบิล · ชื่อ/รหัสยาที่มาแล้ว · ชื่อยาที่จัดซื้อพิมพ์
 // คืน { card, via } — via = 'drug-text' เมื่อเจอจากชื่อที่จัดซื้อพิมพ์อย่างเดียว (ยังไม่มีบิลยืนยัน → UI บอกว่าเทียบจากข้อความ)
+// คำค้นเป็นเลข PO เต็ม (มีปี) → เลข PO แบบ normalize ไว้เทียบตรงตัว · ไม่ใช่ → null (ใช้ร่วมโมดอลรอตรวจรับ PendingLotCard)
+export const exactPoQuery = (q) => (/^(?:po\s*)?\d+(?:\.\d+)?\s*\/\s*\d{4}$/i.test(String(q ?? '').trim()) ? normalizePo(q) : null);
+
 export function filterPoCards(cards, q) {
   const nq = normQ(q);
   if (!nq) return cards.map(card => ({ card, via: null }));
   // พิมพ์เลข PO เต็ม (มีปี) = เทียบตรงตัว — "30.05/2570" ต้องไม่ติด 130.05/230.05 (แบบเดียวกับช่องค้นหารวม) · พิมพ์ไม่ครบยังค้นแบบมีคำนี้อยู่
-  const exactPo = /^(?:po\s*)?\d+(?:\.\d+)?\s*\/\s*\d{4}$/i.test(String(q).trim()) ? normalizePo(q) : null;
+  const exactPo = exactPoQuery(q);
   const out = [];
   for (const c of cards) {
     if (exactPo) { if (exactPo === c.key) out.push({ card: c, via: 'po' }); continue; }
