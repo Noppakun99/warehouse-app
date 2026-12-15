@@ -99,7 +99,7 @@ avail = defaultdict(float)         # จ่ายได้ต่อรหัส 
 names, units, cut = {}, {}, set()
 for r in ws.iter_rows(min_row=2, values_only=True):
     code = str(r[MC['code']] or '').strip()
-    if not code or not code[0].isdigit():
+    if not code or not (code[0].isdigit() or re.match(r'S\d', code)):   # เวชภัณฑ์รหัส S ต้องทวงด้วย (PO 218.05 ถุงซิบหลุด 15/12/2569)
         continue
     names.setdefault(code, str(r[MC['name']] or '').strip())
     units.setdefault(code, str(r[MC['unit']] or '').strip())
