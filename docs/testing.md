@@ -84,7 +84,7 @@ npm run test:formulary     # Golden tests สำหรับ src/lib/formularyCh
 npm run test:po            # Golden tests สำหรับ src/lib/purchaseOrder.js — หน้า "จัดตาม PO": normalizePo · สถานะจากยอดเงิน · ยังไม่มาเป็นชื่อในคลัง · ค้นเลข PO เต็มเทียบตรงตัว · แปลงแถวระบบจัดซื้อ (67 assertions)
 npm run test:popupseen     # Golden tests สำหรับ src/lib/popupSeen.js — popup เฉพาะ lot ที่คนนั้นยังไม่เคยเห็น วันละครั้ง (16 assertions)
 npm run test:reservecheck  # Golden tests สำหรับ src/lib/reservationCheck.js — ตรวจยอดจองซ้ำหลังส่งใบเบิก + จำลองทุกลำดับ 2 ใบพร้อมกันต้องไม่จองเกิน (17 assertions, ADR-0028)
-npm run test:reqtype      # Golden tests สำหรับ src/lib/reqType.js — ประเภทใบจาก MainLog + หน่วยคีย์ + ปุ่มลัง `caseOfLots` (49 assertions)
+npm run test:reqtype      # Golden tests สำหรับ src/lib/reqType.js — ประเภทใบจาก MainLog + หน่วยคีย์ + ปุ่มลัง `caseOfLots` + บัตรยาแปลงยอดเป็นลัง `caseBreakdown` (54 assertions)
 npm run test:reqstatus    # Golden tests สำหรับ src/lib/requesterReqStatus.js — ขั้นใบเบิกมุมผู้เบิก (การ์ดหน้าหลัก) + เรียงใบที่ต้องกดรับก่อน (18 assertions)
 npm run test:alreadygot   # Golden tests สำหรับ src/lib/alreadyGot.js — ตะกร้าใส่ 0 = "ได้ยาไปแล้ว": หมายเหตุ/ประวัติเบิกให้เลือก (25 assertions)
 npm run test:survey       # Golden tests สำหรับ src/lib/satisfactionSurvey.js — แบบประเมินความพึงพอใจ (1 ใบเบิก = 1 ใบประเมิน): ใบเบิกที่ยังไม่ประเมิน · ตัดบัญชีทดสอบ/ผู้พัฒนา · ตรวจคำตอบครบ · สรุปรายข้อ/หน่วยงาน (27 assertions)

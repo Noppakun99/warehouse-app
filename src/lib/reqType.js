@@ -67,6 +67,17 @@ export function caseOfLots(lots = []) {
 // "1 ลัง = 24 กระปุก" — บรรทัดบอกขนาดลังบนการ์ดยา/รายละเอียด lot
 export const caseLine = (c) => (c ? `1 ${c.word} = ${c.inner}` : '');
 
+// บัตรยา: จำนวนหน่วยซื้อ → "4 ลัง (1000 vial) + 300 vial" / "30 กล่อง (10 vial)" (user 15/12/2569) · ไม่ถึง 1 ลัง = null (ซ้ำกับยอดที่โชว์อยู่แล้ว)
+// เศษเรียกตามหน่วยในลัง (กระปุก/vial) · ว่าง + หน่วยมีขนาด = คำห่อเดียวกับหน้าเบิก (กล่อง/ลัง) · ว่าง + ไม่มีขนาด = หน่วย Master
+export function caseBreakdown(qty, c) {
+  const q = Number(qty) || 0;
+  if (!c || !(c.per > 0) || q < c.per) return null;
+  const cases = Math.floor(q / c.per + 1e-9);
+  const rest = Math.round((q - cases * c.per) * 100) / 100;
+  const restWord = c.boxWord || (c.packSize > 1 ? unitPackWord(c.unit) : c.unit);
+  return `${cases.toLocaleString('en-US')} ${c.word} (${c.inner})${rest > 0 ? ` + ${rest.toLocaleString('en-US')} ${restWord}` : ''}`;
+}
+
 // entry_unit แบบมีคำเรียกในตัว "ลัง (24 กระปุก)" / "กระปุก (500เม็ด)" — ใบเก่าเก็บแค่หน่วย Master ("400เม็ด") ใช้ packWord เหมือนเดิม
 // (ตรวจ DB 24/11/2569: entry_unit เดิมมีแค่ "12หลอด" · หน่วยใน inventory ไม่มีตัวไหนมี " (" — ไม่ชนกัน)
 const WORD_FORM = /^\S+ \(.+\)$/;

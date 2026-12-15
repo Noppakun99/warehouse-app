@@ -1,5 +1,5 @@
 // golden test: src/lib/reqType.js — npm run test:reqtype
-import { reqTypeOfMainLog, reqTypeOfRows, entryUnitOf, entryUnitForLots, reqTypeLabel, entryQtyText, packWord, caseOfLots, caseLine, entryPackLabel } from './reqType.js';
+import { reqTypeOfMainLog, reqTypeOfRows, entryUnitOf, entryUnitForLots, reqTypeLabel, entryQtyText, packWord, caseOfLots, caseLine, caseBreakdown, entryPackLabel } from './reqType.js';
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -67,6 +67,12 @@ eq('มี lot ไม่รู้ขนาดลังปน → null', caseOfLo
 eq('จำนวนต่อลังไม่เท่ากัน → null', caseOfLots([furo, { ...furo, caseSize: 24 }]), null);
 eq('ขนาดแพ็คต่างกัน → null', caseOfLots([furo, { ...furo, packSize: 1000, unit: '1000เม็ด' }]), null);
 eq('ไม่มี lot → null', caseOfLots([]), null);
+const ceftaz = { packSize: null, unit: 'vial', caseSize: 10, caseWord: 'กล่อง', caseUnit: 'vial' };
+eq('บัตรยา: 300 vial กล่องละ 10 = 30 กล่อง', caseBreakdown(300, caseOfLots([ceftaz])), '30 กล่อง (10 vial)');
+eq('บัตรยา: เศษเรียกตามหน่วยในลัง', caseBreakdown(25, caseOfLots([ceftaz])), '2 กล่อง (10 vial) + 5 vial');
+eq('บัตรยา: หน่วยในลังว่าง + หน่วยมีขนาด → เศษเป็นกล่อง', caseBreakdown(50, caseOfLots([simva])), '1 ลัง (37 × 1000เม็ด) + 13 กล่อง');
+eq('บัตรยา: หน่วยในลังว่าง + ไม่มีขนาด → เศษเป็นหน่วย Master', caseBreakdown(1234, caseOfLots([nss])), '123 ลัง (10 bott) + 4 bott');
+eq('บัตรยา: ไม่ถึง 1 ลัง / ไม่รู้ลัง → null', [caseBreakdown(9, caseOfLots([ceftaz])), caseBreakdown(300, null)], [null, null]);
 const ef = entryUnitOf({ unit: '500เม็ด', baseUnit: 'เม็ด', packSizes: [500, 500], packUnits: [furo, furo] });
 eq('ฟูโร: ปุ่ม กระปุก (500เม็ด) | ลัง (20 กระปุก)', ef.options, [
   { packSize: 500, unit: 'กระปุก (500เม็ด)', word: 'กระปุก', label: 'กระปุก (500เม็ด)' },

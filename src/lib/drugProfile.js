@@ -225,6 +225,13 @@ const round2 = (n) => Math.round(n * 100) / 100
 // receiveRows    = receive_logs ของรหัส เรียงใหม่→เก่า — บิลของ lot + ประวัติรับ (Phase 2b)
 // usage          = { months: ['YYYY-MM'…], monthsBase: { ym → เม็ด } } จาก fetchMonthlyDispenseUsage ช่วงเดียวกับ ReorderApp
 // dispenseRows   = dispense_logs ของรหัส เรียงใหม่→เก่า (ทุกหน่วยงาน)
+// ขนาดลังของแถวคงคลัง (ชีทขนาดลัง → inventory.case_*) ในรูปที่ caseOfLots (reqType.js) รับ — บัตรยาแปลงยอดเป็นลัง/กล่อง
+// ส่งต่อดิบรายแถว ไม่ตัดสินที่นี่ (reqType import ไฟล์นี้อยู่ — import กลับ = วงวน): caseOfLots ตัดสินว่าทุกแถวเท่ากันไหม ไม่เท่า/มีแถวไม่รู้ = ไม่แสดง
+const caseUnitOf = (r) => ({
+  packSize: parseUnitFactor(r.unit).factor, unit: String(r.unit || '').trim(),
+  caseSize: Number(r.case_size) > 0 ? Number(r.case_size) : null, caseWord: r.case_word || null, caseUnit: r.case_unit || null,
+})
+
 export function buildDrugProfile({
   rows = [], purchaseUnit = null, receiveDates = {}, excludeStatus = null, today = new Date(),
   receiveRows = [], usage = null, dispenseRows = [],
@@ -262,7 +269,7 @@ export function buildDrugProfile({
     const k = `${lot}|${expKey}|${r.unit || ''}`
     let L = lotMap.get(k)
     if (!L) {
-      L = { key: k, lot, unit: r.unit || '-', qty: 0, exps: [], locations: [], zones: [], invoices: [], byInvoice: {}, pendingByInvoice: {}, inspectedInvoices: new Set(), rowCount: 0, pending: false, pendingQty: 0 }
+      L = { key: k, lot, unit: r.unit || '-', qty: 0, exps: [], locations: [], zones: [], invoices: [], byInvoice: {}, pendingByInvoice: {}, inspectedInvoices: new Set(), rowCount: 0, pending: false, pendingQty: 0, caseUnits: [] }
       lotMap.set(k, L)
     }
     L.qty += toNum(r.qty)
@@ -271,6 +278,7 @@ export function buildDrugProfile({
     L.locations.push(...splitLoc(r.location))
     L.zones.push(r.main_log)
     L.invoices.push(r.invoice)
+    L.caseUnits.push(caseUnitOf(r))
     const inv = String(r.invoice || '').trim()
     if (inv && inv !== '-') L.byInvoice[inv] = (L.byInvoice[inv] || 0) + toNum(r.qty)
     if (isPendingRow(r)) {
@@ -295,6 +303,7 @@ export function buildDrugProfile({
       exp: exps.join(', ') || '-', expDate, daysLeft, expired,
       locations: uniq(L.locations), zones: uniq(L.zones), invoices: uniq(L.invoices),
       pending: L.pending, pendingQty: round2(L.pendingQty), waitDays,
+      caseUnits: L.caseUnits,
       ...billInfo,
     }
   }).sort((a, b) => {

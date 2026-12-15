@@ -11,7 +11,8 @@ import {
   ChevronRight, Copy, Check,
 } from 'lucide-react';
 import { fetchDrugProfile } from './lib/db';
-import { parseExpDate, packUnitLabel, packWord, returnPolicyLabel, policySourceNote, unitLabel } from './lib/drugProfile';
+import { parseExpDate, packUnitLabel, packWord, returnPolicyLabel, policySourceNote, unitLabel, parseUnitFactor } from './lib/drugProfile';
+import { caseOfLots, caseLine, caseBreakdown } from './lib/reqType';
 import { drugCardLineText } from './lib/usageReport';
 import { copyText } from './lib/clipboard';
 
@@ -259,6 +260,23 @@ function PurchaseRequestNote({ pr, isStaff, onOpen }) {
   );
 }
 
+// ยอดเดียวกันในหน่วยอื่น (เพิ่มใต้ยอด ไม่แทนยอดเดิม): ลัง/กล่องจากชีทขนาดลัง (CONTEXT §ลัง — รู้ไม่ครบ/ไม่เท่ากันทุกแถว = ไม่แสดง)
+// + หน่วยย่อยสุดเมื่อหน่วยมีขนาดบรรจุ ("1000เม็ด" → เม็ด) · qty ต้องเป็นหน่วยเดียวกับ unit
+function QtyBreakdown({ qty, unit, caseUnits, className = '' }) {
+  const c = caseOfLots(caseUnits || []);
+  const kase = c && c.unit === String(unit || '').trim() ? c : null;
+  const { factor, base } = parseUnitFactor(unit);
+  const inCases = caseBreakdown(qty, kase);
+  const parts = [inCases, factor > 1 && qty > 0 ? `${fmtNum(qty * factor)} ${base}` : null].filter(Boolean);
+  if (!parts.length && !kase) return null;
+  return (
+    <p className={`text-[11px] leading-snug text-slate-500 dark:text-slate-400 ${className}`}>
+      {parts.length > 0 && <span className="font-semibold tabular-nums text-slate-600 dark:text-slate-300">= {parts.join(' · ')}</span>}
+      {kase && !inCases && <span className="block">{caseLine(kase)}</span>}
+    </p>
+  );
+}
+
 function LotRow({ l }) {
   let expTone = 'text-slate-500 dark:text-slate-400';
   let expNote = '';
@@ -276,9 +294,12 @@ function LotRow({ l }) {
             <CalendarClock size={12} className="shrink-0" /> หมดอายุ {expLabel(l.exp)}{expNote && ` · ${expNote}`}
           </p>
         </div>
-        <p className="text-sm font-black tabular-nums text-slate-800 dark:text-slate-100 whitespace-nowrap">
-          {fmtNum(l.qty)} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{packUnitLabel(l.unit)}</span>
-        </p>
+        <div className="shrink-0 text-right">
+          <p className="text-sm font-black tabular-nums text-slate-800 dark:text-slate-100 whitespace-nowrap">
+            {fmtNum(l.qty)} <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{packUnitLabel(l.unit)}</span>
+          </p>
+          <QtyBreakdown qty={l.qty} unit={l.unit} caseUnits={l.caseUnits} className="mt-0.5" />
+        </div>
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <span className="inline-flex items-center gap-1"><Layers size={12} className="shrink-0" /> โซน {l.zones.join(', ') || '-'}</span>
@@ -398,6 +419,7 @@ export default function DrugProfileModal({ code, isStaff, onClose, onOpenStockCa
                   <p className="mt-0.5 text-2xl font-black tabular-nums text-slate-800 dark:text-slate-100">
                     {fmtNum(p.total)} <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{packUnitLabel(p.mainUnit)}</span>
                   </p>
+                  {p.total > 0 && <QtyBreakdown qty={p.total} unit={p.mainUnit} caseUnits={p.lots.flatMap(l => l.caseUnits)} className="mt-0.5" />}
                   {p.total > 0 && (
                     <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                       {splitParts.map(([label, v], i) => (

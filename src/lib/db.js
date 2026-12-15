@@ -3276,7 +3276,7 @@ export async function fetchDrugProfile(drugCode) {
   const [rows, receiveRows, cfgRes, uploadMeta, dispenseRows, monthly, purchaseRequests] = await Promise.all([
     // ลำดับ location เดียวกับ fetchAllInventoryRows → หน่วยสำรอง (ไม่มีบิลซื้อ) ตรงกับโมดอลรายการยาในคลัง
     pageAll(() => supabase.from('inventory')
-      .select('code, name, type, unit, lot, exp, qty, location, main_log, invoice, safety_stock, receive_status')
+      .select('code, name, type, unit, lot, exp, qty, location, main_log, invoice, safety_stock, receive_status, case_size, case_word, case_unit')
       .eq('code', code).order('location').order('id')),
     // ลำดับเดียวกับ fetchLatestReceiptInfo (ใหม่→เก่า, id ใหม่→เก่า) — latestPurchaseUnit พึ่งลำดับนี้
     pageAll(() => supabase.from('receive_logs')
