@@ -1,11 +1,11 @@
 ---
 name: hosxp-code-check
-description: เทียบรหัสยาใน Master (ยอดคลังยา_69.xlsm) กับไฟล์บัญชีเวชภัณฑ์ที่โหลดจาก HosXP (xray_export.xls) — รหัสไม่มีใน HosXP · รหัสเดียวกันแต่คนละยา · HosXP ติดเก่า/ยกเลิก · ความแรงต่าง พร้อมรหัสที่น่าจะถูกและเตือนเมื่อเลขนั้น Master ใช้กับยาอื่นอยู่. Use when เช็ครหัส HosXP · เทียบรหัส Hosxp · โหลดไฟล์จาก hosxp มาแล้ว · เปลี่ยนรหัสยาเป็น … ถูกไหม · รหัสยาผิด · ยาใหม่ใช้รหัสอะไร · ก่อนเปลี่ยนรหัสยาในไฟล์ Excel ทุกครั้ง
+description: เทียบรหัสยาใน Master (ยอดคลังยา_69.xlsm) กับไฟล์บัญชีเวชภัณฑ์ที่โหลดจาก HosXP (xray_export.xls) — รหัสไม่มีใน HosXP · รหัสเดียวกันแต่คนละยา · HosXP ติดเก่า/ยกเลิก · ความแรงต่าง พร้อมรหัสที่น่าจะถูกและเตือนเมื่อเลขนั้น Master ใช้กับยาอื่นอยู่ · และดึง GPUID จาก HosXP (SKS/TPU → TMT) เข้าไฟล์ส่วนกลางคลังยา TPU_GPUID.xlsx พร้อมเพิ่มแถวรหัสที่ยังไม่มีในไฟล์ส่วนกลาง. Use when เช็ครหัส HosXP · เทียบรหัส Hosxp · โหลดไฟล์จาก hosxp มาแล้ว · เปลี่ยนรหัสยาเป็น … ถูกไหม · รหัสยาผิด · ยาใหม่ใช้รหัสอะไร · ก่อนเปลี่ยนรหัสยาในไฟล์ Excel ทุกครั้ง · GPUID ขาด · เติม GPU · ดึงข้อมูล HosXP เข้าไฟล์ส่วนกลาง/TPU_GPUID · รายการยาส่งกรมบัญชีกลาง/5 แฟ้ม ขาด GPU
 ---
 
 # Skill: hosxp-code-check
 
-อ่านอย่างเดียว ไม่แก้ Excel ไม่ต่อฐาน HosXP (ฐานผู้ป่วย — ให้ user export เองเท่านั้น)
+ส่วนเทียบรหัส (ขั้นตอน 1–7) อ่านอย่างเดียว ไม่แก้ Excel · ส่วนดึง GPU (§ล่าง) เขียนไฟล์ส่วนกลางผ่าน `/excel-com` · ไม่ต่อฐาน HosXP (ฐานผู้ป่วย — ให้ user export เองเท่านั้น)
 
 ## ขั้นตอน
 
@@ -23,3 +23,32 @@ description: เทียบรหัสยาใน Master (ยอดคลั�
 ## เคสอ้างอิง (03/12/2569)
 
 Trihexy 2mg 1500119 → **1053001 ถูกตาม HosXP** (`trihexyphenidyl 2 mg (benz 2)` GPO) · ตัวที่ผิดคือ **Triferdine ใน Master ใช้ 1053001** (HosXP = 1540003 ANC 30 เม็ด / 1540006 1 เม็ด) → ต้องย้าย Triferdine ก่อน
+
+## ดึง GPU จาก HosXP เข้าไฟล์ส่วนกลาง `TPU_GPUID.xlsx` (user สั่ง 17/12/2569 — memory `gpuid-from-hosxp`)
+
+ไฟล์ส่วนกลาง = `Desktop\ยอดคงคลัง\TPU_GPUID.xlsx` ชีท `GPU_TPU` Table1 (C รหัส … J GPUID · K TPUID · N หลักฐาน TPU · **O หลักฐาน GPU (HosXP/TMT)**) — **ไม่ใช่** สำเนาเก่าใน `INVS\04_TPU_TMT_เลขภาษี\TPU_GPUID.xlsx` · HosXP ไม่มี GPUID ตรงๆ: `SKS Code`/`TPU List` → TMT `GPUtoTPU` → GPU
+
+1. **เตรียมโฟลเดอร์งาน** (scratchpad · path ASCII) — แปลง .xls ด้วย `node .claude/skills/hosxp-code-check/scripts/xls2csv.mjs <in.xls> <out.csv>` (รันใน repo):
+   - HosXP: `Desktop\ยอดคงคลัง\HosXP\บัญชีเวชภัณฑ์_HosXP_<วว.ดด.ปป>.xls` → `hx_<ปปดดวว>.csv` (ชื่อนี้เรียงเก่า→ใหม่ได้ ตัวใหม่ทับตัวเก่า · ใส่ไฟล์เก่าด้วยเพื่อรหัสที่ export ใหม่ไม่มี)
+   - TMT (`INVS\04_TPU_TMT_เลขภาษี\TMT_ไฟล์อ้างอิง_จากDownloads\TMTRF<วันที่>_BONUS\`): `Concept\GPU<วันที่>.xls` → `gpu.csv` · `Relationship\GPUtoTPU<วันที่>.xls` → `gpu2tpu.csv`
+   - `cp` ไฟล์ส่วนกลาง → `tpu_ro.xlsx` · `OneDrive\ยอดคลังยา_69.xlsm` → `stock_ro.xlsm`
+2. **วางแผน (อ่านอย่างเดียว)**: `python -X utf8 -W ignore .claude/skills/hosxp-code-check/scripts/gpu_central.py --work <โฟลเดอร์งาน>` → `gpu_plan.csv` (ทุกแถวส่วนกลาง) · `gpu_new_rows.csv` (รหัส Master "คงไว้" ที่ยังไม่มีแถว — ข้ามเวชภัณฑ์มิใช่ยา และรหัสที่ Master ไม่มีบริษัท) · `gpu_write.csv` (เฉพาะที่จะเขียน)
+   - ใช้ TPU จาก K ของส่วนกลาง ถ้าว่างใช้ TPU ที่ seed-tpu ตรวจ "ผ่าน" (`รายงาน5แฟ้ม_DMSIC\_TPU_ตรวจ.csv`) — รัน `scripts/seed-tpu.py` ใหม่ก่อนถ้า TPU เพิ่งแก้
+   - **เขียนได้** = HosXP ตรง GPU ของ TPU · HosXP แหล่งเดียวแต่ตัวเลขความแรง + รูปแบบ (ชนิดใน Master) ตรง FSN · HosXP ไม่มี → GPU ของ TPU · **ต้องตรวจ** = มีค่าเดิมแต่ไม่ตรง HosXP · HosXP ≠ GPU ของ TPU · ความแรง/รูปแบบไม่ตรง · HosXP หลาย GPU → ห้ามเขียนเอง
+   - **ไล่ดูกลุ่ม "เขียนได้" ที่เหตุผลขึ้นต้น `HosXP ·` (แหล่งเดียว) ด้วยตาก่อนเขียน** — ตัวตรวจความแรงนับตัวเลขขนาดขวดด้วย ผ่านแบบบังเอิญได้
+3. **เขียน** (โหลด `/excel-com` ก่อน): สำรอง `INVS\04_TPU_TMT_เลขภาษี\_สำรอง_TPU_GPUID\TPU_GPUID.ก่อน<งาน>_<วันที่>.bak.xlsx` → `cp tpu_ro.xlsx tpu_orig.xlsx` → `powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/hosxp-code-check/scripts/gpu_write.ps1 -In <งาน>/tpu_orig.xlsx -Csv <งาน>/gpu_write.csv -Out <งาน>/tpu_work.xlsx` (หาแถวจากรหัส+บริษัท · ไม่ทับ GPU ที่มีอยู่ · สร้างคอลัมน์ O ถ้ายังไม่มี · แถวใหม่ต่อท้าย Table1)
+4. **diff ทีละเซลล์** tpu_orig ↔ tpu_work (openpyxl): ต่างได้เฉพาะ J/O ของแถวใน `set` · หัว O3 · แถวใหม่ท้ายตาราง · ชีท `1ยาหลายบริษัท` ไม่เปลี่ยน → `cmp tpu_orig.xlsx <ไฟล์จริง>` (ไม่มีคนแก้ระหว่างทาง + ไม่มี `~$TPU_GPUID.xlsx`) → `cp` วางกลับ → `cmp` อีกครั้ง → รัน `gpu_central.py` ซ้ำต้องได้ `gpu_write.csv` ว่าง
+5. **ส่งกลุ่มต้องตรวจให้ user**: CSV ในโฟลเดอร์งาน `INVS\04_TPU_TMT_เลขภาษี\_งานGPU_HosXP_<วันที่>\GPU_ต้องตรวจ_<วันที่>.csv` + คอลัมน์ "ผลตรวจ (user)" · user ตัดสินแล้วค่อยลง (แก้ GPU ที่มีอยู่ = ทับค่าเดิม ต้องมีคำตัดสินรายแถว)
+6. **⛔ หลังเติม GPU ทุกครั้ง แก้รายงานหัวหน้าต่อทันที** (user สั่ง 17/12/2569) — รายการยาส่งกรมบัญชีกลาง `Desktop\ยอดคงคลัง\พี่โบว์\รายการยาปัจจุบัน_กรมบัญชีกลาง_<วันที่>.xlsx` (และรายงานอื่นที่มีคอลัมน์ GPU ที่ยังไม่ส่ง):
+   - ออกฉบับเทียบในโฟลเดอร์งาน: `node .claude/skills/hosxp-code-check/scripts/dump_tpu_db.mjs <งาน>/tpu_db.json` → `cp` ไฟล์ส่วนกลางที่เติมแล้ว → `<งาน>/tpu_ro.xlsx` → `python -X utf8 -W ignore .claude/skills/hosxp-code-check/scripts/cgd_list.py <งาน>/cgd_new.xlsx <งาน>`
+   - **user มักแก้รายงานเอง (หัวคอลัมน์ · ความกว้าง · ฟอนต์) → ห้ามเอาฉบับใหม่ไปทับ**: เทียบรายงานจริง ↔ cgd_new ทีละเซลล์ (จับคู่ด้วย hospcode) → ทำ `cells.csv` (sheet,addr,value,text) เฉพาะช่อง GPUID ที่ต่าง + บรรทัดสรุป `สรุป!A6` → `cells_write.ps1 -In <สำเนารายงาน> -Csv cells.csv -Out <งาน>/rep_work.xlsx` → diff ต้องต่างแค่ช่องในแผน → สำรองเดิมในโฟลเดอร์งาน → `cmp` → วางกลับ → `cmp`
+   - GPU ที่**เปลี่ยนค่า** (ไม่ใช่เติมช่องว่าง) ต้องดู FSN ทุกตัวและบอก user ในสรุป · ห้ามมีฉบับซ้ำค้างในโฟลเดอร์ พี่โบว์ (กันส่งผิดไฟล์)
+
+**กับดัก**
+- ⛔ **ห้ามใส่หลักฐาน GPU ในคอลัมน์ N** — seed-tpu อ่าน N ที่ไม่ว่างเป็น "หลักฐานเอกสาร TPU" แล้วให้ TPU แถวนั้นชนะทุกแหล่ง (TPU ที่มาจาก TOR/ไฟล์เก่าจะกลายเป็นยืนยันแล้วแบบเงียบ) → หลักฐาน GPU อยู่คอลัมน์ O เท่านั้น
+- ⛔ **แถวใหม่ไม่ใส่ TPUID (K)** — ค่าใน K = แหล่ง "user" ลำดับ 2 ของ seed-tpu ทับแหล่ง ส่งแล้ว/ทำเอง/TOR และกลบธงตรวจ · TPU ของแถวใหม่ยังให้ seed-tpu ตัดสินจากแหล่งเดิม (ดูใน `gpu_new_rows.csv` คอลัมน์ "TPU (seed-tpu ไม่ลงไฟล์)")
+- ไฟล์ส่วนกลางมีแถวรหัสเก่าค้าง: แถว 233 "1660020 Cetirizine syrup" (Master ย้าย Cetirizine ไป 1660028 แล้ว · 1660020 = Lactate Ringer ตรง HosXP) → cgd_list เคยหยิบ GPU Cetirizine ใส่ LRI · ค้างให้ user ตัดสินว่าจะลบ/แก้แถวนี้
+- HosXP ผิดได้ (ตรวจ 17/12/2569): Nevirapine น้ำ 1480015 → ยาเม็ด · Charcoal 5g → แคปซูล · Benzyl benzoate 60cc → 450 mL · บางตัวส่วนกลางผิดแทน (Trihexy 5mg 1500012 · Carvedilol 6.25 1660022 · Haloperidol 50mg/ml 1501147 ลงความแรงผิด)
+- ยาสมุนไพร/สสจ. ส่วนใหญ่ไม่มี SKS ใน HosXP → "ไม่มีข้อมูล" เป็นเรื่องปกติ (สเปก 5 แฟ้ม: สมุนไพรใช้ TTMTID)
+
+**รอบ 17/12/2569**: เติม GPU 206 แถวเดิม + เพิ่มแถวใหม่ 55 (GPU 31) → ส่วนกลาง 514 แถว · ต้องตรวจ 86 · ไม่มีข้อมูล 81 · รายการกรมบัญชีกลาง GPU 307 → 330/367 (แก้ลงไฟล์ที่ user จัดรูปแบบแล้ว 25 ช่อง · เปลี่ยนค่า 2: 1660020 LRI 861498→807804 · 1460042 Urea 450g 518854→518877)
