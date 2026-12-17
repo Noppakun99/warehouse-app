@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react'
-import { ScrollText, AlertTriangle, Info, X, FileDown, Printer, RotateCcw, ChevronDown, ChevronLeft, CalendarDays } from 'lucide-react'
+import { ScrollText, AlertTriangle, Info, X, FileDown, Printer, RotateCcw, ChevronDown, ChevronLeft, CalendarDays, Download, RefreshCcw } from 'lucide-react'
 import { fetchInventoryNameCodeMap, fetchStockCard, fetchAllStockCardIssues, fetchVendorExchanges } from './lib/db'
-import { buildStockCard, filterStockCard, orderLots, defaultLot, sortRowsByDate, kindBadgeOf, rowTitle, displayRef, rowIssues } from './lib/stockCard'
+import { buildStockCard, filterStockCard, orderLots, defaultLot, sortRowsByDate, kindBadgeOf, rowTitle, displayRef, rowIssues, buildAllLotsSummary } from './lib/stockCard'
 import { buildVendorExchanges } from './lib/vendorExchange'
 import { exportToExcel } from './lib/exportExcel'
 import { openPrintView } from './lib/openPrintView'
@@ -361,6 +361,7 @@ export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}
   const [exch, setExch] = useState(null)          // รอบเปลี่ยน/คืนบริษัท (ของลอย)
   const [exchLoading, setExchLoading] = useState(false)
   const [showExch, setShowExch] = useState(false)
+  const [showExportAll, setShowExportAll] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -619,6 +620,13 @@ export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-1.5">
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">เลือกยา</label>
             <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => setShowExportAll(true)}
+                className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60 rounded-lg px-3 py-1 text-sm font-medium transition-colors"
+              >
+                <Download size={15} />
+                ส่งออกยาทั้งหมด
+              </button>
               <button
                 onClick={loadExchanges}
                 disabled={exchLoading}
@@ -1097,6 +1105,7 @@ export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}
           onDrift={(r) => { setSheetRow(null); setDriftRow(r) }} />
       )}
       {driftRow && <DriftModal row={driftRow} onClose={() => setDriftRow(null)} />}
+      <ExportAllModal open={showExportAll} onClose={() => setShowExportAll(false)} auth={auth} />
     </div>
   )
 }
@@ -1261,6 +1270,164 @@ function DriftModal({ row, onClose }) {
             {row.party && <p>{row.side === 'in' ? 'บริษัท' : 'หน่วยงาน'}: <b className="text-slate-700 dark:text-slate-200">{row.party}</b></p>}
             {row.ref && <p>หมายเหตุ: <b className="text-slate-700 dark:text-slate-200">{displayRef(row.ref)}</b></p>}
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── ส่งออกยาทั้งหมด: สรุป 1 แถวต่อ lot ในช่วงวันที่ (user สั่ง 17/12/2569) ──
+// ข้อมูลชุดเดียวกับปุ่ม "ตรวจหายาที่ยอดไม่ตรง" (fetchAllStockCardIssues) + buildAllLotsSummary (stockCard.js)
+// Excel กับ PDF ใช้แถวชุดเดียวกัน (Rule #6) · ยกมา + รับ − เบิก + ปรับ = คงเหลือ
+const qtyCell = (n) => (n ? n : '')
+const ALL_LOTS_EXCEL_COLS = [
+  { header: 'รหัส',            key: 'code' },
+  { header: 'ชื่อยา',          key: 'name' },
+  { header: 'หน่วย',           key: 'unit' },
+  { header: 'Lot',             key: 'lot' },
+  { header: 'Exp',             value: (r) => fmtThai(r.exp) },
+  { header: 'ยกมา',            value: (r) => qtyCell(r.opening) },
+  { header: 'รับเข้า',          value: (r) => qtyCell(r.totalIn) },
+  { header: 'เบิกออก',          value: (r) => qtyCell(r.totalOut) },
+  { header: 'ปรับตาม Master',   value: (r) => qtyCell(r.adjust) },
+  { header: 'คงเหลือ',          value: (r) => r.closing },
+  { header: 'หมายเหตุ',         key: 'note' },
+]
+
+const rangeLabelOf = (from, to) =>
+  (from || to) ? `ช่วงวันที่ ${from ? fmtThai(from) : 'เริ่มระบบ'} – ${to ? fmtThai(to) : 'ปัจจุบัน'}` : 'ทุกช่วงเวลา'
+
+function printAllLots(rows, rangeLabel) {
+  const esc = (s) => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))
+  const n = (v) => (v ? fmtNum(v) : '-')
+  const drugCount = rows.filter(r => r.firstOfDrug).length
+  const body = rows.map(r => `<tr class="${r.firstOfDrug ? 'first' : ''}">
+    <td class="c">${r.firstOfDrug ? esc(r.code) : ''}</td>
+    <td>${r.firstOfDrug ? esc(r.name) : ''}</td>
+    <td>${r.firstOfDrug ? esc(r.unit || '-') : ''}</td>
+    <td class="c">${esc(r.lot)}</td>
+    <td class="d">${esc(fmtThai(r.exp))}</td>
+    <td class="n">${n(r.opening)}</td>
+    <td class="n">${n(r.totalIn)}</td>
+    <td class="n">${n(r.totalOut)}</td>
+    <td class="n">${r.adjust ? `${r.adjust > 0 ? '+' : '−'}${fmtNum(Math.abs(r.adjust))}` : '-'}</td>
+    <td class="n b${r.closing < 0 ? ' neg' : ''}">${fmtNum(r.closing)}</td>
+    <td class="sm">${esc(r.note)}</td>
+  </tr>`).join('')
+
+  const html = `<!doctype html><html lang="th"><head><meta charset="utf-8">
+<title>Stockcard ยาทั้งหมด ${esc(rangeLabel)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{font-family:'Sarabun',sans-serif;margin:16px;color:#1e293b;font-size:11px}
+  h1{font-size:16px;margin:0 0 2px}
+  .meta{color:#475569;font-size:11.5px;margin-bottom:6px}
+  table{width:100%;border-collapse:collapse;table-layout:fixed}
+  thead{display:table-header-group}
+  tr{page-break-inside:avoid}
+  th{background:#e2e8f0;border:1px solid #cbd5e1;padding:4px 4px;font-weight:700;font-size:10.5px;text-align:center}
+  td{border:1px solid #e2e8f0;padding:3px 4px;vertical-align:top;overflow-wrap:anywhere}
+  tr.first td{border-top:1px solid #94a3b8}
+  td.c{font-family:monospace;font-size:10.5px}
+  td.d{white-space:nowrap}
+  td.n{text-align:right;white-space:nowrap}
+  td.b{font-weight:700}
+  td.sm{font-size:10px;color:#b45309}
+  .neg{color:#dc2626}
+  .note{margin-top:8px;font-size:10px;color:#64748b}
+  @media print{@page{size:A4 portrait;margin:10mm} body{margin:0}}
+</style></head><body>
+<h1>Stockcard — รายการยาทั้งหมด (สรุปราย lot)</h1>
+<div class="meta"><b>${esc(rangeLabel)}</b> · ยา ${fmtNum(drugCount)} รายการ · ${fmtNum(rows.length)} lot · พิมพ์เมื่อ ${fmtThai(new Date().toISOString().slice(0, 10))}</div>
+<table>
+<colgroup><col style="width:58px"><col><col style="width:52px"><col style="width:78px"><col style="width:66px"><col style="width:50px"><col style="width:50px"><col style="width:50px"><col style="width:46px"><col style="width:54px"><col style="width:16%"></colgroup>
+<thead><tr><th>รหัส</th><th>ชื่อยา</th><th>หน่วย</th><th>Lot</th><th>Exp</th><th>ยกมา</th><th>รับเข้า</th><th>เบิกออก</th><th>ปรับ</th><th>คงเหลือ</th><th>หมายเหตุ</th></tr></thead>
+<tbody>${body}</tbody>
+</table>
+<div class="note">ยกมา + รับเข้า − เบิกออก + ปรับ = คงเหลือ · ปรับ = แถวปรับยอดให้ตรง Master (ลงวันที่วันนี้ — ช่วงที่สิ้นสุดก่อนวันนี้จึงเป็นคงเหลือตามประวัติรับ-เบิก) · เบิกออกไม่นับแถว "บันทึกเท่านั้น" · ไม่แสดง lot ที่ไม่มีของและไม่เคลื่อนไหวในช่วงนี้</div>
+</body></html>`
+  openPrintView(html)
+}
+
+function ExportAllModal({ open, onClose, auth }) {
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [busy, setBusy] = useState(null)       // 'excel' | 'pdf' | null
+  const [msg, setMsg] = useState('')
+  const rawRef = useRef(null)                  // ผล fetchAllStockCardIssues — ดึงครั้งเดียวต่อการเปิดหน้า
+
+  if (!open) return null
+  const badRange = from && to && from > to
+
+  const run = async (kind) => {
+    setBusy(kind); setMsg('')
+    try {
+      if (!rawRef.current) rawRef.current = await fetchAllStockCardIssues()
+      const { byCode, meta } = rawRef.current
+      const rows = buildAllLotsSummary(byCode, meta, { from: from || undefined, to: to || undefined })
+      if (!rows.length) { setMsg('ไม่มีรายการในช่วงวันที่นี้'); return }
+      const label = rangeLabelOf(from, to)
+      if (kind === 'pdf') printAllLots(rows, label)
+      else {
+        const tag = (from || to) ? `_${from || 'เริ่ม'}_ถึง_${to || 'ปัจจุบัน'}` : '_ทั้งหมด'
+        await exportToExcel(rows, ALL_LOTS_EXCEL_COLS, 'ยาทั้งหมดราย lot',
+          `stockcard_ยาทั้งหมด${tag}_${new Date().toISOString().slice(0, 10)}.xlsx`, auth)
+      }
+    } catch (e) { setMsg(`ส่งออกไม่สำเร็จ: ${e.message}`) }
+    finally { setBusy(null) }
+  }
+
+  const btn = 'inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium border transition-colors disabled:opacity-40'
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" onClick={busy ? undefined : onClose}>
+      <div className="bg-white dark:bg-slate-900 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 p-4 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 rounded-xl shrink-0"><Download size={18} /></div>
+            <div>
+              <p className="font-bold text-slate-800 dark:text-slate-100 text-sm leading-tight">ส่งออกยาทั้งหมด</p>
+              <p className="text-slate-400 dark:text-slate-500 text-xs">สรุป 1 แถวต่อ lot · ยกมา รับเข้า เบิกออก คงเหลือ</p>
+            </div>
+          </div>
+          <button onClick={onClose} disabled={!!busy} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0" aria-label="ปิด">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">ตั้งแต่วันที่</p>
+              <IsoDateInput value={from} onChange={setFrom} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">ถึงวันที่</p>
+              <IsoDateInput value={to} onChange={setTo} />
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            เว้นว่าง = ทั้งหมดตั้งแต่เริ่มใช้ระบบถึงปัจจุบัน
+            {(from || to) && (
+              <button type="button" onClick={() => { setFrom(''); setTo('') }} className="ml-2 font-semibold text-teal-700 dark:text-teal-300 hover:underline">ล้างวันที่</button>
+            )}
+          </p>
+          {badRange && <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">วันที่เริ่มต้องไม่หลังวันที่สิ้นสุด</p>}
+          {msg && <p className={`text-xs font-semibold ${msg.startsWith('ส่งออกไม่สำเร็จ') ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-300'}`}>{msg}</p>}
+          {busy && !rawRef.current && <p className="text-xs text-slate-500 dark:text-slate-400">กำลังดึงประวัติรับ-เบิกทั้งระบบ อาจใช้เวลาสักครู่…</p>}
+        </div>
+
+        <div className="px-4 py-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
+          <button onClick={() => run('pdf')} disabled={!!busy || badRange}
+            className={`${btn} bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200`}>
+            {busy === 'pdf' ? <RefreshCcw size={15} className="animate-spin" /> : <Printer size={15} />}
+            {busy === 'pdf' ? 'กำลังเตรียม…' : 'พิมพ์ / PDF'}
+          </button>
+          <button onClick={() => run('excel')} disabled={!!busy || badRange}
+            className={`${btn} bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300`}>
+            {busy === 'excel' ? <RefreshCcw size={15} className="animate-spin" /> : <FileDown size={15} />}
+            {busy === 'excel' ? 'กำลังส่งออก…' : 'Excel'}
+          </button>
         </div>
       </div>
     </div>

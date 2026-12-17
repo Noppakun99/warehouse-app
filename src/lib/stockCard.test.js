@@ -2,7 +2,7 @@
 // รัน: npm run test:stockcard   (standalone node ไม่มี framework ตาม convention repo)
 // fixture อ้างอิงข้อมูลจริงจาก DB + สูตร Excel §45.5/§46.2 (Context.csv)
 
-import { buildStockCard, filterStockCard, NO_DEDUCT, lotOf, dateSortKey, orderLots, defaultLot, sortRowsByDate, kindBadgeOf, rowTitle, displayRef, rowIssues, SYSTEM_START } from './stockCard.js'
+import { buildStockCard, summarizeLotsInRange, buildAllLotsSummary, filterStockCard, NO_DEDUCT, lotOf, dateSortKey, orderLots, defaultLot, sortRowsByDate, kindBadgeOf, rowTitle, displayRef, rowIssues, SYSTEM_START } from './stockCard.js'
 
 let pass = 0, fail = 0
 function eq(actual, expected, label) {
@@ -760,6 +760,47 @@ section('Test 43: lot เดียวหลายใบรับ = หลาย�
     dispenseRows: [{ dispense_date: '2026-07-10', lot: 'Y1', qty_before: 40, qty_out: 5, qty_after: 35 }],
   })
   eq([one.rows[1].drift, one.rows[1].subRowMatch], [10, false], 'ใบรับเดียว ก่อนเบิกไม่ตรง → drift เดิม')
+}
+
+// ── ส่งออกยาทั้งหมด: สรุปต่อ lot ในช่วงวันที่ (17/12/2569) ──
+section('summarizeLotsInRange / buildAllLotsSummary')
+{
+  const card = buildStockCard({
+    receiveRows: [
+      { receive_date: '2026-10-05', lot: 'A1', qty_received: 100, exp: '2028-01-31' },
+      { receive_date: '2026-11-10', lot: 'A1', qty_received: 50 },
+    ],
+    dispenseRows: [
+      { dispense_date: '2026-10-20', lot: 'A1', qty_before: 100, qty_out: 30, qty_after: 70 },
+      { dispense_date: '2026-11-15', lot: 'A1', item_type: 'บันทึกเท่านั้น', qty_before: 120, qty_out: 5, qty_after: 120 },
+      { dispense_date: '2026-11-20', lot: 'A1', qty_before: 120, qty_out: 20, qty_after: 100 },
+      { dispense_date: '2026-12-02', lot: 'A1', qty_before: 100, qty_out: 10, qty_after: 90 },
+      { dispense_date: '2026-10-01', lot: 'Z9', qty_before: 5, qty_out: 5, qty_after: 0 },
+    ],
+  })
+  const all = summarizeLotsInRange(card)
+  eq(all.map(l => [l.lot, l.opening, l.totalIn, l.totalOut, l.closing]), [['A1', 0, 150, 60, 90], ['Z9', 5, 0, 5, 0]], 'ไม่ใส่ช่วง = ตรงหัว lot ทั้งประวัติ (ไม่นับแถวบันทึกเท่านั้น)')
+  const nov = summarizeLotsInRange(card, { from: '2026-11-01', to: '2026-11-30' })
+  eq(nov.map(l => [l.lot, l.opening, l.totalIn, l.totalOut, l.closing]), [['A1', 70, 50, 20, 100]], 'พ.ย.: ยกมา 70 + 50 − 20 = 100 · lot Z9 หมดก่อนช่วง ไม่ส่งออก')
+  eq(nov[0].exp, '2028-01-31', 'Exp จากแถวรับ')
+
+  // แถวปรับยอดตาม Master (ลงวันที่ asOf) เข้าช่องปรับ · to ก่อนวันปรับ = คงเหลือตามประวัติ
+  const adj = buildStockCard({
+    receiveRows: [{ receive_date: '2026-10-05', lot: 'B1', qty_received: 40 }],
+    dispenseRows: [{ dispense_date: '2026-10-10', lot: 'B1', qty_before: 40, qty_out: 10, qty_after: 30 }],
+    masterRows: [{ lot: 'B1', qty: 28 }], asOf: '2026-12-17',
+  })
+  const a1 = summarizeLotsInRange(adj)[0]
+  eq([a1.opening, a1.totalIn, a1.totalOut, a1.adjust, a1.closing], [0, 40, 10, -2, 28], 'ปรับ −2 ให้คงเหลือ = Master 28')
+  eq(a1.note, 'ปรับตาม Master ไม่ทราบสาเหตุ', 'หมายเหตุปรับไม่ทราบสาเหตุ')
+  const a2 = summarizeLotsInRange(adj, { to: '2026-11-30' })[0]
+  eq([a2.adjust, a2.closing], [0, 30], 'ถึง 30/11 ยังไม่มีแถวปรับ → คงเหลือตามประวัติ 30')
+
+  const rows = buildAllLotsSummary({
+    '2': { receiveRows: [{ receive_date: '2026-10-01', lot: 'L2', qty_received: 3 }], dispenseRows: [], masterRows: [{ lot: 'L2', qty: 3 }] },
+    '1': { receiveRows: [{ receive_date: '2026-10-01', lot: 'L1', qty_received: 7 }], dispenseRows: [], masterRows: [{ lot: 'L1', qty: 7 }] },
+  }, { '1': { name: 'ข ยา', unit: 'tab' }, '2': { name: 'ก ยา', unit: 'cap' } })
+  eq(rows.map(r => [r.code, r.name, r.unit, r.lot, r.closing, r.firstOfDrug]), [['2', 'ก ยา', 'cap', 'L2', 3, true], ['1', 'ข ยา', 'tab', 'L1', 7, true]], 'เรียงตามชื่อยา + ชื่อ/หน่วยจาก meta')
 }
 
 console.log('\n' + '─'.repeat(50))

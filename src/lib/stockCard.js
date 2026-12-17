@@ -486,3 +486,56 @@ export function rowIssues(r) {
   }
   return out
 }
+
+// ── ส่งออกยาทั้งหมด: สรุป 1 แถวต่อ lot ในช่วงวันที่ (user สั่ง 17/12/2569) ──
+// ยกมา = คงเหลือหลังแถวสุดท้ายก่อน from (ไม่มี = ยอดตั้งต้นของ lot) · คงเหลือ = หลังแถวสุดท้ายที่ ≤ to
+// รับ/เบิกนับแบบเดียวกับหัว lot (ไม่นับใบรับก่อนเริ่มระบบ · แถวบันทึกเท่านั้น) · แถวปรับยอดตาม Master แยกช่อง
+// → ยกมา + รับ − เบิก + ปรับ = คงเหลือ เสมอ · แถวปรับยอดลงวันนี้ → to ก่อนวันนี้ = คงเหลือตามประวัติ ไม่ใช่ Master
+// lot ที่ทุกช่องเป็น 0 (เบิกหมดก่อนช่วง ไม่มีความเคลื่อนไหวในช่วง) ไม่ส่งออก
+export function summarizeLotsInRange(card, { from, to } = {}) {
+  const fromKey = from ? dateSortKey(from) : null
+  const toKey = to ? dateSortKey(to) : null
+  const out = []
+  for (const l of card.lots) {
+    let opening = l.opening, closing = l.opening, totalIn = 0, totalOut = 0, adjust = 0
+    for (const r of card.rows) {
+      if (r.lot !== l.lot) continue
+      const k = dateSortKey(r.date)
+      if (fromKey != null && k < fromKey) { opening = closing = r.balance; continue }
+      if (toKey != null && k > toKey) break   // rows ใน lot เรียงตามวันแล้ว (buildStockCard)
+      if (r.adjust) adjust += r.qtyIn - r.qtyOut
+      else {
+        if (!r.preSystem) totalIn += r.qtyIn
+        if (!r.noDeduct) totalOut += r.qtyOut
+      }
+      closing = r.balance
+    }
+    const row = {
+      lot: l.lot, exp: l.exp,
+      opening: roundQty(opening), totalIn: roundQty(totalIn), totalOut: roundQty(totalOut),
+      adjust: roundQty(adjust), closing: roundQty(closing),
+      note: [
+        l.rowErrCount > 0 && `แถวกรอกผิด ${l.rowErrCount} แถว`,
+        l.driftReal > 0 && `ยอดไม่ตรง ${l.driftReal} จุด`,
+        l.masterMismatch && !l.adjustExplained && 'ปรับตาม Master ไม่ทราบสาเหตุ',
+        closing < 0 && 'คงเหลือติดลบ',
+      ].filter(Boolean).join(' · '),
+    }
+    if (row.opening || row.totalIn || row.totalOut || row.adjust || row.closing) out.push(row)
+  }
+  return out
+}
+
+// byCode/meta = ผลของ fetchAllStockCardIssues (db.js) → แถวส่งออก เรียงชื่อยา → Exp → lot
+export function buildAllLotsSummary(byCode, meta, { from, to } = {}) {
+  const out = []
+  for (const [code, g] of Object.entries(byCode)) {
+    const card = buildStockCard({ receiveRows: g.receiveRows, dispenseRows: g.dispenseRows, masterRows: g.masterRows })
+    const m = meta[code] || {}
+    const lots = summarizeLotsInRange(card, { from, to })
+      .sort((a, b) => (dateSortKey(a.exp) || Number.MAX_SAFE_INTEGER) - (dateSortKey(b.exp) || Number.MAX_SAFE_INTEGER) || a.lot.localeCompare(b.lot, 'th'))
+    for (const l of lots) out.push({ code, name: m.name || code, unit: m.unit || '', ...l })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'th') || a.code.localeCompare(b.code))
+    .map((r, i, arr) => ({ ...r, firstOfDrug: i === 0 || arr[i - 1].code !== r.code }))
+}

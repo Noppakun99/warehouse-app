@@ -3034,7 +3034,7 @@ export async function fetchAllStockCardIssues() {
   const [recv, disp, inv] = await Promise.all([
     pageAll('receive_logs', 'drug_code, drug_name, lot, exp, item_type, qty_received, supplier_current, bill_number, receive_date, price_per_unit, drug_unit', 'receive_date'),
     pageAll('dispense_logs', 'drug_code, drug_name, lot, exp, item_type, qty_out, qty_before, qty_after, department, note, dispense_date, price_per_unit, drug_unit', 'dispense_date'),
-    pageAll('inventory', 'id, code, lot, qty, item_type, invoice', 'code'),
+    pageAll('inventory', 'id, code, name, unit, lot, qty, item_type, invoice', 'code'),
   ])
 
   const byCode = {}
@@ -3056,9 +3056,17 @@ export async function fetchAllStockCardIssues() {
     else if (code && meta[code] && !meta[code].name) meta[code].name = d.drug_name || ''
   }
   // แถว Master ของรหัสที่มีความเคลื่อนไหว — เทียบคงเหลือปลายทางของ lot (รหัสที่ไม่มี movement ไม่ต้องสแกน)
+  // ชื่อ/หน่วยใช้ของ Master ก่อน (เหมือน fetchStockCard) — แถวรับ/เบิกเป็นชื่อตอนลงเอกสาร
+  const invNamed = new Set()
   for (const i of inv) {
     const code = String(i.code || '').trim()
-    if (byCode[code]) byCode[code].masterRows.push(i)
+    if (!byCode[code]) continue
+    byCode[code].masterRows.push(i)
+    if (!invNamed.has(code)) {
+      invNamed.add(code)
+      if (i.name) meta[code].name = i.name
+      if (i.unit) meta[code].unit = i.unit
+    }
   }
   return { byCode, meta }
 }
