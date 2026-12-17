@@ -7,7 +7,7 @@ import {
   ChevronRight, Database, Clock,
   AlertTriangle, ChevronDown, ChevronUp,
   Eye, EyeOff, X, Bell, Search, RefreshCcw, FileDown, Printer,
-  Filter,
+  Filter, WifiOff,
 } from 'lucide-react';
 import App                from './App';
 import DrugSearchBar, { DrugTypeBadge } from './DrugSearchBar';
@@ -17,7 +17,7 @@ import RequisitionApp     from './RequisitionApp';
 import DispenseLogApp     from './DispenseLogApp';
 import ReceiveLogApp      from './ReceiveLogApp';
 import { supabase }       from './lib/supabase';
-import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, refreshAppUser, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
+import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, refreshAppUser, checkServerReachable, NO_INTERNET_MESSAGE, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
 import { summarizePurchaseStatus } from './lib/purchaseReportSheet';
 import { buildNewDrugs, buildFormularyOut, countReceivedNew, NEW_DRUG_DAYS } from './lib/formularyChange';
 import { buildLotReturnPolicies, returnPolicyLabel, policySourceNote, unitLabel, qtyWithUnit } from './lib/drugProfile';
@@ -45,6 +45,7 @@ import LineTaskApp        from './LineTaskApp';
 import StockCardApp       from './StockCardApp';
 import NotificationBell   from './NotificationBell';
 import PrintChoiceHost    from './PrintChoiceModal';
+import ConfirmModal       from './ConfirmModal';
 import { openPrintView } from './lib/openPrintView';
 import DashboardV2Preview from './DashboardV2Preview'; // prototype ชั่วคราว — เปิดด้วย ?v2 (ลบได้ทั้งบรรทัด)
 import AppShell           from './AppShell';
@@ -270,6 +271,28 @@ export default function AppRoot() {
     }).catch(() => { /* เน็ตสะดุด — ใช้ข้อมูลเดิมต่อ */ });
     return () => { cancelled = true; };
   }, [storedAuth, logout]);
+  // ไม่มีเน็ต → popup (user สั่ง 04/12/2569) · navigator.onLine อย่างเดียวไม่พอ: สาย LAN คลังต่ออยู่แต่ออกเน็ตไม่ได้
+  // ยังเป็น true (14/10/2569) → ping เซิร์ฟเวอร์ตอนเปิดแอปด้วย · เน็ตกลับมาแค่ปิด popup ไม่ remount หน้า (กันฟอร์มที่กรอกค้างหาย)
+  const [noInternet, setNoInternet] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+  const [netChecking, setNetChecking] = useState(false);
+  const recheckInternet = useCallback(async () => {
+    setNetChecking(true);
+    const ok = navigator.onLine !== false && await checkServerReachable().catch(() => false);
+    setNetChecking(false);
+    setNoInternet(!ok);
+  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    if (navigator.onLine !== false) {
+      checkServerReachable().then(ok => { if (!cancelled && !ok) setNoInternet(true); }).catch(() => {});
+    }
+    const onOffline = () => setNoInternet(true);
+    const onOnline = () => { checkServerReachable().then(ok => { if (ok) setNoInternet(false); }).catch(() => {}); };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => { cancelled = true; window.removeEventListener('offline', onOffline); window.removeEventListener('online', onOnline); };
+  }, []);
+
   // โหลดหน้านี้ใหม่ = remount sub-app (subKey) + refetch badge count (badgeTick) — กัน badge ค้างเมื่อ realtime พลาด
   const refreshPage = () => { setSubKey(k => k + 1); setBadgeTick(t => t + 1); };
 
@@ -289,7 +312,7 @@ export default function AppRoot() {
 
   let content;
   if (!auth) {
-    content = <LoginPage onLogin={(user, persist) => { setLoginNotice(''); handleLogin(user, persist); }} notice={loginNotice} />;
+    content = <LoginPage onLogin={(user, persist) => { setLoginNotice(''); handleLogin(user, persist); }} notice={loginNotice} onOffline={() => setNoInternet(true)} />;
   } else {
     switch (page) {
       case 'inventory':
@@ -424,6 +447,19 @@ export default function AppRoot() {
       {/* กล่องเลือก [พิมพ์] [บันทึก PDF] ของทุกหน้าพิมพ์ที่ผ่าน openPrintView */}
       {auth && <PrintChoiceHost />}
 
+      <ConfirmModal
+        open={noInternet}
+        icon={<WifiOff size={18} />}
+        title="ไม่มีการเชื่อมต่ออินเทอร์เน็ต"
+        message={NO_INTERNET_MESSAGE}
+        detail="ระหว่างนี้ข้อมูลจะโหลดไม่ขึ้นและบันทึกไม่ได้ · ต่อเน็ตแล้วถ้าข้อมูลยังไม่ขึ้น ให้กด &quot;โหลดหน้านี้ใหม่&quot;"
+        confirmText="ลองใหม่"
+        cancelText="ปิด"
+        loading={netChecking}
+        onConfirm={recheckInternet}
+        onClose={() => setNoInternet(false)}
+      />
+
       {/* ── Toast stack (ใบเบิกใหม่) ── */}
       {/* จอเล็กยกขึ้นพ้นแถบปุ่มล่างจอของ AppShell (h-16) */}
       <div className="fixed bottom-20 lg:bottom-4 right-4 z-[9999] flex flex-col gap-2 items-end pointer-events-none">
@@ -510,7 +546,7 @@ const writeRememberedUser = (name) => {
   try { localStorage.setItem(REMEMBER_USER_KEY, name); } catch { /* ไม่มี storage = ไม่จดจำ */ }
 };
 
-function LoginPage({ onLogin, notice = '' }) {
+function LoginPage({ onLogin, notice = '', onOffline }) {
   const [view, setView]     = useState('login'); // login | register | firstrun | forgot
   const [checking, setChecking] = useState(true);
 
@@ -552,7 +588,7 @@ function LoginPage({ onLogin, notice = '' }) {
     setLoading(true); setError('');
     const result = await loginUser(username, password);
     setLoading(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { setError(result.error); if (result.offline) onOffline?.(); return; }
     writeRememberedUser(rememberUser ? username.trim() : '');
     onLogin(result.user, rememberLogin);
   };

@@ -18,6 +18,7 @@ import { AlertTriangle, Check, X } from 'lucide-react';
  * @param {string}   cancelText   ข้อความปุ่มยกเลิก (default 'ยกเลิก')
  * @param {string}   tone       'primary' (น้ำเงิน) | 'danger' (แดง) — สีหัวและปุ่มยืนยัน
  * @param {boolean}  loading    กำลังทำงาน — ปิดปุ่มกันกดซ้ำ
+ * @param {ReactNode} icon      ไอคอนบนหัว (ไม่บังคับ) — ค่าเริ่มต้น Check / AlertTriangle ตาม tone
  * @param {boolean}  confirmDisabled  ปิดปุ่มยืนยัน (เช่น ช่องเหตุผลยังว่าง)
  * @param {ReactNode} children  ช่องกรอกเพิ่ม (ไม่บังคับ) — ต่อท้ายเนื้อหา เช่น textarea เหตุผล (แทน window.prompt)
  * @param {Function} onConfirm  กดยืนยัน
@@ -26,7 +27,7 @@ import { AlertTriangle, Check, X } from 'lucide-react';
 export default function ConfirmModal({
   open, title, message, detail, warning,
   confirmText = 'ยืนยัน', cancelText = 'ยกเลิก',
-  tone = 'primary', loading = false, confirmDisabled = false, onConfirm, onClose, children,
+  tone = 'primary', loading = false, confirmDisabled = false, onConfirm, onClose, children, icon,
 }) {
   if (!open) return null;
 
@@ -50,7 +51,7 @@ export default function ConfirmModal({
         onClick={(e) => e.stopPropagation()}>
         <div className={`px-5 py-4 border-b flex items-center gap-3 ${head}`}>
           <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconWrap}`}>
-            {danger ? <AlertTriangle size={18} /> : <Check size={18} />}
+            {icon ?? (danger ? <AlertTriangle size={18} /> : <Check size={18} />)}
           </div>
           <p className={`font-bold text-sm min-w-0 flex-1 ${titleColor}`}>{title}</p>
           <button onClick={onClose} disabled={loading}

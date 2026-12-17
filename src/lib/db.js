@@ -2653,6 +2653,20 @@ const hashPassword = async (password) => {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
+// fetch ล้มเหลวทั้งก้อน (ไม่มีเน็ต / สาย LAN ต่อแต่ออกเน็ตไม่ได้) — supabase-js ไม่ throw แต่คืน error
+// message "TypeError: Failed to fetch" (Chrome) · "Load failed" (Safari) · "NetworkError …" (Firefox)
+export function isNetworkError(err) {
+  return /failed to fetch|load failed|networkerror|network request failed/i.test(err?.message || '')
+}
+export const NO_INTERNET_MESSAGE = 'กรุณาเชื่อมต่อ Internet/Wifi หรือ Hotspot ก่อนเข้าใช้งาน'
+
+// ping เซิร์ฟเวอร์ 1 ครั้ง (HEAD ไม่มีเนื้อข้อมูล) — false = ออกเน็ตไม่ได้ · error อื่นถือว่าต่อได้ (ไม่ใช่เรื่องเน็ต)
+export async function checkServerReachable() {
+  if (!supabase) return true
+  const { error } = await supabase.from('app_users').select('id', { head: true }).limit(1)
+  return !(error && isNetworkError(error))
+}
+
 // ตรวจสอบว่าเป็นการใช้งานครั้งแรก (ไม่มีผู้ใช้ในระบบ)
 export async function checkFirstRun() {
   if (!supabase) return false
@@ -2706,6 +2720,7 @@ export async function loginUser(username, password) {
     .select('*')
     .eq('username', username.trim())
     .single()
+  if (error && isNetworkError(error)) return { error: `เชื่อมต่ออินเทอร์เน็ตไม่ได้ — ${NO_INTERNET_MESSAGE}`, offline: true }
   if (error || !data) return { error: 'ไม่พบชื่อผู้ใช้' }
   const blocked = accountBlockedReason(data)
   if (blocked) return { error: blocked }
