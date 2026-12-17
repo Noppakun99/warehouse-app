@@ -3,7 +3,7 @@
 // ทำไมไม่ปล่อยเบราว์เซอร์ตัดหน้า: Safari (iPhone/Mac ที่ห้องยาใช้พิมพ์) ไม่พิมพ์ <thead> ซ้ำหน้าใหม่ และตัดแถวครึ่งตัว
 // → หน้า 2 ไม่มีหัวคอลัมน์ + เส้นตารางขาดที่รอยต่อหน้า (ใบ REQ-20261120-6883 · user แจ้ง 20/11/2569)
 // สคริปต์ในหน้าพิมพ์จึงวัดความสูงจริง (หลังฟอนต์โหลด) แล้วเติมแถวทีละหน้า: ทุกหน้ามีตารางของตัวเอง หัวคอลัมน์ครบ เส้นปิดครบ
-// · ส่วนท้าย (ลายเซ็น) ต้องอยู่หน้าเดียวกับรายการ — ไม่พอให้ยกรายการท้าย 3 แถวตามไปด้วย ไม่มีหน้าลายเซ็นลอยๆ
+// · ส่วนท้าย (ลายเซ็น) ต้องอยู่หน้าเดียวกับรายการ — ไม่พอให้ยกรายการท้าย 1 แถวตามไปด้วย ไม่มีหน้าลายเซ็นลอยๆ
 // · @page margin 0 = เบราว์เซอร์ไม่พิมพ์หัว/ท้ายกระดาษของตัวเอง (blob:… วันที่) ขอบกระดาษทำด้วย padding ของ .page
 // · viewport กว้าง 820px = มือถือย่อทั้งหน้าให้พอดีจอ (หน้า A4 กว้างคงที่ 210mm)
 // · ความสูงหน้า 282mm ไม่ใช่ 296mm: iOS Safari ไม่สน @page margin — ใส่ขอบ+หัวท้ายของตัวเองแล้วย่อตามความกว้าง
@@ -115,7 +115,8 @@ export function buildPaginatedHtml(o) {
     if (over(pg) && C.tail) {
       pg.querySelector('.ptail').innerHTML = '';
       var moved = [];
-      for (var m = 0; m < 3 && tb(pg).children.length > 1; m++) { moved.unshift(tb(pg).lastElementChild.outerHTML); tb(pg).lastElementChild.remove(); }
+      // ยกไปแค่ 1 แถว (ให้หน้าลายเซ็นมีรายการคู่) — เดิม 3 แถว ใบ 20 รายการหน้า 1 เหลือ 17 แถว ว่างท้ายหน้ามาก (user 17/12/2569)
+      for (var m = 0; m < 1 && tb(pg).children.length > 1; m++) { moved.unshift(tb(pg).lastElementChild.outerHTML); tb(pg).lastElementChild.remove(); }
       pg = newPage(false);
       tb(pg).innerHTML = moved.join('');
       pg.querySelector('.ptail').innerHTML = C.tail;
