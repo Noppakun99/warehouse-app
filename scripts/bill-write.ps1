@@ -178,7 +178,12 @@ try {
     $null = $lo.ListRows.Add($nr - $lo.Range.Row)
     for ($c = 1; $c -le $lo.Range.Columns.Count; $c++) {
       $from = $ws.Cells.Item($tplRow, $c); $dst = $ws.Cells.Item($nr, $c)
-      if ($from.HasFormula) { $dst.Formula2R1C1 = $from.Formula2R1C1 } else { if ($dst.HasArray) { $dst.CurrentArray.ClearContents() | Out-Null } else { $dst.ClearContents() | Out-Null } }
+      if ($from.HasFormula) {
+        $f2 = $from.Formula2R1C1
+        # T (ปริมาณออก) แถวต้นแบบอาจถูกบวก/ลบยอดมือท้ายสูตร (Master 714 NaCl "+5" ชดเชยเบิกก่อนเริ่มงวด · 17/12/2569) — แถวใหม่ต้องไม่ติดไปด้วย
+        if ($c -eq 20 -and $f2 -match '^(=LET\(.*\)\)\)\))\s*[+-]\s*\d+(\.\d+)?$') { $f2 = $Matches[1]; Write-Log "Master $nr T: ตัดยอดปรับมือท้ายสูตรแถวต้นแบบ $tplRow ออก" }
+        $dst.Formula2R1C1 = $f2
+      } else { if ($dst.HasArray) { $dst.CurrentArray.ClearContents() | Out-Null } else { $dst.ClearContents() | Out-Null } }
       Set-Fmt $dst ($from.NumberFormat)
     }
     Set-Fmt ($ws.Range("K$nr")) '@'

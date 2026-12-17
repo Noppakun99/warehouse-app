@@ -197,6 +197,11 @@ def check_inserted(sn, new_f, fb_raw, boxes_w, want):
                 if exp == ftext(v):
                     derived[col] += 1
                     continue
+                # Master T แถวต้นแบบบวก/ลบยอดมือท้ายสูตร — bill-write.ps1 ตัดออกให้แถวใหม่ (17/12/2569)
+                if (sn == 'Master' and col == 'T' and exp and exp.startswith('=_xlfn.LET(')
+                        and re.sub(r'\s*[+-]\s*\d+(\.\d+)?$', '', exp) == ftext(v)):
+                    derived[col + '(ตัดยอดปรับมือแถวต้นแบบ)'] += 1
+                    continue
             bad.append(f'{addr} แถวแทรก สูตรไม่เท่าแถวบน {ftext(v)!r:.120} (แถว {ra} {ftext(above)!r:.120})')
         elif any(r1 <= r <= r2 and c1 <= c <= c2 for r1, c1, r2, c2 in boxes_w):
             derived[col + '(spill)'] += 1
