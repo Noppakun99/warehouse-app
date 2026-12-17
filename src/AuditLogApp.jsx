@@ -69,7 +69,7 @@ function UsageAnalyticsPanel() {
           <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-3">แนวโน้มผู้เข้าใช้รายวัน (30 วัน)</h3>
           <div className="flex items-end gap-0.5 h-32">
             {trend.map(d => (
-              <div key={d.ymd} className="flex-1 group relative flex items-end" title={`${d.ymd}: ${d.count} คน`}>
+              <div key={d.ymd} className="flex-1 h-full group relative flex items-end" title={`${d.ymd}: ${d.count} คน`}>
                 <div className="w-full bg-sky-400 rounded-t hover:bg-sky-500 transition-colors"
                   style={{ height: `${(d.count / maxTrend) * 100}%`, minHeight: d.count > 0 ? '3px' : '0' }} />
               </div>

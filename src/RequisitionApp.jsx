@@ -15,9 +15,9 @@ import { findOverReserved, availableForOwn } from './lib/reservationCheck';
 import { RESERVING_STATUSES, summarizeHolds, applyHolds } from './lib/reservation';
 import { REQ_TYPES, reqTypeLabel, reqTypeOfRows, entryUnitOf, entryUnitForLots, entryQtyText, packWord, caseOfLots, caseLine, entryPackLabel, CART_KEY, CART_TYPE_KEY } from './lib/reqType';
 import { awaitsSheetEntry } from './lib/onlineReqPlan';
-import { unitLabel, qtyWithUnit, parseUnitFactor } from './lib/drugProfile';
+import { unitLabel, qtyWithUnit, parseUnitFactor, isPendingRow } from './lib/drugProfile';
 import { lineKey, duplicateAdded, splitEditRound, overBeforeSave, increasedOver, postCheckKeys, rollbackRound, editAuditDetails, packView } from './lib/reqEditRound';
-import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, PICK_REASONS, VERIFY_ISSUES } from './lib/reqStaffView';
+import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, PICK_REASONS, VERIFY_ISSUES } from './lib/reqStaffView';
 import { rankDrugs, matchDrugQuery } from './lib/drugSearchText';
 import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispenseCheck';
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
@@ -148,6 +148,7 @@ async function computeReqAllocations(reqs) {
   const logMap = {}, priceMap = {}, fefoByCode = {};
   const unitByCode = {};                 // หน่วยซื้อของรหัส (inventory.unit) — สำรองให้แถวที่ไม่มี lot
   // สำหรับหมายเหตุอัตโนมัติในใบ lot คุม (ดู CONTEXT.md §ใบ lot คุม)
+  const okLotsByCode = {};
   const pendingCodes = new Set();        // รหัสที่มีบิลรอตรวจรับ (จาก receive_logs — แหล่งเดียวกับ flow ค้นยาตอนเบิก)
   const discontinuedCodes = new Set();   // รหัสที่ตัดออกจากบัญชี (inventory.receive_status — precedent เดียวกับ Dashboard)
   const supplierChangedLots = new Set(); // "code|lot" ที่บิลรับ flag เปลี่ยนบริษัท
@@ -176,8 +177,10 @@ async function computeReqAllocations(reqs) {
       if (String(r.receive_status || '').includes('ตัดออก')) discontinuedCodes.add(code);
       const { packSize, baseUnit } = parseUnit(r.unit);
       const packs = parseFloat(r.qty) || 0;
-      if (packs > 0) (fefoByCode[code] = fefoByCode[code] || []).push({ lot: r.lot, exp: r.exp, unit: r.unit, location: r.location, itemType: r.item_type || '', baseUnit: baseUnit || '', packSize: packSize || 1, packs, base: packs * (packSize || 1) });
+      if (packs > 0) (fefoByCode[code] = fefoByCode[code] || []).push({ lot: r.lot, exp: r.exp, unit: r.unit, location: r.location, itemType: r.item_type || '', baseUnit: baseUnit || '', packSize: packSize || 1, packs, base: packs * (packSize || 1), pending: isPendingRow(r) });
     });
+    // lot ที่จ่ายได้จริง (ไม่รวมรอตรวจรับ) — ใช้เสนอ lot/คงเหลือราย lot · fefoByCode เต็มยังใช้หาขนาดแพ็ค + ยอดรวม
+    Object.keys(fefoByCode).forEach(c => { okLotsByCode[c] = sortLotsForDispense(mergeSameLotEntries(splitPendingLots(fefoByCode[c]).ok), parseExp); });
     // แถวซ้ำ lot เดียวกัน → บวกรวมก่อนเรียง (คงเหลือราย lot ต้องเต็มจำนวน) · ลำดับจ่าย = ยาสนับสนุนก่อน (sortLotsForDispense)
     Object.keys(fefoByCode).forEach(c => { fefoByCode[c] = sortLotsForDispense(mergeSameLotEntries(fefoByCode[c]), parseExp); });
     (rl || []).forEach(r => {
@@ -205,6 +208,12 @@ async function computeReqAllocations(reqs) {
       onHandByLot[key] = (onHandByLot[key] || 0) + l.base;
     });
   });
+  // lot ที่ตรวจรับแล้วบางส่วน → นับเฉพาะส่วนที่จ่ายได้ ให้ตรงกับหน้าจัดยา (lot ที่รอทั้ง lot คงยอดเต็มไว้ เผื่อใบเก่าที่จ่ายไปแล้ว)
+  Object.entries(okLotsByCode).forEach(([code, lots]) => {
+    const sums = {};
+    lots.forEach(l => { const key = `${code}|${String(l.lot || '').trim()}`; sums[key] = (sums[key] || 0) + l.base; });
+    Object.assign(onHandByLot, sums);
+  });
   const allocByItem = {};
   allItems.forEach(item => {
     if (Array.isArray(item.picked_allocation) && item.picked_allocation.length) {
@@ -212,13 +221,13 @@ async function computeReqAllocations(reqs) {
     } else {
       const wantQty = item.approved_qty ?? item.requested_qty ?? 0;
       // lot หมดอายุห้ามเข้า allocation (FEFO เรียง exp เก่าสุดก่อน — ถ้าไม่กรองจะหยิบ lot หมดอายุเป็นอันดับแรก)
-      const lots = (fefoByCode[String(item.drug_code||'').trim()] || []).filter(lotNotExpired);
+      const lots = (okLotsByCode[String(item.drug_code||'').trim()] || []).filter(lotNotExpired);
       if (wantQty > 0 && lots.length) {
         allocByItem[item.id] = allocateFefo(wantQty, lots).allocation.map(a => withPrice(item.drug_code, a));
       }
     }
   });
-  return { allocByItem, priceMap, logMap, unitByCode, onHandByCode, onHandByLot, pendingCodes, discontinuedCodes, supplierChangedLots, fefoByCode };
+  return { allocByItem, priceMap, logMap, unitByCode, onHandByCode, onHandByLot, pendingCodes, discontinuedCodes, supplierChangedLots, fefoByCode, okLotsByCode };
 }
 
 const genReqNumber = () => {
@@ -335,21 +344,19 @@ function HomeView({ onSelect, onBack }) {
 const cartItemForDb = (item) => Object.fromEntries(Object.entries(item).filter(([k]) => k !== 'fefoLots' && k !== 'availableBase'));
 
 // โหลดตะกร้าจาก DB แล้วคำนวณคงเหลือ + lot preview ใหม่ ด้วยกฎเดียวกับ DrugSearch:
-// ไม่นับ lot หมดอายุ / รอตรวจรับ (key code|lot) · หักยอดจอง · ลำดับจ่ายยาสนับสนุนก่อน
+// ไม่นับ lot หมดอายุ / รอตรวจรับ (รายแถว) · หักยอดจอง · ลำดับจ่ายยาสนับสนุนก่อน
 async function refreshCartStock(items) {
   const codes = [...new Set(items.map(i => i.code).filter(Boolean))];
   if (!supabase || !codes.length) return items;
-  const [{ data: inv }, { data: rl }, holds] = await Promise.all([
-    supabase.from('inventory').select('code, lot, exp, qty, unit, location, item_type').in('code', codes),
-    supabase.from('receive_logs').select('drug_code, lot, receive_status').in('drug_code', codes),
+  const [{ data: inv }, holds] = await Promise.all([
+    supabase.from('inventory').select('code, lot, exp, qty, unit, location, item_type, receive_status').in('code', codes),
     fetchReservationHolds(codes),
   ]);
-  const pending = new Set((rl || []).filter(r => r.lot && String(r.receive_status || '').includes('รอ')).map(r => `${codeKey(r.drug_code)}|${r.lot}`));
   const lotsByCode = {};
   (inv || []).forEach(row => {
     const k = codeKey(row.code);
     const packs = parseFloat(row.qty) || 0;
-    if (packs <= 0 || pending.has(`${k}|${row.lot}`) || !lotNotExpired(row)) return;
+    if (packs <= 0 || isPendingRow(row) || !lotNotExpired(row)) return;
     const { packSize, baseUnit } = parseUnit(row.unit);
     (lotsByCode[k] = lotsByCode[k] || []).push({ lot: row.lot, exp: row.exp, unit: row.unit, itemType: row.item_type || '', packSize: packSize || 1, packs, base: packs * (packSize || 1), baseUnit, location: row.location || '', supplier: '' });
   });
@@ -589,9 +596,10 @@ const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;',
 // คงเหลือรวมต่อรหัส (หน่วยย่อยสุด) — ใช้ re-validate ตอนส่ง/แก้ใบเบิก (สูตรเดียวกับ availableBase ใน DrugSearch)
 async function fetchInvBaseByCode(codes) {
   if (!supabase || !codes.length) return {};
-  const { data } = await supabase.from('inventory').select('code, qty, unit').in('code', codes);
+  const { data } = await supabase.from('inventory').select('code, qty, unit, receive_status').in('code', codes);
   const map = {};
   (data || []).forEach(r => {
+    if (isPendingRow(r)) return; // ของรอตรวจรับยังจ่ายไม่ได้
     const { packSize } = parseUnit(r.unit);
     const k = codeKey(r.code);
     map[k] = (map[k] || 0) + (parseFloat(r.qty) || 0) * (packSize || 1);
@@ -631,27 +639,29 @@ async function fetchReservedBase(codes, opts) {
   return Object.fromEntries(Object.entries(holds).map(([k, h]) => [k, h.total]));
 }
 
-// lot พร้อมจ่ายต่อรหัส (หน้าเจ้าหน้าที่ — คิว + หน้าใบ): บวกรวมแถวซ้ำ · ตัด lot หมดอายุ · เรียงลำดับจ่าย (ยาสนับสนุนก่อน)
+// lot พร้อมจ่ายต่อรหัส (หน้าเจ้าหน้าที่ — คิว + หน้าใบ): ตัดของรอตรวจรับ (คืนแยกใน pendingByCode) · บวกรวมแถวซ้ำ · ตัด lot หมดอายุ · เรียงลำดับจ่าย (ยาสนับสนุนก่อน)
 // · หักเฉพาะ lot ที่ใบอื่นหยิบไปแล้ว (fefoRemainder false — ใบที่ยังไม่จัดไม่ได้เอาของออกจากชั้น) · key = รหัส trim
 // fetchInventoryByCodes ไม่แบ่งหน้า → ส่งทีละ 100 รหัส กันชนเพดาน 1000 แถว (Rule #2)
 async function loadStaffLots(codes, { excludeReqId = null } = {}) {
   const uniq = [...new Set((codes || []).map(c => String(c || '').trim()).filter(Boolean))];
-  if (!supabase || !uniq.length) return { lotsByCode: {}, rowsByCode: {} };
+  if (!supabase || !uniq.length) return { lotsByCode: {}, rowsByCode: {}, pendingByCode: {} };
   const rows = [];
   for (let i = 0; i < uniq.length; i += 100) rows.push(...await fetchInventoryByCodes(uniq.slice(i, i + 100)));
   const holds = await fetchReservationHolds(uniq, { excludeReqId });
   const rowsByCode = {};
   rows.forEach(r => { const c = String(r.code || '').trim(); (rowsByCode[c] = rowsByCode[c] || []).push(r); });
-  const lotsByCode = {};
+  const lotsByCode = {}, pendingByCode = {};
   Object.entries(rowsByCode).forEach(([c, list]) => {
-    const sorted = sortLotsForDispense(mergeSameLotEntries(list.map(l => {
+    const { ok, pendingBase } = splitPendingLots(list.map(l => {
       const { packSize, baseUnit } = parseUnit(l.unit);
       const packs = parseFloat(l.qty) || 0;
-      return { lot: l.lot, exp: l.exp, unit: l.unit, location: l.location, mainLog: l.main_log || '', itemType: l.item_type || '', baseUnit: baseUnit || l.unit, packSize: packSize || 1, packs, base: packs * (packSize || 1) };
-    })).filter(lotNotExpired), parseExp);
+      return { lot: l.lot, exp: l.exp, unit: l.unit, location: l.location, mainLog: l.main_log || '', itemType: l.item_type || '', baseUnit: baseUnit || l.unit, packSize: packSize || 1, packs, base: packs * (packSize || 1), pending: isPendingRow(l) };
+    }).filter(lotNotExpired));
+    pendingByCode[c] = pendingBase;
+    const sorted = sortLotsForDispense(mergeSameLotEntries(ok), parseExp);
     lotsByCode[c] = applyHolds(sorted, holds[codeKey(c)], { fefoRemainder: false }).lots;
   });
-  return { lotsByCode, rowsByCode };
+  return { lotsByCode, rowsByCode, pendingByCode };
 }
 
 // เปิดหน้าปริ้นจาก Blob URL — LINE/FB in-app WebView บล็อก window.open → คืน null → นำทางผ่าน <a> click แทน (Rule #4)
@@ -944,19 +954,6 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
         if (!seen.has(k)) { seen.add(k); merged.push(r); }
       });
 
-      // Check receive_logs for รอตรวจรับ status — key ด้วย code|lot เท่านั้น
-      // (ห้าม key ด้วย lot เดี่ยว: lot ซ้ำข้ามตัวยาได้ โดยเฉพาะ lot "-" ของเวชภัณฑ์ → เหมาผิดตัว "หมดสต็อก" ปลอม)
-      const uniqueLots = [...new Set(merged.map(r => r.lot).filter(Boolean))];
-      let pendingLotSet = new Set(); // "codeKey|lot"
-      if (uniqueLots.length > 0) {
-        const { data: rl } = await supabase.from('receive_logs')
-          .select('drug_code, lot, receive_status')
-          .in('lot', uniqueLots);
-        (rl || []).forEach(r => {
-          if (r.lot && String(r.receive_status || '').includes('รอ')) pendingLotSet.add(`${codeKey(r.drug_code)}|${r.lot}`);
-        });
-      }
-
       // Get supplier/price/type from receive_logs — source of truth for drug details
       const uniqueCodes = [...new Set(merged.map(r => r.code).filter(Boolean))];
 
@@ -1006,7 +1003,8 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
         grouped[key].mainLogs.push({ main_log: row.main_log });
         if (String(row.receive_status || '').includes('ตัดออก')) grouped[key].discontinued = true; // Master A (มติ PTC)
         const rowQty = parseFloat(row.qty) || 0;
-        const isPending = pendingLotSet.has(`${codeKey(row.code)}|${row.lot}`);
+        // รอตรวจรับดูรายแถว (Master C) เหมือนหน้าจัดยา — ดูทั้ง lot แล้วส่วนที่ตรวจรับแล้วของ lot เดียวกันหายไปด้วย (OM608 · 17/12/2569)
+        const isPending = isPendingRow(row);
         const expDate = parseExp(row.exp);
         const isExpired = expDate && expDate < today;
         const detail = getDetail(row);
@@ -1694,7 +1692,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
                   <div className="flex items-center gap-2 mt-3 flex-wrap">
                     <span className="text-sm text-slate-500 dark:text-slate-400 font-medium">ขอเบิก</span>
                     <button onClick={() => updateQty(i, keyed - 1)} aria-label="ลดจำนวน" className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg p-2 transition-colors"><Minus size={16} /></button>
-                    <input type="number" min="0" value={keyed} onChange={e => updateQty(i, e.target.value)} aria-label={`จำนวน ${item.name}`}
+                    <input type="number" min="0" value={String(keyed)} onChange={e => updateQty(i, e.target.value)} aria-label={`จำนวน ${item.name}`}
                       className={`w-20 border rounded-lg px-2 py-2 text-slate-800 dark:text-slate-100 text-center text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#1E90FF] ${overStock ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40' : 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800'}`} />
                     <button onClick={() => updateQty(i, keyed + 1)}
                       className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg p-2 transition-colors"><Plus size={16} /></button>
@@ -1907,7 +1905,7 @@ const lotBeforeAfter = (req, code, lot, out, snap, onHandByLot, lastImportAt) =>
 // แถวราย lot ของใบ (คงเหลือก่อน/หลัง + หมายเหตุอัตโนมัติ) — ใช้ร่วม ใบพิมพ์แบบชีทเบิก / PDF / Excel
 // เลขทุกเอกสารต้องตรงกัน (Rule #6) · ctx = ผล computeReqAllocations + lastImportAt · คืนตามลำดับในใบ (ยังไม่เรียง)
 function buildLotRowObjs(req, ctx) {
-  const { allocByItem, onHandByLot, onHandByCode, logMap, unitByCode = {}, pendingCodes, discontinuedCodes, supplierChangedLots, fefoByCode, lastImportAt } = ctx;
+  const { allocByItem, onHandByLot, onHandByCode, logMap, unitByCode = {}, pendingCodes, discontinuedCodes, supplierChangedLots, okLotsByCode, lastImportAt } = ctx;
   const allItems = req.requisition_items || [];
   const items = req.status === 'partial'
     ? allItems.filter(item => item.approved_qty != null && item.approved_qty > 0)
@@ -1942,7 +1940,7 @@ function buildLotRowObjs(req, ctx) {
     if (item.staff_note) itemNotes.push(item.staff_note);
     // จ่าย lot ไม่เรียง exp (ยาสนับสนุนก่อน) ต้องแจ้งบนใบเสมอ — CONTEXT.md §การจัดสรร lot
     if (alloc && alloc.length) {
-      const orderNote = lotOrderNote(alloc, (fefoByCode[code] || []).filter(lotNotExpired), parseExp, fmtExp);
+      const orderNote = lotOrderNote(alloc, (okLotsByCode[code] || []).filter(lotNotExpired), parseExp, fmtExp);
       if (orderNote) itemNotes.push(orderNote);
     }
     if (out < want) {
@@ -3469,7 +3467,7 @@ function LotLines({ v, unit, stage }) {
   const u = unitLabel(unit);
   if (!v.allocation.length) {
     if (v.want <= 0) return <span className="text-xs text-slate-400">—</span>;
-    return <p className="text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1"><AlertCircle size={13}/> {stage === 'pending' || stage === 'pick' ? 'ไม่มีของในคลัง' : 'จ่าย 0'}</p>;
+    return <p className="text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1"><AlertCircle size={13}/> {stage === 'pending' || stage === 'pick' ? (v.pendingBase > 0 ? 'ยังจ่ายไม่ได้ — ของรอตรวจรับ' : 'ไม่มีของในคลัง') : 'จ่าย 0'}</p>;
   }
   const picked = stage !== 'pending' && stage !== 'pick';
   return (
@@ -3603,6 +3601,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       perLotLoc: new Set(allocation.map(a => a.locs.join(','))).size > 1,
       mainLog: allocation[0]?.mainLog || rows[0]?.main_log || '',
       onhand: fefoLots.reduce((s, l) => s + (l.base || 0), 0),
+      pendingBase: lots.pendingByCode?.[code] || 0,
     };
   }), [items, lots, stage, sheetMode, isPending]);
 
@@ -3625,7 +3624,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
     for (const [c, q] of Object.entries(qty)) {
       const d = chkData.byCode[c];
       if (!d || q <= 0) continue;
-      const ok = (lots.lotsByCode[c] || []).filter(l => !d.pendingLots.has(String(l.lot || '').trim()));
+      const ok = lots.lotsByCode[c] || [];
       out[c] = checkDispenseLine({
         qty: q, avail: ok.reduce((s, l) => s + (l.base || 0), 0), pending: d.pendingBase, notifiedOn: d.notifiedOn,
         avgDay: d.avgDay, avgMonth: d.avgMonth, leadTime: d.leadTime, lots: ok.map(l => ({ exp: parseExp(l.exp) })),
@@ -4023,6 +4022,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                           <td className="px-2.5 py-2.5 text-right tabular-nums">
                             <p className="font-bold text-[15px] text-slate-800 dark:text-slate-100">{Number(v.item.requested_qty).toLocaleString()}</p>
                             <p className="text-xs text-slate-500 dark:text-slate-400">{unitLabel(v.item.drug_unit)}{showOnhand && lots.ready ? ` · มี ${v.onhand.toLocaleString()}` : ''}</p>
+                            {showOnhand && v.pendingBase > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">รอตรวจรับ {v.pendingBase.toLocaleString()}</p>}
                             {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit) && <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">= {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit)}</p>}
                           </td>
                           <td className="px-2.5 py-2.5"><div className="flex flex-col items-start gap-1">{locPills(v)}</div></td>
@@ -4050,6 +4050,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                         <span>ขอ <b className="text-[15px] text-slate-800 dark:text-slate-100">{Number(v.item.requested_qty).toLocaleString()}</b> {unitLabel(v.item.drug_unit)}
                           {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit) && <b className="text-blue-700 dark:text-blue-300"> = {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit)}</b>}</span>
                         {showOnhand && lots.ready && <span>คงเหลือ {v.onhand.toLocaleString()}</span>}
+                        {showOnhand && v.pendingBase > 0 && <span className="text-amber-700 dark:text-amber-300">รอตรวจรับ {v.pendingBase.toLocaleString()}</span>}
                         {!v.perLotLoc && v.locs.length > 0 && <span className="flex flex-wrap gap-1">{locPills(v)}</span>}
                       </div>
                       <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">

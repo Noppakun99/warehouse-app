@@ -1,6 +1,6 @@
 // reqStaffView.test.js — golden test หน้าเบิกยาเจ้าหน้าที่ (ขั้นของใบ · lot ที่จ่าย · ผลการจัด · เรียงตามที่เก็บ)
 // รัน: node src/lib/reqStaffView.test.js
-import { stageOf, tabOf, nextStep, waitText, normAllocation, itemAllocation, trimAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags } from './reqStaffView.js'
+import { stageOf, tabOf, nextStep, waitText, normAllocation, itemAllocation, trimAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots } from './reqStaffView.js'
 
 let pass = 0, fail = 0
 function check(label, got, expect) {
@@ -92,6 +92,18 @@ check('sortByLog', sortByLog(views).map(v => v.i), [3, 4, 1, 2])
 // 13) ป้ายในคิว ใช้ตรรกะเดียวกับหน้ารายละเอียด
 const req = { status: 'pending', requisition_items: [{ drug_code: 'A', requested_qty: 250 }, { drug_code: 'A', requested_qty: 900 }, { drug_code: 'B', requested_qty: 5 }] }
 check('reqFlags: ไม่พอ 2 (A 900 + B ไม่มีของ) · ใกล้หมดอายุ 2', reqFlags(req, { lotsOf: c => c === 'A' ? lots : [], isNear }), { short: 2, near: 2 })
+
+// 14) lot รอตรวจรับยังจ่ายไม่ได้ — ไม่นับคงเหลือ ไม่เสนอให้จัด (REQ-20261217-7958 Speeda: ผู้เบิกเห็น 100 หน้าจัดขึ้น 250 · 17/12/2569)
+const speeda = splitPendingLots([
+  { lot: '202511332AX-1', exp: '09/11/2028', packSize: 1, packs: 150, base: 150, pending: true },
+  { lot: '202510321CY', exp: '25/10/2028', packSize: 1, packs: 100, base: 100, pending: false },
+])
+check('Speeda จ่ายได้ 100 · รอตรวจรับ 150', [speeda.ok.reduce((s, l) => s + l.base, 0), speeda.pendingBase], [100, 150])
+const spAlloc = itemAllocation({ approved_qty: 150 }, { stage: 'pick', fefoLots: speeda.ok })
+check('ขอ 150 เสนอเฉพาะ lot ตรวจรับแล้ว ขาด 50', [spAlloc.allocation.map(a => `${a.lot}:${a.base}`), spAlloc.short], [['202510321CY:100'], 50])
+// lot เดียวกันมีทั้งแถวตรวจรับแล้ว 100 และรอตรวจรับ 200 (1660028 OM608) — ตัดเฉพาะแถวที่รอ ไม่ตัดทั้ง lot
+const om = splitPendingLots([{ lot: 'OM608', base: 100, pending: false }, { lot: 'OM608', base: 200, pending: true }])
+check('lot เดียวกันตรวจรับบางส่วน ยังจ่ายส่วนที่ตรวจแล้วได้', [om.ok.map(l => l.base), om.pendingBase], [[100], 200])
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

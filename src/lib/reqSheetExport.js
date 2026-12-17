@@ -85,9 +85,29 @@ export async function buildSheetXlsxBlob(rows = [], { title = '', centerNo = '',
   return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
+// ขอบล่างของเส้นแนวนอนเต็มตารางทุกเส้นในภาพ (px ของ canvas) — เส้นบนหัวตาราง · เส้นใต้หัวตาราง · เส้นใต้ทุกแถว
+function tableLineBottoms(canvas) {
+  const { width: w, height: h } = canvas;
+  const d = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  const step = 8, need = Math.floor(w / step) * 0.9;
+  const out = [];
+  let inLine = false;
+  for (let y = 0; y < h; y++) {
+    let dark = 0;
+    for (let x = 0; x < w; x += step) if (d[(y * w + x) * 4] < 160) dark++;
+    const line = dark >= need;
+    if (inLine && !line) out.push(y);
+    inLine = line;
+  }
+  return out;
+}
+
 // HTML ใบ (buildSheetHtml) → PDF A4 แนวนอน · วาดผ่าน browser จริง (ตัวไทย/สระซ้อนถูก) แล้วตัดหน้าที่ขอบแถว
 // ไม่ตัดกลางแถว · หน้า 2+ ซ้ำหัวกระดาษ+หัวตาราง · เลขหน้าท้ายกระดาษ (เหมือน PDF คลัง)
 export async function htmlToPdfBlob(html) {
+  // วัดแถวใน iframe แต่วาดผ่าน SVG ที่โหลดฟอนต์จากเน็ตไม่ได้ → ต้องใช้ฟอนต์เครื่องทั้งสองทาง ไม่งั้นความสูงไม่เท่ากัน แถวท้ายหลุดภาพ
+  // text-size-adjust: iPhone ขยายตัวอักษรเองในช่องกว้าง (บรรทัด "ผู้เบิก")
+  html = html.replace(FONT_IMPORT_RE, '').replace('</head>', '<style>html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }</style></head>');
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
   // 285 มม. (A4 แนวนอน − ขอบ 6 มม. สองข้าง) ที่ 96dpi → 1px = 0.75pt บนกระดาษพอดี ตัวอักษร pt ใน CSS จึงได้ขนาดจริงแบบ PDF คลัง
   const WIDTH_PX = 1077;
@@ -103,15 +123,24 @@ export async function htmlToPdfBlob(html) {
     await new Promise(res => setTimeout(res, 150));
     const body = doc.body;
     body.style.padding = '0'; // ขอบกระดาษใส่ตอน addImage แล้ว
-    const fullH = Math.max(body.scrollHeight, doc.documentElement.scrollHeight);
+    const contentH = Math.max(body.scrollHeight, doc.documentElement.scrollHeight);
+    const fullH = Math.ceil(contentH * 1.03) + 120; // เผื่อภาพที่วาดสูงกว่าที่วัด (Safari แถวละไม่ถึง 1px แต่สะสม)
     iframe.style.height = `${fullH}px`;
     // foreignObjectRendering = ให้เบราว์เซอร์วาดตัวอักษรเอง — ตัววาดปกติของ html2canvas วางข้อความต่ำกว่าจริงจนทับเส้นล่างของช่อง
     // (เห็นชัดตั้งแต่ใช้ขนาดตัวอักษรเท่า PDF คลัง 13/11/2569) · เบราว์เซอร์ที่ไม่รองรับ html2canvas ตรวจแล้วถอยไปตัววาดปกติเอง
-    const canvas = await html2canvas(body, { scale: 2, backgroundColor: '#ffffff', windowWidth: WIDTH_PX, width: WIDTH_PX, height: fullH, logging: false, foreignObjectRendering: true });
+    // html2canvas คัดลอก computed style ลงสำเนา — Safari คืน width ของ <col> เป็น auto คอลัมน์จึงกว้างเท่ากันหมด
+    // ข้อความตัดบรรทัดเพิ่ม แถวสูงขึ้น แถวท้ายหายจาก PDF เงียบๆ (REQ-20261217-7958 Speeda · 17/12/2569) → ใส่ความกว้างเดิมคืน
+    const colWidths = [...doc.querySelectorAll('col')].map(c => c.style.width);
+    const onclone = (d) => d.querySelectorAll('col').forEach((c, i) => { c.style.width = colWidths[i]; });
+    const canvas = await html2canvas(body, { scale: 2, backgroundColor: '#ffffff', windowWidth: WIDTH_PX, width: WIDTH_PX, height: fullH, logging: false, foreignObjectRendering: true, onclone });
     const k = canvas.width / WIDTH_PX;
     const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top * k, bottom: r.bottom * k }; };
-    const headBottom = box(doc.querySelector('thead')).bottom;
-    const rowBottoms = [...doc.querySelectorAll('tbody tr')].map(tr => box(tr).bottom);
+    // ตัดหน้าตามเส้นตารางในภาพที่วาดจริง ไม่ใช่ตำแหน่งที่วัดใน iframe — สองทางนี้สูงไม่เท่ากันบน Safari ใบยาวแถวโดนผ่ากลาง/แถวท้ายขาด
+    const trs = [...doc.querySelectorAll('tbody tr')];
+    const lines = tableLineBottoms(canvas);
+    const drawn = lines.length === trs.length + 2;
+    const headBottom = drawn ? lines[1] : box(doc.querySelector('thead')).bottom;
+    const rowBottoms = drawn ? lines.slice(2) : trs.map(tr => box(tr).bottom);
 
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const M = 6, pageW = 297 - M * 2, pageH = 210 - M * 2 - 6;

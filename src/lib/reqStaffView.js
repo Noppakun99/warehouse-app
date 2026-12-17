@@ -57,6 +57,15 @@ export function normAllocation(list) {
   }).filter(a => a.base > 0)
 }
 
+// ของรอตรวจรับยังจ่ายไม่ได้ → แยกออกก่อนคิดคงเหลือ/เสนอ lot · แยกรายแถว inventory ไม่ใช่ทั้ง lot
+// (lot เดียวกันมีทั้งแถวตรวจรับแล้วและแถวบิลใหม่ที่รอ) จึงต้องเรียกก่อน merge แถวซ้ำ
+export function splitPendingLots(lots = []) {
+  return {
+    ok: lots.filter(l => !l.pending),
+    pendingBase: lots.reduce((s, l) => s + (l.pending ? n(l.base) : 0), 0),
+  }
+}
+
 // รายการหนึ่งจ่ายจาก lot ไหน ตามขั้นของใบ
 //   pending           = ประมาณการ FEFO จากจำนวนที่จะอนุมัติ (source 'fefo')
 //   pick ลงชีทแล้ว    = lot ตามชีท (source 'sheet') — ห้ามคำนวณ FEFO ใหม่ (หลังนำเข้า inventory ลดไปแล้ว)

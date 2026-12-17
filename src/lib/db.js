@@ -3694,7 +3694,7 @@ export async function fetchInventoryByCodes(codes) {
   if (!supabase || !codes.length) return []
   const { data, error } = await supabase
     .from('inventory')
-    .select('code, name, lot, exp, qty, unit, location, main_log, item_type')
+    .select('code, name, lot, exp, qty, unit, location, main_log, item_type, receive_status')
     .in('code', codes)
     .gt('qty', 0)
   if (error) throw error
@@ -4200,7 +4200,7 @@ export async function fetchMonthlyDispenseUsage(fromDate, toDate, { code: onlyCo
 }
 
 // ข้อมูลตรวจใบเบิกก่อนจ่าย (dispenseCheck.js) ต่อรหัส — อ่านอย่างเดียว · กรองเฉพาะรหัสในใบ (หน้าผู้เบิกบนมือถือ)
-// คืน { months, monthLabel, byCode: { [รหัสตามที่ส่งมา]: { avgDay, avgMonth, leadTime, ltBills, pendingBase, pendingLots:Set<lot>, notifiedOn } } }
+// คืน { months, monthLabel, byCode: { [รหัสตามที่ส่งมา]: { avgDay, avgMonth, leadTime, ltBills, pendingBase, notifiedOn } } }
 // เรท = 4 เดือนที่ปิดงวด (กฎบัตรยา/หน้าวิเคราะห์ · หน่วยย่อยสุด) · LT = เฉลี่ยบิลซื้อ (ADR-0001 — ไม่ใช้ drug_reorder_config ที่เป็น 15 ทุกแถว)
 // รอตรวจรับ = inventory.receive_status (Master C — ตัวเดียวกับ rate_check)
 export async function fetchDispenseCheckData(codes = []) {
@@ -4242,7 +4242,6 @@ export async function fetchDispenseCheckData(codes = []) {
     out.byCode[code] = {
       avgDay, avgMonth, leadTime: lt.days, ltBills: lt.fromBills,
       pendingBase: pend.reduce((s, r) => s + (parseFloat(r.qty) || 0) * parseUnitFactor(r.unit).factor, 0),
-      pendingLots: new Set(pend.map(r => String(r.lot || '').trim())),
       notifiedOn: waiting?.notified_on || null,
     }
   }
