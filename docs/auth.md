@@ -4,9 +4,12 @@
 
 - **username + password** — hash ด้วย SHA-256 ผ่าน `crypto.subtle.digest` (Web Crypto API, client-side)
 - ไม่ใช้ Supabase Auth — เก็บใน `app_users` table เอง
-- `auth` state object: `{ id, username, name (= full_name), role, department }`
+- `auth` state object: `{ id, username, name (= full_name), role, department, permissions, account_stamp (= updated_at ตอน login) }`
 - `auth` ส่งผ่าน props จาก AppRoot ลงไปทุก sub-app ที่ต้องการ
-- **session login = `sessionStorage` key `wh_auth`** → ปิดแอป/แท็บแล้วต้อง login ใหม่ (ตัดสิน 11/10/2569 — มือถือ ward ใช้ร่วมกัน)
+- **session login (ค่าเริ่มต้น) = `sessionStorage` key `wh_auth`** → ปิดแอป/แท็บแล้วต้อง login ใหม่ (ตัดสิน 11/10/2569 — มือถือ ward ใช้ร่วมกัน)
+- **จดจำการเข้าสู่ระบบ (17/12/2569 — ผู้ใช้แจ้งว่าพิมพ์รหัสผ่านบ่อยไป)**: ช่องติ๊ก "จดจำการเข้าสู่ระบบในเครื่องนี้" ใน `LoginPage` **ค่าเริ่มต้นไม่ติ๊กทุกครั้ง** (ward ใช้ร่วมยังเป็นค่าเริ่มต้น) · ติ๊ก = `wh_auth` ลง `localStorage` เปิดแอปครั้งหน้าเข้าได้เลยจนกด "ออกจากระบบ" (ล้างทั้ง session + local) · **ไม่เก็บรหัสผ่าน** · localStorage ถูกปิด (WebView) = ถอยไปใช้ sessionStorage
+  - เปิดแอปจาก localStorage → `refreshAppUser(stored)` ([db.js](../src/lib/db.js)) ตรวจซ้ำครั้งเดียว: บัญชีหาย/ระงับ (`accountBlockedReason` ตัวเดียวกับ `loginUser`) หรือ **`updated_at` ไม่ตรง `auth.account_stamp`** (เปลี่ยน/รีเซ็ตรหัสผ่าน · admin แก้บัญชี/สิทธิ์) = ออกจากระบบ + ขึ้นข้อความให้ login ใหม่ · ผ่าน = อัปเดต role/สิทธิ์/หน่วยงานล่าสุด · เน็ตสะดุด = ใช้ข้อมูลเดิมต่อ
+  - audit `login` ที่ `details.resumed = true` = เปิดแอปด้วยการจดจำ — บันทึก**วันละครั้งต่อเครื่อง** (`wh_auth_resume_logged`) ให้กราฟผู้เข้าใช้รายวัน (`fetchUserActivityStats`) ยังนับคนที่ไม่ได้ login ใหม่ · หน้าประวัติขึ้น "(จดจำการเข้าสู่ระบบ)"
 - **จดจำชื่อผู้ใช้ (21/10/2569 — แบบ A: จำชื่ออย่างเดียว ไม่จำการ login)**: ช่องติ๊ก "จดจำชื่อผู้ใช้ในเครื่องนี้" ใน `LoginPage` ([AppRoot.jsx](../src/AppRoot.jsx)) **ติ๊กไว้เป็นค่าเริ่มต้น** (user เลือก — คลังมีเครื่องเดียว) · localStorage `login_remember_username`: ไม่มี key = ยังไม่เคยเลือก (ติ๊ก) · `''` = เลือกไม่จดจำ (ครั้งหน้าไม่ติ๊ก) · มีค่า = เติมชื่อให้ · เขียนเฉพาะตอน login **สำเร็จ** · ไม่เก็บรหัสผ่าน · ไม่แตะ `wh_auth` · E2E `tests/01-login.spec.js` describe "จดจำชื่อผู้ใช้"
 
 ## Three Roles

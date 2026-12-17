@@ -17,7 +17,7 @@ import RequisitionApp     from './RequisitionApp';
 import DispenseLogApp     from './DispenseLogApp';
 import ReceiveLogApp      from './ReceiveLogApp';
 import { supabase }       from './lib/supabase';
-import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
+import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, refreshAppUser, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
 import { summarizePurchaseStatus } from './lib/purchaseReportSheet';
 import { buildNewDrugs, buildFormularyOut, countReceivedNew, NEW_DRUG_DAYS } from './lib/formularyChange';
 import { buildLotReturnPolicies, returnPolicyLabel, policySourceNote, unitLabel, qtyWithUnit } from './lib/drugProfile';
@@ -62,6 +62,33 @@ import { printSalineReqForm, printDrugReqForm, printSupplyReqForm } from './lib/
 // Root — manages auth + page routing
 // ============================================================
 const AUTH_KEY = 'wh_auth';
+// ค่าเริ่มต้น = sessionStorage (ปิดแอปแล้ว login ใหม่ — มือถือ ward ใช้ร่วม 11/10/2569)
+// ติ๊ก "จดจำการเข้าสู่ระบบ" (17/12/2569) = localStorage จนกดออกจากระบบ · ไม่เก็บรหัสผ่าน
+const RESUME_LOG_KEY = 'wh_auth_resume_logged'; // วันที่ (YYYY-MM-DD) ที่บันทึก login แบบจดจำแล้ว — วันละครั้งต่อเครื่อง
+const readStoredAuth = () => {
+  try {
+    const s = sessionStorage.getItem(AUTH_KEY);
+    if (s) return { user: JSON.parse(s), persisted: false };
+  } catch { /* storage ถูกปิด */ }
+  try {
+    const l = localStorage.getItem(AUTH_KEY);
+    if (l) return { user: JSON.parse(l), persisted: true };
+  } catch { /* storage ถูกปิด */ }
+  return { user: null, persisted: false };
+};
+const clearStoredAuth = () => {
+  try { sessionStorage.removeItem(AUTH_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(RESUME_LOG_KEY); } catch { /* ignore */ }
+};
+// คืนค่าว่าเก็บแบบจดจำได้จริงไหม (localStorage ถูกปิดใน WebView → ถอยไปใช้ sessionStorage)
+const writeStoredAuth = (user, persist) => {
+  clearStoredAuth();
+  if (persist) {
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify(user)); return true; } catch { /* ถอยไป session */ }
+  }
+  try { sessionStorage.setItem(AUTH_KEY, JSON.stringify(user)); } catch { /* ไม่มี storage = อยู่แค่ใน state */ }
+  return false;
+};
 
 const PAGE_VARIANTS = {
   initial:  { opacity: 0, y: 18 },
@@ -73,9 +100,8 @@ export default function AppRoot() {
   // ── PROTOTYPE: เปิดหน้า Dashboard V2 (sidebar) ด้วย ?v2 — ดูดีไซน์เท่านั้น ไม่กระทบ flow จริง ──
   const [showV2, setShowV2] = useState(() => new URLSearchParams(window.location.search).has('v2'));
 
-  const [auth, setAuth]   = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem(AUTH_KEY)) || null; } catch { return null; }
-  });
+  const [storedAuth] = useState(readStoredAuth); // อ่านครั้งเดียวตอนเปิดแอป
+  const [auth, setAuth]   = useState(storedAuth.user);
   // navigation stack (browser-like back) — หน้าปัจจุบัน = ตัวท้าย, ปุ่มย้อน = pop
   const [navStack, setNavStack] = useState(['dashboard']);
   const page = navStack[navStack.length - 1];
@@ -205,11 +231,45 @@ export default function AppRoot() {
     return () => supabase.removeChannel(ch);
   }, [auth?.id, auth?.role, badgeTick]);
 
-  const handleLogin = (user) => { sessionStorage.setItem(AUTH_KEY, JSON.stringify(user)); setAuth(user); };
-  const logout = () => {
-    sessionStorage.removeItem(AUTH_KEY); setAuth(null); commitStack(['dashboard']); setToasts([]);
-    setDrugCode(null); drugEntryRef.current = false; setStockCardTarget(null);
+  const handleLogin = (user, persist = false) => {
+    if (writeStoredAuth(user, persist)) {
+      try { localStorage.setItem(RESUME_LOG_KEY, localYmd(new Date())); } catch { /* ignore */ } // วันนี้ log login แล้ว
+    }
+    setAuth(user);
   };
+  const logout = useCallback(() => {
+    clearStoredAuth(); setAuth(null); commitStack(['dashboard']); setToasts([]);
+    setDrugCode(null); drugEntryRef.current = false; setStockCardTarget(null);
+  }, [commitStack]);
+  // เปิดแอปจากการจดจำการเข้าสู่ระบบ → ตรวจบัญชีซ้ำครั้งเดียว (ระงับ/เปลี่ยนรหัสผ่าน = ออก · role/สิทธิ์ใหม่ = อัปเดต)
+  // เน็ตสะดุด = ใช้ข้อมูลเดิมต่อ ไม่เด้งออก
+  const [loginNotice, setLoginNotice] = useState('');
+  useEffect(() => {
+    const stored = storedAuth;
+    if (!stored.persisted || !stored.user) return;
+    const today = localYmd(new Date());
+    let logResume = false;
+    try { logResume = localStorage.getItem(RESUME_LOG_KEY) !== today; } catch { /* ignore */ }
+    let cancelled = false;
+    refreshAppUser(stored.user, { logResume }).then(res => {
+      if (cancelled) return;
+      // กดออกจากระบบไปก่อนผลกลับมา → ไม่ดึงกลับเข้าระบบ
+      let stillStored = false;
+      try { stillStored = !!localStorage.getItem(AUTH_KEY); } catch { /* ignore */ }
+      if (!stillStored) return;
+      if (res.user) {
+        try {
+          localStorage.setItem(AUTH_KEY, JSON.stringify(res.user));
+          if (logResume) localStorage.setItem(RESUME_LOG_KEY, today);
+        } catch { /* ignore */ }
+        setAuth(res.user);
+      } else if (res.invalid) {
+        logout();
+        setLoginNotice(res.error);
+      }
+    }).catch(() => { /* เน็ตสะดุด — ใช้ข้อมูลเดิมต่อ */ });
+    return () => { cancelled = true; };
+  }, [storedAuth, logout]);
   // โหลดหน้านี้ใหม่ = remount sub-app (subKey) + refetch badge count (badgeTick) — กัน badge ค้างเมื่อ realtime พลาด
   const refreshPage = () => { setSubKey(k => k + 1); setBadgeTick(t => t + 1); };
 
@@ -229,7 +289,7 @@ export default function AppRoot() {
 
   let content;
   if (!auth) {
-    content = <LoginPage onLogin={handleLogin} />;
+    content = <LoginPage onLogin={(user, persist) => { setLoginNotice(''); handleLogin(user, persist); }} notice={loginNotice} />;
   } else {
     switch (page) {
       case 'inventory':
@@ -450,17 +510,19 @@ const writeRememberedUser = (name) => {
   try { localStorage.setItem(REMEMBER_USER_KEY, name); } catch { /* ไม่มี storage = ไม่จดจำ */ }
 };
 
-function LoginPage({ onLogin }) {
+function LoginPage({ onLogin, notice = '' }) {
   const [view, setView]     = useState('login'); // login | register | firstrun | forgot
   const [checking, setChecking] = useState(true);
 
   // login fields
   const [username, setUsername] = useState(() => readRememberedUser() || '');
   const [rememberUser, setRememberUser] = useState(() => readRememberedUser() !== '');
+  // จดจำการเข้าสู่ระบบ — ค่าเริ่มต้นไม่ติ๊กทุกครั้ง (มือถือ ward ใช้ร่วม)
+  const [rememberLogin, setRememberLogin] = useState(false);
   const [password, setPassword] = useState('');
   const [showPw, setShowPw]     = useState(false);
   const [loading, setLoading]   = useState(false);
-  const [error, setError]       = useState('');
+  const [error, setError]       = useState(notice);
 
   // register fields
   const [rUsername,   setRUsername]   = useState('');
@@ -492,7 +554,7 @@ function LoginPage({ onLogin }) {
     setLoading(false);
     if (result.error) { setError(result.error); return; }
     writeRememberedUser(rememberUser ? username.trim() : '');
-    onLogin(result.user);
+    onLogin(result.user, rememberLogin);
   };
 
   const handleRegister = async (e) => {
@@ -580,6 +642,13 @@ function LoginPage({ onLogin }) {
             <label className="flex items-center gap-2 py-1 text-sm text-slate-600 dark:text-slate-300 cursor-pointer select-none">
               <input type="checkbox" checked={rememberUser} onChange={e => setRememberUser(e.target.checked)} className="w-4 h-4 accent-sky-600"/>
               จดจำชื่อผู้ใช้ในเครื่องนี้
+            </label>
+            <label className="flex items-start gap-2 -mt-2 py-1 text-sm text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+              <input type="checkbox" checked={rememberLogin} onChange={e => setRememberLogin(e.target.checked)} className="w-4 h-4 mt-0.5 shrink-0 accent-sky-600"/>
+              <span>
+                จดจำการเข้าสู่ระบบในเครื่องนี้
+                <span className="block text-xs text-slate-400 dark:text-slate-500">เปิดแอปครั้งต่อไปไม่ต้องกรอกรหัสผ่าน จนกว่าจะกดออกจากระบบ · ใช้เฉพาะเครื่องส่วนตัว ห้ามติ๊กบนเครื่องที่ใช้ร่วมกัน</span>
+              </span>
             </label>
             {error &&<p className="text-red-600 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg px-3 py-2">{error}</p>}
             <button type="submit" disabled={loading}

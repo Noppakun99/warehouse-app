@@ -437,7 +437,7 @@ function formatDetails(action, details, recordCount) {
     case 'login':
       // เดิมโชว์ "role: admin · user_id: 633b0c5c-…" = ศัพท์ระบบ + UUID ที่คนอ่านไม่ได้ความหมาย
       // user_id ยังใช้ในการนับ DAU/WAU (fetchUserActivityStats) แต่ไม่ต้องโชว์ให้คนอ่าน
-      return `เข้าสู่ระบบในสิทธิ์${ROLE_TH[d.role] || d.role || 'ไม่ระบุ'}`;
+      return `เข้าสู่ระบบในสิทธิ์${ROLE_TH[d.role] || d.role || 'ไม่ระบุ'}${d.resumed ? ' (จดจำการเข้าสู่ระบบ)' : ''}`;
 
     // รายงาน 5 แฟ้ม DMSIC (DmsicSendDialog) — details ไม่มี token
     case 'send_dmsic':

@@ -2660,6 +2660,45 @@ export async function checkFirstRun() {
   return count === 0
 }
 
+// บัญชีถูกระงับอยู่ → ข้อความแจ้ง · ใช้ได้ → null (ใช้ร่วม loginUser + refreshAppUser)
+function accountBlockedReason(data) {
+  if (data.is_active) return null
+  if (data.suspend_until) {
+    const until = new Date(data.suspend_until)
+    if (until > new Date()) {
+      const d = until
+      const fmt = `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()+543} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} น.`
+      return `บัญชีถูกระงับชั่วคราว ถึง ${fmt}`
+    }
+    return null // หมดเวลาระงับแล้ว → อนุญาตให้เข้าใช้งาน
+  }
+  return 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ'
+}
+
+// account_stamp = updated_at ตอน login — เปลี่ยนรหัสผ่าน/แก้บัญชี/สิทธิ์ทุกทางเขียน updated_at
+// refreshAppUser ใช้ตัวนี้ตัดเครื่องที่ "จดจำการเข้าสู่ระบบ" ไว้ก่อนรีเซ็ตรหัสผ่าน
+function toAuthUser(data) {
+  return {
+    id: data.id,
+    username: data.username,
+    name: data.full_name,
+    department: data.department || '',
+    role: data.role,
+    permissions: data.permissions || [],
+    account_stamp: data.updated_at || null,
+  }
+}
+
+function logLoginEvent(user, extra = {}) {
+  // Audit log — fire-and-forget, อย่าให้ฟ้องผู้ใช้ถ้า audit fail
+  insertAuditLog({
+    action: 'login', table_name: 'app_users',
+    user_name: resolveAuditUserName({ name: user.name, username: user.username }),
+    department: user.department || '-',
+    details: { role: user.role, user_id: user.id, ...extra },
+  }).catch(() => {})
+}
+
 export async function loginUser(username, password) {
   if (!supabase) return { error: 'Supabase ไม่ได้ตั้งค่า' }
   const { data, error } = await supabase
@@ -2668,36 +2707,36 @@ export async function loginUser(username, password) {
     .eq('username', username.trim())
     .single()
   if (error || !data) return { error: 'ไม่พบชื่อผู้ใช้' }
-  if (!data.is_active) {
-    if (data.suspend_until) {
-      const until = new Date(data.suspend_until)
-      if (until > new Date()) {
-        const d = until
-        const fmt = `${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()+543} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} น.`
-        return { error: `บัญชีถูกระงับชั่วคราว ถึง ${fmt}` }
-      }
-      // หมดเวลาระงับแล้ว → อนุญาตให้เข้าใช้งาน
-    } else {
-      return { error: 'บัญชีนี้ถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ' }
-    }
-  }
+  const blocked = accountBlockedReason(data)
+  if (blocked) return { error: blocked }
   const hash = await hashPassword(password)
   if (hash !== data.password_hash) return { error: 'รหัสผ่านไม่ถูกต้อง' }
-  const user = {
-    id: data.id,
-    username: data.username,
-    name: data.full_name,
-    department: data.department || '',
-    role: data.role,
-    permissions: data.permissions || [],
+  const user = toAuthUser(data)
+  logLoginEvent(user)
+  return { user }
+}
+
+// เปิดแอปจากการ "จดจำการเข้าสู่ระบบ" (localStorage) — ตรวจบัญชีซ้ำโดยไม่ใช้รหัสผ่าน
+// { user } = ใช้ต่อได้ (role/สิทธิ์/หน่วยงานล่าสุด) · { invalid: true, error } = ต้อง login ใหม่
+// (บัญชีหาย · ถูกระงับ · เปลี่ยนรหัสผ่าน/แก้บัญชีหลัง login) · { error } เฉยๆ = เน็ตสะดุด ใช้ข้อมูลเดิมต่อ
+// logResume = บันทึก 'login' (resumed) ให้กราฟผู้เข้าใช้รายวันยังนับคนที่ไม่ได้ login ใหม่
+export async function refreshAppUser(stored, { logResume = false } = {}) {
+  if (!supabase) return { error: 'Supabase ไม่ได้ตั้งค่า' }
+  if (!stored?.id) return { invalid: true, error: 'ไม่มีข้อมูลการเข้าสู่ระบบ' }
+  const { data, error } = await supabase
+    .from('app_users')
+    .select('id, username, full_name, department, role, permissions, is_active, suspend_until, updated_at')
+    .eq('id', stored.id)
+    .maybeSingle()
+  if (error) return { error: error.message }
+  if (!data) return { invalid: true, error: 'ไม่พบบัญชีผู้ใช้' }
+  const blocked = accountBlockedReason(data)
+  if (blocked) return { invalid: true, error: blocked }
+  if ((data.updated_at || null) !== (stored.account_stamp ?? null)) {
+    return { invalid: true, error: 'ข้อมูลบัญชีหรือรหัสผ่านถูกเปลี่ยน กรุณาเข้าสู่ระบบใหม่' }
   }
-  // Audit log — fire-and-forget, อย่าให้ฟ้องผู้ใช้ถ้า audit fail
-  insertAuditLog({
-    action: 'login', table_name: 'app_users',
-    user_name: resolveAuditUserName({ name: user.name, username: user.username }),
-    department: user.department || '-',
-    details: { role: user.role, user_id: user.id },
-  }).catch(() => {})
+  const user = toAuthUser(data)
+  if (logResume) logLoginEvent(user, { resumed: true })
   return { user }
 }
 
