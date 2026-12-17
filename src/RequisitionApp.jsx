@@ -23,7 +23,7 @@ import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispe
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
 import { NEW_LOT_PREFIX, wantsNewLot, newLotReason, toggleNewLotNote, hasLaterLot, missingNewLotReason } from './lib/newLotRequest';
 import { SORT_BY_LOG, SORT_BY_REQ, sortRowsByLog, sheetTitle, fmtDateCE, buildSheetHtml, toPackQty, fmtPackNote } from './lib/reqSheetFormat';
-import { buildPaginatedHtml } from './lib/paginatedPrint';
+import { buildPaginatedHtml, fitTextColMm } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
@@ -2019,15 +2019,19 @@ async function buildCoverHtml(req, autoPrint = true) {
 
   // ไม่มีช่องคงเหลือก่อน/หลังจ่าย และจำนวนที่จ่าย (user 24/11/2569): ห้องยาพิมพ์ใบนี้เซ็นตั้งแต่ก่อนคลังจัด
   // จำนวนจ่ายจริง + lot + คงเหลือ + เหตุผลจ่ายไม่ครบ อยู่ในใบตัดเบิกของคลังที่แม็กแนบใบนี้ทุกครั้ง
+  const unitLabels = [];
   const rows = items.map((item, i) => {
     const code = String(item.drug_code || '').trim();
     const want = Number(item.approved_qty ?? item.requested_qty) || 0;
     const { packSize, label } = packOf(item);
+    unitLabels.push(label);
     return `<tr><td class="c">${i + 1}</td><td class="mono">${escHtml(code || '-')}</td>
       <td>${escHtml(item.drug_name || '-')}</td><td class="c">${escHtml(label)}</td>
-      <td class="r b">${fmtPack(want, packSize)}</td>
+      <td class="c b">${fmtPack(want, packSize)}</td>
       <td>${escHtml(item.item_note || '')}</td></tr>`;
   });
+  // ช่องหน่วยนับกว้างพอให้หน่วยยาวสุดของใบอยู่บรรทัดเดียว — "ลัง (24 × 100เม็ด)" เคยตัด 2 บรรทัดในช่อง 22mm (user 17/12/2569)
+  const unitColMm = fitTextColMm(unitLabels);
 
   // ช่องกรอกแบบฟอร์มกระดาษ: ค่าวางบนเส้นจุด · ไม่ใส่ width = ยืดเต็มบรรทัด
   // flex-basis auto (ไม่ใช่ 0) — ชื่อหน่วยงานยาว (ศบส.4 …) ดันข้อความท้ายขึ้นบรรทัดใหม่แทนการล้นทับ
@@ -2062,7 +2066,7 @@ async function buildCoverHtml(req, autoPrint = true) {
     ${line('ข้าพเจ้า', fill(headName || req.requester_name || ''), 'ตำแหน่ง', fill(headName ? head.position : ''))}
     ${line('หน่วยงานผู้เบิก(ฝ่าย)', fill(req.department || ''), 'มีความประสงค์จะขอเบิกวัสดุเพื่อใช้ในรายการต่อไปนี้')}`;
   const contHead = `<div class="cont"><b>${formTitle} (ต่อ)</b><span>เลขที่เบิก <b>${escHtml(req.req_number)}</b> · ${escHtml(req.department || '')} · วันที่ ${thaiDate}</span></div>`;
-  const table = `<colgroup><col style="width:12mm"><col style="width:19mm"><col><col style="width:22mm">
+  const table = `<colgroup><col style="width:12mm"><col style="width:19mm"><col><col style="width:${unitColMm}mm">
       <col style="width:18mm"><col style="width:36mm"></colgroup>
     <thead><tr><th>ลำดับ</th><th>รหัส</th><th>รายการ</th><th>หน่วยนับ</th>
       <th>จำนวน<br>ที่เบิก</th><th>หมายเหตุ</th></tr></thead>`;
@@ -2124,7 +2128,10 @@ async function buildCoverHtml(req, autoPrint = true) {
     .f { border-bottom: 1px dotted #333; text-align: center; line-height: 1.3; padding: 0 4px; }
     .ln .f { flex: 1 1 auto; min-width: 40px; }
     /* ส่วนลายเซ็นคงขนาดเดิม 15/14px — ขยายตามตาราง (16.5/15) เมื่อ 25/11/2569 แล้วส่วนท้ายสูงขึ้น ใบ 6 รายการกลายเป็น 2 หน้าอีก */
-    .sum { font-size: 14px; margin: 4px 0 0; }
+    .sum { font-size: 14px; margin: 26px 0 0; }
+    /* user 17/12/2569 (ใบ REQ-20261214-3875): ข้อความในช่องอยู่กลางแนวตั้ง (หมายเหตุคงชิดบน) · เว้น 1 บรรทัดใต้หัวหน้าต่อ และใต้เส้นปิดตารางก่อน "รวม …" */
+    table.grid td:not(:last-child) { vertical-align: middle; }
+    .cont { margin-bottom: 26px; }
     .cols { display: flex; gap: 8mm; margin-top: 10px; }
     .col { flex: 1 1 0; min-width: 0; font-size: 15px; }
     .col .ln { margin-bottom: 7px; }

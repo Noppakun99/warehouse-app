@@ -65,7 +65,7 @@ sys.exit(1 if bad else 0)`
 }
 if (opt('--check-pdf')) process.exit(checkPdfs(opt('--check-pdf').split(',')))
 
-const { buildPaginatedHtml } = await import(pathToFileURL(path.join(REPO, 'src/lib/paginatedPrint.js')).href)
+const { buildPaginatedHtml, fitTextColMm } = await import(pathToFileURL(path.join(REPO, 'src/lib/paginatedPrint.js')).href)
 const { chromium } = await import(pathToFileURL(path.join(REPO, 'node_modules/playwright/index.mjs')).href)
 
 const fixture = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts/fixtures/cover-req-0098.json'), 'utf8'))
@@ -76,12 +76,20 @@ const css = fn.slice(cssStart, fn.indexOf('`;', cssStart))
 if (cssStart < 20 || css.includes('${')) throw new Error('หา css ของ buildCoverHtml ไม่เจอ หรือมี ${} — แก้ตัวอ่านในสคริปต์นี้')
 
 // 'ลังN' = N แถวแรกหน่วยลังยาวจนตัด 2 บรรทัด (ใบ บย.70/0116 หน่วยลัง 2 แถวใน 6 รายการ ลายเซ็นตกหน้า 2 · user แจ้ง 03/12/2569)
-const wideUnits = (rows, k) => rows.map((r, i) => i < k ? r.replace(/(<td class="c">)[^<]*(<\/td>\s*<td class="r b">)/, '$1ลัง (20 × 1000เม็ด)$2') : r)
+// fixture ทำก่อน 17/12/2569: จำนวนที่เบิกเป็น "r b" (ชิดขวา) → แปลงเป็น "c b" ตามโค้ดปัจจุบัน
+const wideUnits = (rows, k) => rows.map(r => r.replace('<td class="r b">', '<td class="c b">'))
+  .map((r, i) => i < k ? r.replace(/(<td class="c">)[^<]*(<\/td>\s*<td class="c b">)/, '$1ลัง (20 × 1000เม็ด)$2') : r)
+// ช่องหน่วยนับกว้างตามหน่วยยาวสุดของใบ — สูตรเดียวกับ buildCoverHtml (fitTextColMm)
+const unitCol = (rows) => fitTextColMm(rows.map(r => (r.match(/<td class="c">([^<]*)<\/td>\s*<td class="c b">/) || [])[1] || ''))
 // 'ชื่อยาว' = หัวใบใช้ชื่อใบที่ยาวที่สุด (ถุง / ขวด / ตลับ) — .snug เคยดึงชื่อ รพ. ขึ้นมาทับชื่อใบ 17px (บย.70/0126 · 04/12/2569)
 const longTitle = [...fs.readFileSync(path.join(REPO, 'src/lib/printedReqForm.js'), 'utf8').matchAll(/\n    title: '([^']+)'/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0]
-const htmlFor = (n, mode = 'print') => buildPaginatedHtml({ ...fixture, css,
-  firstHead: mode === 'ชื่อยาว' ? fixture.firstHead.replace(/<h2>[^<]*<\/h2>/, `<h2>${longTitle}</h2>`) : fixture.firstHead,
-  rows: wideUnits(fixture.rows.slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0), autoPrint: false })
+const htmlFor = (n, mode = 'print') => {
+  const rows = wideUnits(fixture.rows.slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0)
+  const table = fixture.table.replace(/(<col><col style="width:)\d+(mm">)/, `$1${unitCol(rows)}$2`)
+  if (table === fixture.table && unitCol(rows) !== 22) throw new Error('แทนความกว้างช่องหน่วยนับใน fixture.table ไม่ได้')
+  return buildPaginatedHtml({ ...fixture, css, table, rows, autoPrint: false,
+    firstHead: mode === 'ชื่อยาว' ? fixture.firstHead.replace(/<h2>[^<]*<\/h2>/, `<h2>${longTitle}</h2>`) : fixture.firstHead })
+}
 
 const browser = await chromium.launch()
 let fails = 0

@@ -34,6 +34,15 @@ table.grid td.mono { font-size: 15px; text-align: center; } table.grid td.b { fo
 table.grid tr.blank td { height: 7.2mm; }
 `
 
+// ความกว้างช่อง (mm) ให้ข้อความยาวสุดอยู่บรรทัดเดียวที่ตัวอักษรตาราง 16.5px — ประมาณจากจำนวนตัวอักษร
+// (สระบน/ล่าง วรรณยุกต์ไม่กินที่ · ช่องว่างครึ่งตัว) เพราะสร้าง HTML ก่อนเปิดหน้าพิมพ์ วัดด้วยฟอนต์จริงไม่ได้
+// 2.4mm/ตัว เทียบจากใบพิมพ์จริง: ช่อง 22mm ใส่ "ลัง (24 ×" ได้พอดี (REQ-20261214-3875) · ประมาณขาด = ตัดบรรทัดตามเดิม ไม่ล้นช่อง
+export function fitTextColMm(texts, { min = 22, max = 42 } = {}) {
+  const len = (s) => [...String(s ?? '')].reduce((n, ch) => n + (/[ัิ-ฺ็-๎]/.test(ch) ? 0 : ch === ' ' ? 0.5 : 1), 0)
+  const longest = Math.max(0, ...texts.map(len))
+  return Math.min(max, Math.max(min, Math.ceil(longest * 2.4 + 3)))
+}
+
 // JSON ฝังใน <script> — กัน "</script>" ในชื่อยา/หมายเหตุปิดแท็กก่อนเวลา
 const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
 
