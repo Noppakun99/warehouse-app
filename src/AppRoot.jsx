@@ -755,13 +755,18 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
   const [uploadMeta, setUploadMeta] = useState(null);
   const [cycle, setCycle] = useState(null);            // รอบเบิก-รับถัดไป (describeNextCycle)
   const [overviewOpen, setOverviewOpen] = useState(false); // ภาพรวมพับ: requester ทุกจอ · staff เฉพาะจอเล็ก
+  // requester: ข้อมูลภาพรวม (alerts/กราฟ/แจ้งซื้อ ~1.9 MB) โหลดเมื่อกดเปิดครั้งแรก · ยาคืนบริษัท (~3.7 MB) รอการ์ดใบเบิกขึ้นก่อน
+  // เดิมยิงพร้อมกันหมด ~6 MB บน hotspot → การ์ดใบเบิก (~1 KB) ที่ผู้เบิกใช้จริงขึ้นช้า ~5 วิ (วัด 17/12/2569)
+  const [overviewTouched, setOverviewTouched] = useState(false);
+  const [deptReady, setDeptReady] = useState(false);
+  const loadOverview = isStaff || overviewTouched;
   const [chartMonths, setChartMonths] = useState(6);   // ช่วงเปรียบเทียบกราฟ: 3 | 6 | 12 | 'all'
   const [chartEndYm, setChartEndYm] = useState(null);  // เดือนสิ้นสุดของช่วง (YYYY-MM); null = เดือนล่าสุด
   const [monthRange, setMonthRange] = useState([]);    // รายการเดือนให้เลือกใน dropdown
 
   // ยาหมดอายุค้างคลัง/ใกล้หมด derive จาก alerts.expiring ชุดเดียวกับโมดอลส้มเสมอ (Do-Not rule ใน CLAUDE.md)
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !loadOverview) return;
     fetchDashboardAlerts().then(a => {
       setAlerts(a);
       setAlertsLoaded(true);
@@ -771,6 +776,10 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
         if (show.length) setExpiredPopupRows(show);
       }
     }).catch(() => setAlertsLoaded(true));
+  }, [auth.id, isStaff, loadOverview]);
+
+  useEffect(() => {
+    if (!supabase) return;
     fetchChartMonthRange().then(setMonthRange).catch(() => {});
     fetchUploadMeta().then(setUploadMeta).catch(() => {});
     // รอบเบิก-รับ: resolveCycles มองย้อน/ข้ามสัปดาห์ → ดึงวันหยุดครอบ -10..+45 วัน
@@ -780,24 +789,24 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
     fetchHolidayMap({ fromDate: localYmd(from), toDate: localYmd(to) })
       .then(h => setCycle(describeNextCycle(today, resolveCycles(today, h), h)))
       .catch(() => {});
-  }, [auth.id, isStaff]);
+  }, []);
 
   // กราฟเบิก/รับ — refetch เมื่อเปลี่ยนช่วง (3/6/12/ทั้งหมด) หรือเดือนสิ้นสุด. แสดงทุก role
   // ไม่ล้าง charts เป็น null ระหว่างโหลด → คงกราฟเดิมไว้ ไม่กระพริบว่าง (race: ค่าล่าสุดชนะด้วย alive flag)
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !loadOverview) return;
     let alive = true;
     // ล้ม = แจ้งว่าโหลดไม่สำเร็จ (เดิมกลืน error เงียบ → ค้าง "กำลังโหลด…" + ยอด ฿0 ตลอดไป)
     fetchDashboardCharts(chartMonths, chartEndYm)
       .then(c => { if (alive) setCharts(c); })
       .catch(() => { if (alive) setCharts({ error: true }); });
     return () => { alive = false; };
-  }, [chartMonths, chartEndYm]);
+  }, [chartMonths, chartEndYm, loadOverview]);
 
   // ยาต้องเปลี่ยน/คืนบริษัท — ทุก role เห็น (requester เป็นแบนเนอร์) · popup เฉพาะ staff/admin:
   // lot ที่เพิ่งเหลือ ≤30 วันถึงเส้นตาย (ยังค้าง + ไม่คาดว่าจะหมดเอง) ที่ยังไม่เคยเห็น วันละครั้ง
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || (!isStaff && !deptReady)) return;
     fetchSwapReturnDue().then(rows => {
       setSwapDue(rows);
       if (isStaff) {
@@ -805,7 +814,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
         if (show.length) setSwapPopupRows(show);
       }
     }).catch(() => {}).finally(() => setSwapLoaded(true));
-  }, [auth.id, isStaff]);
+  }, [auth.id, isStaff, deptReady]);
   // ปิดโมดอลคืนบริษัทแล้วโหลดใหม่ — สถานะที่เพิ่งบันทึก (ส่งคืนแล้ว/ไม่คืน) ต้องหลุดจากคิวทันที ไม่ใช่รอเข้าหน้าใหม่
   // ไม่ผ่าน takeNewPopupRows (ไม่เด้ง popup ซ้ำ)
   const closeSwapPopup = () => {
@@ -847,7 +856,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
 
   // ทุก role — ผู้เบิกเห็นวันที่แจ้ง+เหตุผล แต่ไม่เห็นหมายเหตุ (ตกลง 14/11/2569 เหมือนบัตรยา)
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || !loadOverview) return;
     let alive = true;
     fetchPurchaseRequests().then(d => {
       if (!alive) return;
@@ -860,7 +869,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
       } else setPurchase(s);
     }).catch(() => { if (alive) setPurchase(null); });
     return () => { alive = false; };
-  }, [auth.id, isStaff]);
+  }, [auth.id, isStaff, loadOverview]);
 
   const today = localYmd(new Date());
   const formularySummary = useMemo(() => {
@@ -955,10 +964,10 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
         ) : (
           <>
             <SwapBanner count={swapOpenCount} onOpen={() => setSwapPopupRows(swapDue)} />
-            <DeptRequisitionStatusCard auth={auth} onOpenHistory={() => onNavigate('requisition-history')} />
+            <DeptRequisitionStatusCard auth={auth} onOpenHistory={() => onNavigate('requisition-history')} onLoaded={setDeptReady} />
             <CartReminderCard auth={auth} onContinue={() => onNavigate('requisition-cart')} />
             <OnboardingCard onNavigate={onNavigate} />
-            <Collapsible className="mt-5" title="ภาพรวมคลัง" open={overviewOpen} onToggle={() => setOverviewOpen(o => !o)}>
+            <Collapsible className="mt-5" title="ภาพรวมคลัง" open={overviewOpen} onToggle={() => { setOverviewOpen(o => !o); setOverviewTouched(true); }}>
               {overview}
               <div className="mt-4">{flowChart}</div>
             </Collapsible>

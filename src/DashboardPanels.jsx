@@ -1327,7 +1327,7 @@ export function CartReminderCard({ auth, onContinue }) {
 // ใบที่ยังไม่ปิดของหน่วยงาน + ขั้นปัจจุบัน · ใบที่จ่ายแล้ว ใครในหน่วยงานก็กด "ได้รับยาแล้ว" ได้ (ไม่ต้องเลื่อนหาในประวัติ)
 // ไม่มี popup ตามข้อตกลง 10/10/2569 — การ์ดขึ้นทุกครั้งที่เข้าหน้าหลัก (login ทุกครั้งที่เปิดแอป) + realtime ขณะอยู่ในแอป
 // ไม่มีใบค้าง = ไม่แสดง (แบบคิวงาน) · ลำดับ: ต้องกดรับก่อน → ขั้นที่ไปไกลกว่า → ใบเก่ากว่า
-export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
+export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
   const [list, setList] = useState([]);
   const [confirmReq, setConfirmReq] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -1339,11 +1339,12 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory }) {
     let alive = true;
     const load = () => fetchDeptOpenRequisitions(department)
       .then(rows => { if (alive) setList(sortOpenRequisitions(rows)); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => onLoaded?.(true)); // AppRoot รอสัญญาณนี้ก่อนโหลดข้อมูลก้อนใหญ่ (ล้มก็ส่ง — ไม่ให้แบนเนอร์ค้าง)
     load();
     const stop = subscribeRequisitionChanges(`dept-req-status-${auth?.id ?? 'x'}`, load);
     return () => { alive = false; stop(); };
-  }, [department, auth?.id]);
+  }, [department, auth?.id, onLoaded]);
 
   const toast = <Toast message={msg?.text} tone={msg?.tone} onClose={() => setMsg(null)} />;
   if (!list.length) return msg ? toast : null;
