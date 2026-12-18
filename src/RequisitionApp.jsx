@@ -830,6 +830,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
   const [expandedMap, setExpandedMap] = useState({}); // drugKey → กางรายละเอียด lot ไหม
   const [drugNames, setDrugNames]   = useState([]);
   const [ptcOutMap, setPtcOutMap]   = useState({}); // codeKey → แถวมติ PTC ตัดออกล่าสุด (formulary_change)
+  const [supply, setSupply]         = useState({}); // supplyKey → สถานะแจ้งซื้อ ของยาที่หมดสต็อก (คิวข้อ 62)
   const [showDropdown, setShowDropdown] = useState(false);
   const [toast, setToast] = useState(null);
   const searchRef = useRef(null);
@@ -885,6 +886,15 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       setPtcOutMap(m);
     }).catch(() => {});
   }, []);
+
+  // ยาหมดสต็อก → บอกว่าแจ้งซื้อแล้ววันไหน (ตรรกะเดียวกับหน้าใบเบิกเจ้าหน้าที่ · pendingRequestFor)
+  const outCodesKey = [...new Set(results.filter(d => d.availableBase <= 0).map(d => String(d.code || '').trim()).filter(Boolean))].sort().join('|');
+  useEffect(() => {
+    if (!outCodesKey) return;
+    let alive = true;
+    fetchSupplyStatus(outCodesKey.split('|')).then(r => { if (alive) setSupply(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, [outCodesKey]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -1242,6 +1252,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
 
                   {/* คงเหลือรวมระดับยา — base unit เด่น + สรุปกล่องแยก packsize */}
                   {outOfStock ? (
+                    <>
                     <div className="mt-2.5 flex items-center gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 dark:bg-red-950/40 text-red-600 text-sm font-bold border border-red-200 dark:border-red-900/60">
                         <AlertCircle size={14} /> หมดสต็อก
@@ -1250,6 +1261,8 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                         <span className="text-xs text-amber-700 dark:text-amber-300">รอตรวจรับ {drug.pendingBase.toLocaleString()} {unitLabel(drug.baseUnit)}</span>
                       )}
                     </div>
+                    <SupplyLines supply={supply[supplyKey(drug.code)]} kinds={['request']} />
+                    </>
                   ) : (
                     <div className="mt-2.5">
                       <p className="text-base">
@@ -1473,6 +1486,14 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
     if (!codesKey) return;
     let alive = true;
     fetchDispenseCheckData(codesKey.split('|')).then(r => { if (alive) setChk(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, [codesKey]);
+  // แจ้งซื้อแล้ว / ตัดออกจากบัญชี · มติ PTC ใต้รายการ (คิวข้อ 62 — helper เดียวกับหน้าใบเบิกเจ้าหน้าที่)
+  const [supply, setSupply] = useState({});
+  useEffect(() => {
+    if (!codesKey) return;
+    let alive = true;
+    fetchSupplyStatus(codesKey.split('|')).then(r => { if (alive) setSupply(r); }).catch(() => {});
     return () => { alive = false; };
   }, [codesKey]);
   const qtyByCode = {};
@@ -1715,6 +1736,8 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
                     ? `เกินคงเหลือในคลัง (${Number(item.availableBase).toLocaleString()} ${unitLabel(item.unit)}) — คลังจ่ายเท่าที่มี ส่วนที่ขาดบันทึกค้างจ่าย`
                     : 'ยาหมดในคลัง — คลังบันทึกค้างจ่ายให้'}</p>
                 )}
+                {/* แจ้งซื้อแล้วขึ้นเมื่อขอเกินคงเหลือ · ป้ายตัดออกขึ้นเสมอ (เหมือนการ์ดค้นหา) */}
+                <SupplyLines supply={supply[supplyKey(item.code)]} kinds={overStock ? ['request', 'out'] : ['out']} />
 
                 {/* Preview: คาดว่าจะได้ lot อะไรบ้าง ตาม FEFO (lot ตรวจรับแล้ว) */}
                 {alloc && alloc.allocation.length > 0 && (
@@ -3475,8 +3498,9 @@ const SUPPLY_LINE = {
   request: ['text-blue-700 dark:text-blue-300', Clock],
   out: ['text-slate-600 dark:text-slate-300', AlertTriangle],
 };
-function SupplyLines({ v, unit, supply }) {
-  const lines = supplyStatusLines(supply, { pendingBase: v.pendingBase, unit });
+// kinds = เลือกเฉพาะบางบรรทัด (หน้าผู้เบิก: การ์ดค้นหามีป้ายตัดออก/รอตรวจรับของตัวเองแล้ว)
+function SupplyLines({ v, unit, supply, kinds = null }) {
+  const lines = supplyStatusLines(supply, { pendingBase: v?.pendingBase || 0, unit }).filter(l => !kinds || kinds.includes(l.kind));
   if (!lines.length) return null;
   return (
     <div className="mt-1 space-y-0.5">
