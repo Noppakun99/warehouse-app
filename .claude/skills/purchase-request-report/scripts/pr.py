@@ -221,10 +221,10 @@ def po_match(code, name, pos):
 def po_text(p, today):
     co = re.sub(r'^บริษัท\s*', '', p['บริษัท(ระบบ)']).strip().replace('จ ากัด', 'จำกัด').replace('จํากัด', 'จำกัด')
     if p['issued'] is None:
-        req = f"สั่งทำ {ce(p['requested'])} · " if p['requested'] else ''
+        req = f"สั่งทำ {be(p['requested'])} · " if p['requested'] else ''
         return f"มี {p['เลขที่PO']} ({req}{co}) อยู่ขั้นแผนกจัดทำเอกสาร eGP ยังไม่ออก PO"   # คำตามหัวแท็บในระบบจัดซื้อ (user สั่ง 20/11/2569)
     part = ' ส่งมาบางส่วนแล้ว' if p['ผล'].startswith('ส่งบางส่วน') else ''
-    return f"มี {p['เลขที่PO']} (ออก {ce(p['issued'])} · {co}){part} ยังไม่มาส่ง {(today - p['issued']).days} วัน"
+    return f"มี {p['เลขที่PO']} (ออก {be(p['issued'])} · {co}){part} ยังไม่มาส่ง {(today - p['issued']).days} วัน"
 
 
 def twin_q(d, code):
@@ -264,10 +264,6 @@ def num(v):
 
 def be(d):
     return f"{d.day}/{d.month}/{(d.year + 543) % 100:02d}"
-
-
-def ce(d):
-    return f"{d.day}/{d.month}/{d.year}"
 
 
 def qfmt(v):
@@ -921,7 +917,7 @@ def cmd_plan(a):
         cov = coverage_days(d, c)
         U = open_request(c, today, last, unmet)
         why = ('หมดสต็อค' if cov == 0 else (f'คงอยู่ได้อีก {cov} วัน ≤ LT {qfmt(r[d.ac["lt"]])}' if cov != '-' and cov <= num(r[d.ac['lt']]) else '')
-               ) or f'{ce(U[0])} {U[1]} ขอ {qfmt(U[4])} ได้ {qfmt(U[2])}'
+               ) or f'{be(U[0])} {U[1]} ขอ {qfmt(U[4])} ได้ {qfmt(U[2])}'
         out(f"   {c:>9} {str(r[d.ac['name']])[:34]:34} {why}")
     if enough:
         out(f"[4c] ถึงเกณฑ์พอแล้ว — พิจารณายกเลิกแจ้ง (ไม่ลบเอง หัวหน้าตัดสิน): {len(enough)} แถว",
@@ -1128,15 +1124,15 @@ def cmd_line(a):
         s = (f"{str(r[ac['name']]).strip()} คงเหลือ {qfmt(tq)} x {unit} ที่คลัง "
              + (f"(รวมยาสนับสนุน สสจ. {qfmt(sq)}) " if sc else "")
              + (("(รอตรวจรับทั้งหมด) " if pq >= tq else f"(รอตรวจรับ {qfmt(pq)}) ") if pend else "") +
-             f"แจ้งสั่งวันที่ {ce(n) if n else (ce(prev) + ' (รอบก่อน)' if prev else '-')} บริษัท {sup} ")
+             f"แจ้งสั่งวันที่ {be(n) if n else (be(prev) + ' (รอบก่อน)' if prev else '-')} บริษัท {sup} ")
         L = last.get(code)
-        s += (f"เบิกล่าสุดวันที่ {ce(L[0])} {str(L[1]).strip()} จำนวน {qfmt(L[2])} x {L[3]} " if L else "ยังไม่มีประวัติเบิก ")
-        s += f"วันที่มาส่งล่าสุด {ce(lb) if lb else '-'}"
+        s += (f"เบิกล่าสุดวันที่ {be(L[0])} {str(L[1]).strip()} จำนวน {qfmt(L[2])} x {L[3]} " if L else "ยังไม่มีประวัติเบิก ")
+        s += f"วันที่มาส่งล่าสุด {be(lb) if lb else '-'}"
         # เหตุผล — จากข้อมูลจริงเท่านั้น
         why = []
         q, day = tq, tday
         if pend:
-            bills = ' · '.join(f"{b} มาส่ง {ce(d.bill_date[(code, b)])}" if (code, b) in d.bill_date else b
+            bills = ' · '.join(f"{b} มาส่ง {be(d.bill_date[(code, b)])}" if (code, b) in d.bill_date else b
                                for b in dict.fromkeys(b for b, _, _ in pend))   # บิลเดียวหลาย lot ขึ้นครั้งเดียว
             why.append(f"ของบิล {bills} ยังรอตรวจรับ จึงยังจ่ายไม่ได้")
         elif q > 0 and q < day * 7:
@@ -1163,7 +1159,7 @@ def cmd_line(a):
         # ด่วน = นิยามเดียวกับอักษรสีแดงในรายงาน (CONTEXT §ด่วน — 22/10/2569) เดิมใช้แค่ "ขอเบิกภายใน 14 วันแล้วไม่ได้ของ"
         urgent = is_urgent(d, code, today, last, unmet)
         if U and (not L or U[0] >= L[0]):
-            why.append(f"วันที่ {ce(U[0])} {U[1]} ขอเบิก {qfmt(U[4])} x {U[3]} "
+            why.append(f"วันที่ {be(U[0])} {U[1]} ขอเบิก {qfmt(U[4])} x {U[3]} "
                        + ("แต่ไม่มีจ่าย" if U[2] <= 0 else f"จ่ายได้ {qfmt(U[2])} ไม่พอจ่าย"))
         opened = open_request(code, today, last, unmet)
         if pend:
@@ -1207,7 +1203,7 @@ def cmd_line(a):
             continue
         co = re.sub(r'^บริษัท\s*', '', p['บริษัท(ระบบ)']).strip().replace('จ ากัด', 'จำกัด').replace('จํากัด', 'จำกัด')
         days = (today - p['issued']).days
-        items.append((2, 3, f"{p['label']} — {p['เลขที่PO']} ออกวันที่ {ce(p['issued'])} บริษัท {co}"
+        items.append((2, 3, f"{p['label']} — {p['เลขที่PO']} ออกวันที่ {be(p['issued'])} บริษัท {co}"
                             f"\n   เหตุผล: ออก PO แล้ว {days} วัน (เกิน {PO_OVERDUE_DAYS} วัน) ยังไม่มีของเข้า ครับ"
                             + head_note(heads_said, None, [p['เลขที่PO']])))
     # Z คงเหลือ 0 → L ไม่พอตาม Lead Time (เหลือใช้ได้น้อยวันก่อน) — user สั่ง 26/11/2569 ส่งหัวหน้าแค่ 2 กลุ่มนี้
@@ -1241,7 +1237,7 @@ def cmd_line(a):
         r = d.analysis.get(code)
         nm = str(r[ac['name']]).strip() if r is not None else code
         st = f"{r[ac['status']]} คงเหลือ {qfmt(r[ac['q']])}" if r is not None else '-'
-        out(f'?? ขอเบิกไม่ครบแต่ไม่อยู่ในไลน์: {ce(date)} {dept} {nm} ขอ {qfmt(req)} x {unit} ได้ {qfmt(got)} | {st}')
+        out(f'?? ขอเบิกไม่ครบแต่ไม่อยู่ในไลน์: {be(date)} {dept} {nm} ขอ {qfmt(req)} x {unit} ได้ {qfmt(got)} | {st}')
     unk = [k for k in notes if k not in {c for c, _, _ in audit}]
     if unk:
         out('!! --note ระบุรหัสที่ไม่อยู่ในรายการ:', unk)
