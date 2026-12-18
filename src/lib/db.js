@@ -1981,6 +1981,33 @@ export async function fetchDeptOpenRequisitions(department) {
   return (data || []).map(r => ({ ...r, item_count: r.requisition_items?.[0]?.count ?? 0 }))
 }
 
+// หน้าประวัติการเบิกยาของผู้เบิก — ทุกใบของหน่วยงาน (คิวข้อ 58 · user 03/12/2569: คนละ user ต้องเห็นเหมือนกัน)
+// ไม่มีช่วงวัน = 100 ใบล่าสุด (capped บอกว่าอาจมีเก่ากว่านี้) · มีช่วงวัน = แบ่งหน้าดึงครบช่วง
+// วันที่ตีความเป็นเวลาไทย (+07:00) — เดิมเทียบ UTC ใบที่ส่ง 00:00–06:59 หลุดช่วง
+export async function fetchDepartmentRequisitions({ department, dateFrom = '', dateTo = '' }) {
+  if (!supabase || !department) return { rows: [], capped: false }
+  const base = () => {
+    let q = supabase.from('requisitions').select('*, requisition_items(*)')
+      .eq('department', department).order('created_at', { ascending: false }).order('id')
+    if (dateFrom) q = q.gte('created_at', `${dateFrom}T00:00:00+07:00`)
+    if (dateTo)   q = q.lte('created_at', `${dateTo}T23:59:59.999+07:00`)
+    return q
+  }
+  if (!dateFrom && !dateTo) {
+    const { data, error } = await base().limit(100)
+    if (error) throw error
+    return { rows: data || [], capped: (data || []).length === 100 }
+  }
+  const rows = []
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await base().range(from, from + 499)
+    if (error) throw error
+    rows.push(...(data || []))
+    if (!data || data.length < 500) break
+  }
+  return { rows, capped: false }
+}
+
 // realtime ตาราง requisitions (อยู่ใน publication supabase_realtime แล้ว) — คืนฟังก์ชันยกเลิก
 export function subscribeRequisitionChanges(name, onChange) {
   if (!supabase) return () => {}

@@ -28,7 +28,8 @@ import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
 import Toast from './Toast';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions } from './lib/db';
+import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
 
 // ============================================================
@@ -903,14 +904,13 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     return () => document.removeEventListener('mousedown', handler);
   }, []);
 
-  // โหลดและ subscribe ใบเบิกที่รอดำเนินการของ requester นี้
+  // โหลดและ subscribe ใบเบิกที่รอดำเนินการของหน่วยงาน (ตรงกับหน้าประวัติที่เห็นทั้งหน่วยงาน — คิวข้อ 58)
   useEffect(() => {
     if (!supabase || !info?.department || !info?.name) return;
     const load = async () => {
       const { count } = await supabase.from('requisitions')
         .select('id', { count: 'exact', head: true })
         .eq('department', info.department)
-        .eq('requester_name', info.name)
         .eq('status', 'pending');
       setPendingCount(count || 0);
     };
@@ -2301,6 +2301,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [actionMsg, setActionMsg]       = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [itemSearch, setItemSearch]     = useState('');
   const [drugSearch, setDrugSearch]     = useState('');
+  const [pickedDrug, setPickedDrug]     = useState(null); // ชื่อยาที่เลือกจาก dropdown → โหมดตารางรายยา (คิวข้อ 63)
+  const [capped, setCapped]             = useState(false); // ไม่กรองวันที่ = 100 ใบล่าสุด
   const [dateFrom, setDateFrom]         = useState('');
   const [dateTo, setDateTo]             = useState('');
   const [confirmingReceived, setConfirmingReceived] = useState(null); // req ที่เปิดโมดอลยืนยันรับยา
@@ -2312,15 +2314,16 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [packMap, setPackMap]           = useState({});
   const packReqRef = useRef(null);
 
+  // ทุกใบของหน่วยงาน (คิวข้อ 58) — แก้/ลบได้เฉพาะใบตัวเอง (canRequesterModify)
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); return; }
-    let q = supabase.from('requisitions').select('*, requisition_items(*)')
-      .eq('department', info.department).eq('requester_name', info.name)
-      .order('created_at', { ascending: false }).limit(100);
-    if (dateFrom) q = q.gte('created_at', dateFrom);
-    if (dateTo)   q = q.lte('created_at', dateTo + 'T23:59:59');
-    const { data } = await q;
-    setList(data || []); setLoading(false);
+    try {
+      const { rows, capped: cut } = await fetchDepartmentRequisitions({ department: info.department, dateFrom, dateTo });
+      setList(rows); setCapped(cut);
+    } catch (e) {
+      setActionMsg({ text: 'โหลดประวัติไม่สำเร็จ: ' + e.message, tone: 'error' });
+    }
+    setLoading(false);
   }, [info, dateFrom, dateTo]);
 
   useEffect(() => {
@@ -2517,17 +2520,24 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
     return [...seen].sort().map(name => ({ name, type: '' }));
   }, [list]);
 
-  // กรองใบเบิกที่มียาตรงกับ drugSearch
+  // กรองใบเบิกที่มียา (ชื่อ) หรือ lot ที่จ่าย ตรงกับคำค้น (คิวข้อ 57)
   // ใบที่จ่ายแล้วรอกดรับขึ้นบนสุด (user สั่ง 01/12/2569 — เดิมปุ่มอยู่ท้ายใบที่กางแล้ว ต้องเลื่อนหา) · ที่เหลือคงลำดับใหม่→เก่า
   const filteredList = useMemo(() => {
-    const q = drugSearch.trim().toLowerCase();
-    const rows = !q ? list : list.filter(req =>
-      (req.requisition_items || []).some(item =>
-        item.drug_name?.toLowerCase().includes(q)
-      )
-    );
+    const rows = list.filter(req => reqMatchesQuery(req, drugSearch));
     return [...rows.filter(r => r.status === 'dispensed'), ...rows.filter(r => r.status !== 'dispensed')];
   }, [list, drugSearch]);
+
+  // เลือกยาจาก dropdown → ตารางรายยาทีละแถว (คิวข้อ 63)
+  const drugRows = useMemo(() => pickedDrug ? drugLinesFor(list, historyDrug(list, pickedDrug)) : [], [list, pickedDrug]);
+  const drugSum = useMemo(() => summarizeDrugLines(drugRows), [drugRows]);
+
+  // กดแถวในตารางรายยา → กลับรายการใบ กางใบนั้น แล้วเลื่อนไปหา
+  const openFromDrugRow = (reqId) => {
+    setPickedDrug(null);
+    setDrugSearch('');
+    setExpanded(reqId);
+    requestAnimationFrame(() => document.getElementById(`req-hist-${reqId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
 
   // หน้าเลือกยาเต็มจอ — state ของโมดอลแก้ใบยังอยู่ (component นี้ไม่ unmount) กลับมาแล้วค่าที่แก้ไว้ไม่หาย
   if (adding && confirmModal?.type === 'edit') return (
@@ -2562,32 +2572,91 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         {!loading && list.length > 0 && (
           <DrugSearchBar
             value={drugSearch}
-            onChange={setDrugSearch}
+            onChange={v => { setDrugSearch(v); setPickedDrug(null); }}
+            onSelect={name => { setDrugSearch(name); setPickedDrug(name); }}
             options={historyDrugNames}
-            placeholder="ค้นหายาที่เคยเบิก..."
+            placeholder="ค้นหายาที่เคยเบิก หรือเลข lot..."
             ringClass="focus:ring-[#1E90FF]"
             hoverClass="hover:bg-blue-50 dark:hover:bg-blue-950/50"
             maxResults={10}
           />
         )}
-        {drugSearch && (
+        {!loading && capped && (
+          <p className="text-xs text-slate-400 dark:text-slate-500 -mt-1">แสดง 100 ใบล่าสุด — เลือกช่วงวันที่เพื่อดูย้อนหลังทั้งหมด</p>
+        )}
+        {drugSearch && !pickedDrug && (
           <p className="text-xs text-slate-400 dark:text-slate-500 -mt-1">
-            พบ {filteredList.length} ใบเบิก · ค้นหา "{drugSearch}"
+            พบ {filteredList.length} ใบเบิก · ค้นหา "{drugSearch}" · เลือกชื่อยาจากรายการเพื่อดูทีละรายการ
           </p>
         )}
         {loading && <p className="text-center text-slate-500 dark:text-slate-400 py-10">กำลังโหลด...</p>}
-        {!loading && filteredList.length === 0 && (
+
+        {/* ตารางรายยา — เลือกยาจาก dropdown แล้วเห็นทีละแถว: ใบไหน วันไหน ขอ/ได้เท่าไร (คิวข้อ 63) */}
+        {!loading && pickedDrug && (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900/60">
+              <p className="font-semibold text-slate-800 dark:text-slate-100 break-words">{pickedDrug}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                เบิก {drugSum.reqCount} ใบ
+                {drugSum.units.map(u => (
+                  <span key={u.unit}> · ขอรวม <b>{u.requested.toLocaleString()}</b> · ได้รับรวม <b>{u.dispensed.toLocaleString()}</b> {unitLabel(u.unit)}</span>
+                ))}
+              </p>
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">ได้รับรวม = เฉพาะใบที่คลังจ่ายออกแล้ว · กดแถวเพื่อเปิดใบ</p>
+            </div>
+            {drugRows.length === 0 && <p className="text-center text-sm text-slate-500 dark:text-slate-400 py-8">ไม่พบรายการยานี้ในช่วงที่เลือก</p>}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {drugRows.map(r => {
+                const cfg = STATUS_CONFIG[r.req.status] || STATUS_CONFIG.pending;
+                return (
+                  <button key={r.item.id} onClick={() => openFromDrugRow(r.req.id)}
+                    className="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                          {new Date(r.req.created_at).toLocaleDateString('th-TH', { dateStyle: 'medium' })}
+                          {r.req.receipt_no && <span className="font-normal text-slate-500 dark:text-slate-400"> · {r.req.receipt_no}</span>}
+                        </p>
+                        <p className="font-mono text-xs text-slate-400 dark:text-slate-500 truncate">{r.req.req_number}{r.req.requester_name && <span className="font-sans"> · ผู้เบิก {r.req.requester_name}</span>}</p>
+                      </div>
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap shrink-0 ${cfg.badge}`}>{cfg.label}</span>
+                    </div>
+                    {r.alreadyGot ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex items-start gap-1"><History size={12} className="shrink-0 mt-0.5" /> {r.item.item_note || ALREADY_GOT_PREFIX}</p>
+                    ) : (
+                      <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+                        ขอ <b>{r.requested.toLocaleString()}</b>
+                        {r.dispensed != null && <> · ได้ <b className={r.dispensed < r.requested ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>{r.dispensed.toLocaleString()}</b></>}
+                        {unitLabel(r.unit) && <span> {unitLabel(r.unit)}</span>}
+                      </p>
+                    )}
+                    {r.lots.map((l, i) => (
+                      <p key={i} className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono font-medium text-slate-600 dark:text-slate-300">Lot {l.lot}</span>
+                        {l.exp && <span> · Exp {fmtExp(l.exp)}</span>}
+                        {l.base != null && r.lots.length > 1 && <span> · {l.base.toLocaleString()} {unitLabel(r.unit)}</span>}
+                      </p>
+                    ))}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {!loading && !pickedDrug && filteredList.length === 0 && (
           <p className="text-center text-slate-500 dark:text-slate-400 py-20">
-            {drugSearch ? `ไม่พบใบเบิกที่มียา "${drugSearch}"` : 'ยังไม่มีประวัติการเบิกยา'}
+            {drugSearch ? `ไม่พบใบเบิกที่มียาหรือ lot "${drugSearch}"` : 'ยังไม่มีประวัติการเบิกยา'}
           </p>
         )}
-        {filteredList.map(req => {
+        {!pickedDrug && filteredList.map(req => {
           const cfg = STATUS_CONFIG[req.status] || STATUS_CONFIG.pending;
           const isPending = req.status === 'pending';
-          // คลังลงชีทแล้ว (รับใบ) = ล็อก แม้สถานะยัง pending — db.js เช็คซ้ำฝั่ง DB
-          const canModify = isPending && !req.sheet_entered_at;
+          // แก้/ลบได้เฉพาะใบตัวเอง + คลังยังไม่ลงชีท (คิวข้อ 58) — db.js เช็คสถานะซ้ำฝั่ง DB
+          const canModify = canRequesterModify(req, info.name);
+          const isMine = String(req.requester_name || '').trim() === String(info.name || '').trim();
           return (
-            <div key={req.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm">
+            <div key={req.id} id={`req-hist-${req.id}`} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm scroll-mt-20">
               {/* div ไม่ใช่ button — ข้างในมีปุ่มพิมพ์/แก้/ลบ (button ซ้อน button = invalid HTML, hydration error) */}
               {/* flex-wrap: จอแคบ (มือถือผู้เบิก) กลุ่มป้าย+ปุ่มขึ้นบรรทัดใหม่ชิดขวา — เดิมปุ่ม 5–6 ปุ่มบีบชื่อหน่วยงานเหลือคำละบรรทัด */}
               <div role="button" tabIndex={0} className="w-full p-4 text-left flex flex-wrap items-start justify-between gap-x-3 gap-y-2 cursor-pointer"
@@ -2599,6 +2668,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {new Date(req.created_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})}
                     &nbsp;· {req.requisition_items?.length||0} รายการ
+                    {req.requester_name && <>&nbsp;· ผู้เบิก <span className={isMine ? '' : 'font-medium text-slate-700 dark:text-slate-200'}>{req.requester_name}</span></>}
                   </p>
                   {req.updated_at && req.updated_at !== req.created_at && (
                     <p className="text-xs text-amber-600 mt-0.5">
@@ -2607,7 +2677,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   )}
                   {isPending && !canModify && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1">
-                      <Lock size={11} className="shrink-0" /> คลังยารับใบแล้ว — ต้องการแก้ไขให้ติดต่อคลังยา
+                      <Lock size={11} className="shrink-0" /> {req.sheet_entered_at || isMine ? 'คลังยารับใบแล้ว — ต้องการแก้ไขให้ติดต่อคลังยา' : `แก้ไข/ลบได้เฉพาะผู้ส่งใบ (${req.requester_name || '-'})`}
                     </p>
                   )}
                 </div>
