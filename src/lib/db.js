@@ -1972,7 +1972,7 @@ export async function fetchRequisitionsWithItems(ids) {
 export async function fetchDeptOpenRequisitions(department) {
   if (!supabase || !department) return []
   const { data, error } = await supabase.from('requisitions')
-    .select('id, req_number, req_type, department, requester_name, status, created_at, sheet_entered_at, dispensed_at, picker_name, requisition_items(count)')
+    .select('id, req_number, req_type, department, requester_name, status, created_at, sheet_entered_at, dispensed_at, picker_name, pickup_name, pickup_department, pickup_recorded_by, requisition_items(count)')
     .eq('department', department)
     .not('status', 'in', '(received,rejected)')
     .order('created_at', { ascending: true })
@@ -2167,6 +2167,7 @@ export async function fetchNotifications(scope = null) {
     'verify_requisition',
     'dispense_requisition',
     'received_requisition',
+    'record_pickup_requisition',
     'insert_return',
     'confirm_return',
     'update_return',
@@ -3861,17 +3862,43 @@ export async function markRequisitionDispensed(id, auth = {}) {
 // ใครก็ได้ในหน่วยงานกดรับได้ (user สั่ง 01/12/2569) → 2 คนกดพร้อมกันได้ · กรอง status=dispensed ให้คนแรกชนะ คนที่สองได้ข้อความนี้
 export const ALREADY_RECEIVED_MSG = 'ใบเบิกนี้มีผู้ยืนยันรับยาไปแล้ว'
 
-export async function confirmReceivedRequisition(id, receivedBy, auth = {}) {
+// pickup = { pickup_name, pickup_department } จาก normalizePickup (reqPickup.js) — ผู้เบิกระบุ "มีคนอื่นมารับแทน"
+// ส่งเฉพาะเมื่อคลังยังไม่บันทึกผู้มารับ (UI กันไว้) · ไม่ส่ง = ไม่แตะคอลัมน์ pickup_*
+export async function confirmReceivedRequisition(id, receivedBy, auth = {}, pickup = null) {
   if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
+  const now = new Date().toISOString()
+  const fields = { status: 'received', received_at: now, received_by: receivedBy, updated_at: now }
+  if (pickup?.pickup_name) Object.assign(fields, pickup, { pickup_recorded_by: receivedBy, pickup_at: now })
   const { data: reqRow, error } = await supabase.from('requisitions')
-    .update({ status: 'received', received_at: new Date().toISOString(), received_by: receivedBy, updated_at: new Date().toISOString() })
+    .update(fields)
     .eq('id', id)
     .eq('status', 'dispensed')
     .select('department, req_number')
     .maybeSingle()
   if (error) throw error
   if (!reqRow) throw new Error(ALREADY_RECEIVED_MSG)
-  await insertAuditLog({ action: 'received_requisition', table_name: 'requisitions', user_name: resolveUserName(auth), department: auth?.department || '-', details: { requisition_id: id, req_number: reqRow?.req_number, req_department: reqRow?.department, received_by: receivedBy } })
+  await insertAuditLog({ action: 'received_requisition', table_name: 'requisitions', user_name: resolveUserName(auth), department: auth?.department || '-', details: { requisition_id: id, req_number: reqRow?.req_number, req_department: reqRow?.department, received_by: receivedBy, ...(pickup?.pickup_name ? pickup : {}) } })
+}
+
+// คลังบันทึก/แก้ "ผู้มารับยา" (เช่น คนห้องยา G มารับยาของห้องยา 1) — ใบที่จ่ายออกแล้วหรือรับแล้วเท่านั้น
+// pickup = normalizePickup(...) · null = ล้างค่า · stamp req_department ให้กระดิ่งผู้เบิกเห็น (ADR-0010)
+export async function recordRequisitionPickup(id, pickup, auth = {}) {
+  if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
+  const now = new Date().toISOString()
+  const recorder = resolveUserName(auth)
+  const fields = pickup?.pickup_name
+    ? { ...pickup, pickup_recorded_by: recorder, pickup_at: now, updated_at: now }
+    : { pickup_name: null, pickup_department: null, pickup_recorded_by: null, pickup_at: null, updated_at: now }
+  const { data: reqRow, error } = await supabase.from('requisitions')
+    .update(fields)
+    .eq('id', id)
+    .in('status', ['dispensed', 'received'])
+    .select('*, requisition_items(*)')
+    .maybeSingle()
+  if (error) throw error
+  if (!reqRow) throw new Error('ใบนี้ยังไม่จ่ายออก หรือถูกเปลี่ยนสถานะไปแล้ว — โหลดหน้าใหม่')
+  await insertAuditLog({ action: 'record_pickup_requisition', table_name: 'requisitions', user_name: recorder, department: auth?.department || '-', details: { requisition_id: id, req_number: reqRow.req_number, req_department: reqRow.department, pickup_name: fields.pickup_name, pickup_department: fields.pickup_department } })
+  return reqRow
 }
 
 // --- AP Workflow (ตั้งหนี้รายอาทิตย์) ---

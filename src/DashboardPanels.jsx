@@ -23,6 +23,8 @@ import {
   sortRegistry, validateFormularyEntry, windowFromYmd, NEW_DRUG_FILTERS, countNewDrugFilters, summarizeNewDrugDispense,
 } from './lib/formularyChange';
 import ConfirmModal from './ConfirmModal';
+import { RecvPickupSection } from './PickupFields';
+import { normalizePickup, hasPickup } from './lib/reqPickup';
 import Toast from './Toast';
 
 // ── สี/ไอคอนต่อรายการในคิว ────────────────────────────────────────────
@@ -1332,6 +1334,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
   const [confirmReq, setConfirmReq] = useState(null);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null); // { tone, text } — popup แจ้งผล (Toast)
+  const [pickup, setPickup] = useState({ on: false, name: '', department: '' }); // "มีคนอื่นมารับแทน"
   const department = auth?.department;
   const receiver = (auth?.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : (auth?.username || '');
 
@@ -1355,7 +1358,8 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
     setSaving(true);
     let closed = false; // สำเร็จ หรือมีคนในหน่วยงานกดไปแล้ว = ใบปิดแล้ว เอาออกจากการ์ดเลย (realtime จะโหลดซ้ำตามมา)
     try {
-      await confirmReceivedRequisition(req.id, receiver, auth);
+      const pk = !hasPickup(req) && pickup.on ? normalizePickup(pickup, req.department) : null;
+      await confirmReceivedRequisition(req.id, receiver, auth, pk);
       closed = true;
       setMsg({ tone: 'success', text: `ยืนยันรับยา ${req.req_number} แล้ว` });
     } catch (e) {
@@ -1402,7 +1406,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
                 ))}
               </ol>
               {due && (
-                <button type="button" onClick={() => setConfirmReq(req)}
+                <button type="button" onClick={() => { setPickup({ on: false, name: '', department: '' }); setConfirmReq(req); }}
                   className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white transition-colors">
                   <CircleCheck size={15} /> ได้รับยาแล้ว
                 </button>
@@ -1420,9 +1424,12 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
         confirmText="ยืนยันรับยาแล้ว"
         cancelText="ยกเลิก"
         loading={saving}
+        confirmDisabled={!hasPickup(confirmReq) && pickup.on && !pickup.name.trim()}
         onConfirm={confirm}
         onClose={() => !saving && setConfirmReq(null)}
-      />
+      >
+        <RecvPickupSection req={confirmReq} value={pickup} onChange={setPickup} />
+      </ConfirmModal>
     </section>
   );
 }

@@ -7,7 +7,7 @@ import {
   Printer, RefreshCcw, ChevronRight, ChevronDown, ChevronUp, Bell,
   Check, X, AlertCircle, Clock, FileDown,
   MapPin, Share2, Loader2, CheckSquare,
-  ListOrdered, AlertTriangle, StickyNote, Lock, History, ArrowRight,
+  ListOrdered, AlertTriangle, StickyNote, Lock, History, ArrowRight, UserCheck,
 } from 'lucide-react';
 import { parseUnit } from './lib/unitParser';
 import { allocateFefo, sortLotsForDispense, lotOrderNote, isSupportedLot } from './lib/lotAllocation';
@@ -27,8 +27,10 @@ import { buildPaginatedHtml, fitTextColMm } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
+import PickupFields, { RecvPickupSection } from './PickupFields';
+import { normalizePickup, hasPickup, formatPickup } from './lib/reqPickup';
 import Toast from './Toast';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions } from './lib/db';
 import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
 
@@ -2307,6 +2309,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [dateTo, setDateTo]             = useState('');
   const [confirmingReceived, setConfirmingReceived] = useState(null); // req ที่เปิดโมดอลยืนยันรับยา
   const [receiving, setReceiving] = useState(false);
+  const [recvPickup, setRecvPickup] = useState({ on: false, name: '', department: '' }); // "มีคนอื่นมารับแทน" ในกล่องยืนยันรับยา
+  const openReceive = (req) => { setRecvPickup({ on: false, name: '', department: '' }); setConfirmingReceived(req); };
   // เพิ่มยาเข้าใบที่ส่งแล้ว: เปิดหน้าเลือกยาเดิมเต็มจอ ตะกร้าแยก (ไม่แตะตะกร้าค้างของผู้เบิก) → กลับมาเป็นบรรทัดใหม่ในโมดอล
   const [adding, setAdding]             = useState(false);
   const [addCart, setAddCart]           = useState([]);
@@ -2403,7 +2407,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const handleConfirmReceived = async (req) => {
     setReceiving(true);
     try {
-      await confirmReceivedRequisition(req.id, info.name, auth);
+      const pickup = !hasPickup(req) && recvPickup.on ? normalizePickup(recvPickup, req.department) : null;
+      await confirmReceivedRequisition(req.id, info.name, auth, pickup);
       setActionMsg({ text: 'ยืนยันรับยาสำเร็จ', tone: 'success' });
     } catch (e) {
       setActionMsg(e.message === ALREADY_RECEIVED_MSG ? { text: `${req.req_number} — ${e.message}`, tone: 'info' } : { text: 'เกิดข้อผิดพลาด: ' + e.message, tone: 'error' });
@@ -2669,6 +2674,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                     {new Date(req.created_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})}
                     &nbsp;· {req.requisition_items?.length||0} รายการ
                     {req.requester_name && <>&nbsp;· ผู้เบิก <span className={isMine ? '' : 'font-medium text-slate-700 dark:text-slate-200'}>{req.requester_name}</span></>}
+                    {hasPickup(req) && <>&nbsp;· ผู้มารับยา <span className="font-medium text-slate-700 dark:text-slate-200">{formatPickup(req)}</span></>}
                   </p>
                   {req.updated_at && req.updated_at !== req.created_at && (
                     <p className="text-xs text-amber-600 mt-0.5">
@@ -2685,7 +2691,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   <span className={`text-xs px-2.5 py-1 rounded-full font-medium whitespace-nowrap ${cfg.badge}`}>{cfg.label}</span>
                   {/* ปุ่มรับยาบนหัวใบ ไม่ต้องกาง/เลื่อนถึงท้ายใบ (user สั่ง 01/12/2569) */}
                   {req.status === 'dispensed' && (
-                    <button onClick={e => { e.stopPropagation(); setConfirmingReceived(req); }}
+                    <button onClick={e => { e.stopPropagation(); openReceive(req); }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition-colors whitespace-nowrap">
                       <CheckCircle size={15} /> ได้รับยาแล้ว
                     </button>
@@ -2762,7 +2768,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   {req.note && <p className="text-xs text-slate-400 dark:text-slate-500 pt-2 border-t border-slate-200 dark:border-slate-700">หมายเหตุ: {req.note}</p>}
                   {req.status === 'dispensed' && (
                     <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
-                      <button onClick={e => { e.stopPropagation(); setConfirmingReceived(req); }}
+                      <button onClick={e => { e.stopPropagation(); openReceive(req); }}
                         className="w-full bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-950/70 border border-teal-300 dark:border-teal-800/60 text-teal-700 dark:text-teal-300 rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-2">
                         <CheckCircle size={15}/> ยืนยันรับยาแล้ว
                       </button>
@@ -2783,9 +2789,12 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         confirmText="ยืนยันรับยาแล้ว"
         cancelText="ยกเลิก"
         loading={receiving}
+        confirmDisabled={!hasPickup(confirmingReceived) && recvPickup.on && !recvPickup.name.trim()}
         onConfirm={() => handleConfirmReceived(confirmingReceived)}
         onClose={() => !receiving && setConfirmingReceived(null)}
-      />
+      >
+        <RecvPickupSection req={confirmingReceived} value={recvPickup} onChange={setRecvPickup} />
+      </ConfirmModal>
 
       {/* ===== Confirmation / Edit Modal ===== */}
       {confirmModal && (
@@ -3656,6 +3665,24 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [dispatching, setDispatching] = useState(false);
   const [doneMsg, setDoneMsg] = useState('');
+  // ผู้มารับยา (เช่น คนห้องยา G มารับของห้องยา 1) — บันทึก/แก้ได้หลังจ่ายออก
+  const [pickupOpen, setPickupOpen] = useState(false);
+  const [pickupForm, setPickupForm] = useState({ name: '', department: '' });
+  const [pickupSaving, setPickupSaving] = useState(false);
+  const [pickupMsg, setPickupMsg] = useState(null);
+  const openPickup = () => { setPickupForm({ name: currentReq.pickup_name || '', department: currentReq.pickup_department || '' }); setPickupOpen(true); };
+  const savePickup = async () => {
+    setPickupSaving(true);
+    try {
+      const row = await recordRequisitionPickup(currentReq.id, normalizePickup(pickupForm, currentReq.department), auth);
+      setCurrentReq(row);
+      setPickupMsg({ tone: 'success', text: row.pickup_name ? `บันทึกผู้มารับยา ${formatPickup(row)} แล้ว` : 'ล้างชื่อผู้มารับยาแล้ว' });
+      setPickupOpen(false);
+    } catch (e) {
+      setPickupMsg({ tone: 'error', text: `บันทึกผู้มารับยาไม่สำเร็จ: ${e.message}` });
+    }
+    setPickupSaving(false);
+  };
 
   const toItemState = (list) => (list||[]).map(item => ({
     ...item,
@@ -3902,8 +3929,8 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       : stage === 'check'
         ? ['violet', `จัดเสร็จแล้ว${currentReq.picker_name ? ` โดย ${currentReq.picker_name}` : ''} — ตรวจของกับตาราง ดูแถวที่ไฮไลต์ก่อน · เจอของผิดกด "แจ้งแก้" ที่แถวนั้น (ไม่บังคับ) แก้ของให้ถูกแล้วกด "ตรวจแล้ว จ่ายออก" · ไม่มีคนจัดยา คนจัดตรวจเองได้`]
         : stage === 'ready' ? ['violet', `ตรวจแล้ว${currentReq.verifier_name ? ` โดย ${currentReq.verifier_name}` : ''} — กดจ่ายออก`]
-          : stage === 'done' ? ['teal', doneMsg || 'จ่ายออกแล้ว — รอผู้เบิกกดรับของ']
-            : stage === 'recv' ? ['green', `ผู้เบิกรับของแล้ว${currentReq.received_by ? ` (${currentReq.received_by}${currentReq.received_at ? ` · ${fmtDT(currentReq.received_at)}` : ''})` : ''}`]
+          : stage === 'done' ? ['teal', `${doneMsg || 'จ่ายออกแล้ว — รอผู้เบิกกดรับของ'}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
+            : stage === 'recv' ? ['green', `ผู้เบิกรับของแล้ว${currentReq.received_by ? ` (${currentReq.received_by}${currentReq.received_at ? ` · ${fmtDT(currentReq.received_at)}` : ''})` : ''}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
               : ['red', `ไม่อนุมัติทั้งใบ${currentReq.note ? ` — ${currentReq.note}` : ''}`];
   const calloutCls = {
     amber: 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60',
@@ -4093,6 +4120,13 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
                 <Printer size={14}/> พิมพ์
               </button>
+              {(stage === 'done' || stage === 'recv') && (
+                <button type="button" onClick={openPickup}
+                  title="คนที่มารับของจากคลัง — เช่น คนห้องยา G มารับยาของห้องยา 1"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
+                  <UserCheck size={14}/> {hasPickup(currentReq) ? `ผู้มารับยา: ${formatPickup(currentReq)}` : 'บันทึกผู้มารับยา'}
+                </button>
+              )}
             </div>
           </section>
 
@@ -4324,6 +4358,16 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         onClose={() => setSelfDispenseOpen(false)} />
       {/* หน้าคลังเปิดมาเรียงตามที่เก็บเสมอ = ใบ lot คุมเดิม (รวมปุ่ม 24/11/2569) · ฉบับห้องยาสลับเป็นเรียงตามใบในโมดอล */}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_LOG} onClose={() => setOutReq(null)} />}
+      <ConfirmModal open={pickupOpen} loading={pickupSaving}
+        title="บันทึกผู้มารับยา"
+        message={`${currentReq.req_number || ''} · ${currentReq.department}`}
+        detail="คนที่มารับของจากคลังจริง (ไม่ใช่คนกดรับในแอป) — เว้นชื่อว่างแล้วบันทึก = ล้างค่า"
+        confirmText="บันทึก"
+        onConfirm={savePickup}
+        onClose={() => !pickupSaving && setPickupOpen(false)}>
+        <PickupFields value={pickupForm} onChange={setPickupForm} reqDepartment={currentReq.department} idPrefix={`staff-pickup-${currentReq.id}`} />
+      </ConfirmModal>
+      <Toast message={pickupMsg?.text} tone={pickupMsg?.tone} onClose={() => setPickupMsg(null)} />
     </>
   );
 }

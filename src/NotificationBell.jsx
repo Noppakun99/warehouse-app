@@ -26,6 +26,7 @@ const NOTIF_LABELS = {
   verify_requisition:           { label: 'ตรวจสอบใบเบิก',       color: 'text-indigo-600', dot: 'bg-indigo-400'},
   dispense_requisition:         { label: 'จ่ายยา',                color: 'text-emerald-600',dot: 'bg-emerald-400'},
   received_requisition:         { label: 'หน่วยงานรับยา',        color: 'text-teal-600',   dot: 'bg-teal-400'  },
+  record_pickup_requisition:    { label: 'บันทึกผู้มารับยา',     color: 'text-teal-600',   dot: 'bg-teal-400'  },
   // ── Receive / Dispense / Return ──
   insert_return:                { label: 'ส่งคำขอคืนยา',         color: 'text-blue-600',   dot: 'bg-blue-400'  },
   confirm_return:               { label: 'ยืนยันรับคืนยา',        color: 'text-emerald-600',dot: 'bg-emerald-400'},
@@ -112,7 +113,11 @@ function notifMessage(n) {
     case 'dispense_requisition':
       return `${who} จ่ายยาตามใบเบิก${reqRef ? ` ${reqRef}` : ''}`;
     case 'received_requisition':
-      return `${n.department} รับยาแล้ว${reqRef ? ` (${reqRef})` : ''}${d.received_by ? ` · ${d.received_by}` : ''}`;
+      return `${n.department} รับยาแล้ว${reqRef ? ` (${reqRef})` : ''}${d.received_by ? ` · ${d.received_by}` : ''}${d.pickup_name ? ` · ผู้มารับ ${d.pickup_name}${d.pickup_department && d.pickup_department !== n.department ? ` (${d.pickup_department})` : ''}` : ''}`;
+    case 'record_pickup_requisition':
+      return d.pickup_name
+        ? `${d.req_department || ''} ${reqRef || 'ใบเบิก'} มีผู้มารับยาแล้ว · ${d.pickup_name}${d.pickup_department && d.pickup_department !== d.req_department ? ` (${d.pickup_department})` : ''}`.trim()
+        : `${who} ล้างชื่อผู้มารับยา${reqRef ? ` ${reqRef}` : ''}`;
     case 'insert_return':
       return `${who} ส่งคำขอคืนยา "${d.drug_name || ''}" ${d.qty ? `${d.qty} หน่วย` : ''} · ${n.department} — รอเจ้าหน้าที่คลังดำเนินการ`;
     case 'confirm_return':

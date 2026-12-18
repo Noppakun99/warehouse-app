@@ -20,6 +20,10 @@ check('rejected/received → ประวัติ', [tabOf({ status: 'rejected'
 check('ห้องยาG pending = รอลงชีทเบิก', nextStep({ status: 'pending', department: 'ห้องยา G' }).label, 'รอลงชีทเบิก')
 check('หน่วยงานอื่น pending = รออนุมัติ', nextStep({ status: 'pending', department: 'ER' }).label, 'รออนุมัติ')
 check('รอจัด ลงชีทแล้ว บอกว่าจัดตามชีท', nextStep({ status: 'approved', sheet_entered_at: '2026-11-14T08:00:00Z' }).sub, 'จัดตาม lot ในชีท')
+check('จ่ายแล้ว ยังไม่มีผู้มารับ = sub ว่าง', nextStep({ status: 'dispensed', department: 'ห้องยา 1' }).sub, '')
+check('จ่ายแล้ว คนห้องยา G มารับ', nextStep({ status: 'dispensed', department: 'ห้องยา 1', pickup_name: 'สมใจ', pickup_department: 'ห้องยา G' }).sub, 'ผู้มารับยา สมใจ (ห้องยา G)')
+check('รับแล้ว ผู้รับ + ผู้มารับ', nextStep({ status: 'received', department: 'ห้องยา 1', received_by: 'Kae', pickup_name: 'สมใจ', pickup_department: 'ห้องยา G' }).sub, 'ผู้รับ Kae · ผู้มารับยา สมใจ (ห้องยา G)')
+check('รับแล้ว ไม่มีผู้มารับ = เดิม', nextStep({ status: 'received', received_by: 'Kae' }).sub, 'ผู้รับ Kae')
 check('รอตรวจ บอกชื่อผู้จัด', nextStep({ status: 'picking', picker_name: 'นพคุณ' }).sub, 'ผู้จัด นพคุณ')
 
 // 3) รอกี่วัน — นับวันปฏิทิน
