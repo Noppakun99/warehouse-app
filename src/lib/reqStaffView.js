@@ -3,6 +3,9 @@
 import { allocateFefo } from './lotAllocation.js'
 import { awaitsSheetEntry } from './onlineReqPlan.js'
 import { sortRowsByLog } from './reqSheetFormat.js'
+import { isPendingRow } from './drugProfile.js'
+import { pendingRequestFor, purchaseDatesByCode, todayIso } from './purchaseReportSheet.js'
+import { isoToThaiBE } from './alreadyGot.js'
 
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
 const lotKey = (lot) => String(lot ?? '').trim()
@@ -161,4 +164,72 @@ export function reqFlags(req, { lotsOf = () => [], isNear } = {}) {
     if (v.near) near++
   }
   return { short, near }
+}
+
+// ---- สถานะของรายการที่จ่ายไม่ครบ (คิวข้อ 67 · แผนอนุมัติ 23/11/2569) ----
+// ใต้รายการที่ของไม่พอ/จัดไม่ครบ บอกว่าของจะมาจากไหน: บิลรอตรวจรับ · แจ้งซื้อแล้วรอของ · ตัดออกจากบัญชี (มติ PTC)
+// key = รหัส trim + ตัวเล็ก (purchase_request / formulary_change / requisition_items เขียนรหัสคนละที่)
+export const supplyKey = (code) => String(code ?? '').trim().toLowerCase()
+const daysFrom = (iso, today) => Math.max(0, Math.round((Date.parse(today) - Date.parse(iso)) / 86400000))
+
+// invRows     = inventory ของรหัสในใบ (code, lot, qty, invoice, receive_status — รวมแถว qty 0 เพื่อจับธงตัดออก)
+// receiveRows = receive_logs (drug_code, lot, bill_number, receive_date, purchase_type)
+// requests    = purchase_request · ptcRows = formulary_change change_type 'out' · today = 'YYYY-MM-DD'
+// บิลรอตรวจรับ = inventory.invoice ของแถวที่รอ (Master เลขที่บิล) — ไม่เดาจาก lot เพราะ lot '-' ของเวชภัณฑ์ใช้ร่วมหลายบิล
+//   วันมา = receive_logs รหัส+เลขบิลเดียวกัน · ไม่เจอค่อยใช้วันรับล่าสุดของรหัส+lot (กฎเดียวกับบัตรยา)
+export function buildSupplyStatus({ invRows = [], receiveRows = [], requests = [], ptcRows = [], today = todayIso() } = {}) {
+  const out = {}
+  const at = (code) => (out[supplyKey(code)] ||= { pendingBills: [], request: null, discontinued: false, ptcDate: null })
+  const byBill = {}, byLot = {}
+  for (const r of receiveRows) {
+    const d = String(r.receive_date || '').slice(0, 10)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue
+    const c = supplyKey(r.drug_code)
+    const kb = `${c}|${String(r.bill_number || '').trim()}`, kl = `${c}|${lotKey(r.lot).toLowerCase()}`
+    if (!byBill[kb] || d > byBill[kb]) byBill[kb] = d
+    if (!byLot[kl] || d > byLot[kl]) byLot[kl] = d
+  }
+  for (const r of invRows) {
+    if (!supplyKey(r.code)) continue
+    const s = at(r.code)
+    if (String(r.receive_status || '').includes('ตัดออก')) s.discontinued = true
+    if (!isPendingRow(r) || !(n(r.qty) > 0)) continue
+    const c = supplyKey(r.code)
+    const inv = String(r.invoice || '').trim()
+    const bill = inv && inv !== '-' ? inv : null
+    const date = (bill && byBill[`${c}|${bill}`]) || byLot[`${c}|${lotKey(r.lot).toLowerCase()}`] || null
+    const id = bill || `lot:${lotKey(r.lot)}`
+    if (s.pendingBills.some(b => b.id === id)) continue
+    s.pendingBills.push({ id, bill, date, days: date ? daysFrom(date, today) : null })
+  }
+  for (const s of Object.values(out)) s.pendingBills.sort((a, b) => String(a.date || '9').localeCompare(String(b.date || '9')))
+  const reqBy = {}
+  for (const r of requests) (reqBy[supplyKey(r.code)] ||= []).push(r)
+  const dates = purchaseDatesByCode(receiveRows.map(r => ({ ...r, drug_code: supplyKey(r.drug_code) })))
+  for (const [c, list] of Object.entries(reqBy)) {
+    const p = pendingRequestFor(list, dates[c] || [], today)
+    if (p) at(c).request = { notifiedOn: p.notified_on, waitDays: p.waitDays, count: p.count }
+  }
+  for (const r of ptcRows) {
+    if (r.change_type !== 'out' || !supplyKey(r.drug_code)) continue
+    const s = at(r.drug_code)
+    if (r.ptc_date && (!s.ptcDate || r.ptc_date > s.ptcDate)) s.ptcDate = String(r.ptc_date).slice(0, 10)
+  }
+  return out
+}
+
+// บรรทัดที่แสดงใต้รายการ · pendingBase = ยอดรอตรวจรับตัวเดียวกับคอลัมน์ "ขอเบิก" (loadStaffLots — ตัด lot หมดอายุแล้ว · Rule #6)
+// ป้ายตัดออกขึ้นตามธง Master (receive_status) · วันที่มติจากทะเบียนมติ (ไม่มีแถวมติ = ไม่มีวันที่) — เหมือนการ์ดค้นหาผู้เบิก
+export function supplyStatusLines(st, { pendingBase = 0, unit = '' } = {}) {
+  if (!st) return []
+  const lines = []
+  if (pendingBase > 0) {
+    const bills = st.pendingBills.filter(b => b.bill || b.date)
+    const shown = bills.slice(0, 2).map(b => [b.bill && `บิล ${b.bill}`, b.date && `มา ${isoToThaiBE(b.date)} (${b.days} วัน)`].filter(Boolean).join(' '))
+    if (bills.length > 2) shown.push(`อีก ${bills.length - 2} บิล`)
+    lines.push({ kind: 'pending', text: [`รอตรวจรับ ${pendingBase.toLocaleString()}${unit ? ` ${unit}` : ''}`, ...shown].join(' · ') })
+  }
+  if (st.request) lines.push({ kind: 'request', text: `แจ้งซื้อแล้ว ${isoToThaiBE(st.request.notifiedOn)} (${st.request.waitDays > 0 ? `รอ ${st.request.waitDays} วัน` : 'แจ้งวันนี้'})` })
+  if (st.discontinued) lines.push({ kind: 'out', text: `ตัดออกจากบัญชี${st.ptcDate ? ` · มติ PTC ${isoToThaiBE(st.ptcDate)}` : ''}` })
+  return lines
 }

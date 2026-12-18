@@ -1,6 +1,6 @@
 // reqStaffView.test.js — golden test หน้าเบิกยาเจ้าหน้าที่ (ขั้นของใบ · lot ที่จ่าย · ผลการจัด · เรียงตามที่เก็บ)
 // รัน: node src/lib/reqStaffView.test.js
-import { stageOf, tabOf, nextStep, waitText, normAllocation, itemAllocation, trimAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots } from './reqStaffView.js'
+import { stageOf, tabOf, nextStep, waitText, normAllocation, itemAllocation, trimAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, buildSupplyStatus, supplyStatusLines } from './reqStaffView.js'
 
 let pass = 0, fail = 0
 function check(label, got, expect) {
@@ -104,6 +104,47 @@ check('ขอ 150 เสนอเฉพาะ lot ตรวจรับแล้
 // lot เดียวกันมีทั้งแถวตรวจรับแล้ว 100 และรอตรวจรับ 200 (1660028 OM608) — ตัดเฉพาะแถวที่รอ ไม่ตัดทั้ง lot
 const om = splitPendingLots([{ lot: 'OM608', base: 100, pending: false }, { lot: 'OM608', base: 200, pending: true }])
 check('lot เดียวกันตรวจรับบางส่วน ยังจ่ายส่วนที่ตรวจแล้วได้', [om.ok.map(l => l.base), om.pendingBase], [[100], 200])
+
+// 15) สถานะของรายการที่จ่ายไม่ครบ (คิวข้อ 67) — บิลรอตรวจรับ · แจ้งซื้อแล้ว · ตัดออกจากบัญชี
+const sup = buildSupplyStatus({
+  today: '2026-12-18',
+  invRows: [
+    // เวชภัณฑ์ lot '-' 2 บิล: บิลเก่าตรวจรับแล้ว · บิลใหม่รอ — ต้องได้บิลจาก invoice ไม่ใช่ lot ล่าสุด
+    { code: ' S1 ', lot: '-', qty: 10, invoice: 'IV-NEW', receive_status: 'รอตรวจรับ' },
+    { code: 'S1', lot: '-', qty: 5, invoice: 'IV-OLD', receive_status: 'ตรวจรับแล้ว' },
+    { code: 'S1', lot: '-', qty: 3, invoice: 'IV-NEW', receive_status: 'รอตรวจรับ' }, // แถวซ้ำบิลเดียว → บิลเดียว
+    { code: 'D2', lot: 'X1', qty: 0, invoice: '-', receive_status: 'ตรวจรับแล้ว|ตัดออก' },
+    { code: 'P3', lot: 'L9', qty: 4, invoice: '-', receive_status: 'รอตรวจรับ' },
+    { code: 'Z4', lot: 'Q', qty: 0, invoice: 'IV-Z', receive_status: 'รอตรวจรับ' }, // qty 0 ไม่นับ
+  ],
+  receiveRows: [
+    { drug_code: 'S1', lot: '-', bill_number: 'IV-OLD', receive_date: '2026-12-15', purchase_type: 'การซื้อ' },
+    { drug_code: 'S1', lot: '-', bill_number: 'IV-NEW', receive_date: '2026-12-10', purchase_type: 'การซื้อ' },
+    { drug_code: 'P3', lot: 'L9', bill_number: 'B7', receive_date: '2026-12-08', purchase_type: 'การซื้อ' },
+    { drug_code: 'R5', lot: 'A', bill_number: 'B8', receive_date: '2026-11-01', purchase_type: 'การซื้อ' },
+  ],
+  requests: [
+    { code: 'r5 ', notified_on: '2026-12-01', status: 'รอ' },                 // แจ้งหลังของมาครั้งก่อน → ยังรอ 17 วัน
+    { code: 'S1', notified_on: '2026-12-05', status: 'รอ' },                  // บิลซื้อ 10/12 มาแล้ว → ไม่ขึ้นแจ้งซื้อ
+  ],
+  ptcRows: [
+    { drug_code: 'd2', change_type: 'out', ptc_date: '2026-10-09' },
+    { drug_code: 'D2', change_type: 'out', ptc_date: '2025-10-01' },
+    { drug_code: 'R5', change_type: 'in', ptc_date: '2026-10-09' },
+  ],
+})
+check('S1 บิลรอตรวจรับตาม invoice + วันมาของบิลนั้น', sup.s1.pendingBills.map(b => [b.bill, b.date, b.days]), [['IV-NEW', '2026-12-10', 8]])
+check('S1 ของมาแล้วหลังแจ้งซื้อ → ไม่ขึ้นแจ้งซื้อ', sup.s1.request, null)
+check('P3 ไม่มีเลขบิลใน Master → วันรับตาม lot', sup.p3.pendingBills.map(b => [b.bill, b.date]), [[null, '2026-12-08']])
+check('Z4 qty 0 ไม่นับรอตรวจรับ', sup.z4.pendingBills.length, 0)
+check('D2 ตัดออก + มติล่าสุด (key ไม่สนตัวพิมพ์)', [sup.d2.discontinued, sup.d2.ptcDate], [true, '2026-10-09'])
+check('R5 แจ้งซื้อรอ 17 วัน · มติ in ไม่ใช่ตัดออก', [sup.r5.request, sup.r5.discontinued], [{ notifiedOn: '2026-12-01', waitDays: 17, count: 1 }, false])
+check('บรรทัด S1', supplyStatusLines(sup.s1, { pendingBase: 13, unit: 'ชิ้น' }).map(l => l.text), ['รอตรวจรับ 13 ชิ้น · บิล IV-NEW มา 10/12/2569 (8 วัน)'])
+check('บรรทัด D2 + R5', [supplyStatusLines(sup.d2).map(l => l.text), supplyStatusLines(sup.r5).map(l => l.text)],
+  [['ตัดออกจากบัญชี · มติ PTC 09/10/2569'], ['แจ้งซื้อแล้ว 01/12/2569 (รอ 17 วัน)']])
+check('รอตรวจรับที่ lot หมดอายุ (pendingBase 0 จากหน้าใบ) → ไม่ขึ้นบรรทัดรอตรวจรับ', supplyStatusLines(sup.p3, { pendingBase: 0 }), [])
+check('แจ้งซื้อวันนี้ ไม่ขึ้น "รอ 0 วัน"', supplyStatusLines({ pendingBills: [], request: { notifiedOn: '2026-12-18', waitDays: 0, count: 1 } }).map(l => l.text), ['แจ้งซื้อแล้ว 18/12/2569 (แจ้งวันนี้)'])
+check('ไม่มีข้อมูล → ว่าง', supplyStatusLines(undefined), [])
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

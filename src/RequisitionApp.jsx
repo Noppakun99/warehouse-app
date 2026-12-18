@@ -17,7 +17,7 @@ import { REQ_TYPES, reqTypeLabel, reqTypeOfRows, entryUnitOf, entryUnitForLots, 
 import { awaitsSheetEntry } from './lib/onlineReqPlan';
 import { unitLabel, qtyWithUnit, parseUnitFactor, isPendingRow } from './lib/drugProfile';
 import { lineKey, duplicateAdded, splitEditRound, overBeforeSave, increasedOver, postCheckKeys, rollbackRound, editAuditDetails, packView } from './lib/reqEditRound';
-import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, PICK_REASONS, VERIFY_ISSUES } from './lib/reqStaffView';
+import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, PICK_REASONS, VERIFY_ISSUES, supplyKey, supplyStatusLines } from './lib/reqStaffView';
 import { rankDrugs, matchDrugQuery } from './lib/drugSearchText';
 import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispenseCheck';
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
@@ -28,7 +28,7 @@ import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
 import ConfirmModal from './ConfirmModal';
 import Toast from './Toast';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus } from './lib/db';
 import DrugSearchBar from './DrugSearchBar';
 
 // ============================================================
@@ -3470,11 +3470,34 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
 }
 
 // ---- แถว lot ที่จะจ่าย/ที่จัดจริง ของรายการหนึ่ง ----
-function LotLines({ v, unit, stage }) {
+const SUPPLY_LINE = {
+  pending: ['text-amber-700 dark:text-amber-300', Package],
+  request: ['text-blue-700 dark:text-blue-300', Clock],
+  out: ['text-slate-600 dark:text-slate-300', AlertTriangle],
+};
+function SupplyLines({ v, unit, supply }) {
+  const lines = supplyStatusLines(supply, { pendingBase: v.pendingBase, unit });
+  if (!lines.length) return null;
+  return (
+    <div className="mt-1 space-y-0.5">
+      {lines.map(l => {
+        const [tone, Icon] = SUPPLY_LINE[l.kind];
+        return <p key={l.kind} className={`text-xs flex items-start gap-1 ${tone}`}><Icon size={12} className="shrink-0 mt-0.5"/> <span className="min-w-0 break-words">{l.text}</span></p>;
+      })}
+    </div>
+  );
+}
+
+function LotLines({ v, unit, stage, supply }) {
   const u = unitLabel(unit);
   if (!v.allocation.length) {
     if (v.want <= 0) return <span className="text-xs text-slate-400">—</span>;
-    return <p className="text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1"><AlertCircle size={13}/> {stage === 'pending' || stage === 'pick' ? (v.pendingBase > 0 ? 'ยังจ่ายไม่ได้ — ของรอตรวจรับ' : 'ไม่มีของในคลัง') : 'จ่าย 0'}</p>;
+    return (
+      <div>
+        <p className="text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1"><AlertCircle size={13}/> {stage === 'pending' || stage === 'pick' ? (v.pendingBase > 0 ? 'ยังจ่ายไม่ได้ — ของรอตรวจรับ' : 'ไม่มีของในคลัง') : 'จ่าย 0'}</p>
+        <SupplyLines v={v} unit={u} supply={supply} />
+      </div>
+    );
   }
   const picked = stage !== 'pending' && stage !== 'pick';
   return (
@@ -3496,6 +3519,7 @@ function LotLines({ v, unit, stage }) {
       ))}
       {v.over > 0 && <p className="text-xs font-semibold text-violet-700 dark:text-violet-300 flex items-center gap-1 mt-1"><Package size={12}/> ปัดเต็มกล่อง เกินที่ขอ {v.over.toLocaleString()} {u}</p>}
       {v.want > 0 && v.short > 0 && <p className="text-xs font-semibold text-red-600 dark:text-red-400 flex items-center gap-1 mt-1"><AlertCircle size={12}/> {picked ? 'จัดไม่ครบ' : 'ของไม่พอ'} ขาด {v.short.toLocaleString()} {u}</p>}
+      {v.want > 0 && v.short > 0 && <SupplyLines v={v} unit={u} supply={supply} />}
     </div>
   );
 }
@@ -3623,6 +3647,15 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       .then(r => { if (alive) setChkData(r); }).catch(() => {});
     return () => { alive = false; };
   }, [req.id, checkOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ใต้รายการที่จ่ายไม่ครบ: บิลรอตรวจรับ · แจ้งซื้อแล้ว · ตัดออกจากบัญชี (คิวข้อ 67) — ทุกขั้น เพราะค้างจ่ายต้องตามต่อหลังจ่ายออกแล้วด้วย
+  const [supply, setSupply] = useState({});
+  useEffect(() => {
+    let alive = true;
+    fetchSupplyStatus((req.requisition_items || []).map(i => i.drug_code))
+      .then(r => { if (alive) setSupply(r); }).catch(() => {});
+    return () => { alive = false; };
+  }, [req.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const supplyOf = (v) => supply[supplyKey(v.item.drug_code)];
   const checkByCode = useMemo(() => {
     if (!checkOn || !chkData || !lots.ready) return {};
     const qty = {};
@@ -4033,7 +4066,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                             {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit) && <p className="text-xs font-semibold text-blue-700 dark:text-blue-300">= {entryQtyText(v.item.requested_qty, v.item.entry_pack, v.item.entry_unit, v.item.drug_unit)}</p>}
                           </td>
                           <td className="px-2.5 py-2.5"><div className="flex flex-col items-start gap-1">{locPills(v)}</div></td>
-                          <td className="px-2.5 py-2.5"><LotLines v={v} unit={v.item.drug_unit} stage={stage} /></td>
+                          <td className="px-2.5 py-2.5"><LotLines v={v} unit={v.item.drug_unit} stage={stage} supply={supplyOf(v)} /></td>
                           <td className="px-2.5 py-2.5">{resultCell(v)}</td>
                         </tr>
                       ))}
@@ -4062,7 +4095,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                       </div>
                       <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5">
                         <p className="text-[11px] text-slate-400 dark:text-slate-500">{lotHead}</p>
-                        <LotLines v={v} unit={v.item.drug_unit} stage={stage} />
+                        <LotLines v={v} unit={v.item.drug_unit} stage={stage} supply={supplyOf(v)} />
                       </div>
                       <div>{resultCell(v)}</div>
                     </article>

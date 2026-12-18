@@ -20,6 +20,7 @@ import { isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel } from './re
 import { purchaseDatesByCode, pendingRequestFor } from './purchaseReportSheet.js'
 import { isExcursion, TEMP_MIN_DEFAULT, TEMP_MAX_DEFAULT } from './temperatureReport.js'
 import { pgOrValue } from './historyPeriods.js'
+import { buildSupplyStatus } from './reqStaffView.js'
 // ReorderApp import parseUnitFactor จาก db.js มาแต่เดิม — คงทางเข้าเดิมไว้ (ตัวจริงอยู่ drugProfile.js)
 export { parseUnitFactor }
 
@@ -4308,6 +4309,35 @@ export async function fetchDispenseCheckData(codes = []) {
     }
   }
   return out
+}
+
+// สถานะของรายการที่จ่ายไม่ครบ ในหน้าใบเบิกเจ้าหน้าที่ (คิวข้อ 67) — อ่านอย่างเดียว · ตรรกะอยู่ buildSupplyStatus (reqStaffView.js)
+// คืน { [supplyKey(รหัส)]: { pendingBills, request, discontinued, ptcDate } } · ตารางไหนโหลดล้ม = ไม่มีป้ายส่วนนั้น
+export async function fetchSupplyStatus(codes = []) {
+  const uniq = [...new Set(codes.map(c => String(c || '').trim()).filter(c => c && c !== '-'))]
+  if (!supabase || !uniq.length) return {}
+  const paged = async (build) => {
+    const rows = []
+    for (let i = 0; i < uniq.length; i += 100) {
+      const chunk = uniq.slice(i, i + 100)
+      for (let off = 0; ; off += 1000) {
+        const { data, error } = await build(chunk).range(off, off + 999)
+        if (error) throw error
+        rows.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
+    }
+    return rows
+  }
+  const soft = (p) => p.catch(() => [])
+  const [invRows, receiveRows, requests, ptcRows] = await Promise.all([
+    // ไม่กรอง qty — แถว qty 0 ยังถือธงตัดออก (Master A)
+    soft(paged(chunk => supabase.from('inventory').select('id, code, lot, qty, invoice, receive_status').in('code', chunk).order('id'))),
+    soft(paged(chunk => supabase.from('receive_logs').select('id, drug_code, lot, bill_number, receive_date, purchase_type').in('drug_code', chunk).order('id'))),
+    soft(paged(chunk => supabase.from('purchase_request').select('id, code, notified_on, status').in('code', chunk).order('id'))),
+    soft(paged(chunk => supabase.from('formulary_change').select('id, drug_code, change_type, ptc_date').eq('change_type', 'out').in('drug_code', chunk).order('id'))),
+  ])
+  return buildSupplyStatus({ invRows, receiveRows, requests, ptcRows })
 }
 
 export async function saveAnalysisRun(run, auth = {}) {
