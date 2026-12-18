@@ -296,6 +296,7 @@ response ควรได้ `{ ok:true, line:{ sent:true, ... } }`. ถ้า `l
 | อาการ | สาเหตุ / วิธีแก้ |
 |---|---|
 | `535 Authentication failed` | App Password ผิด หรือยังไม่เปิด 2FA |
+| `535-5.7.8 Username and Password not accepted` (เคส 11–18/12/2569) | App Password ถูกเพิกถอน (หน้า apppasswords ขึ้น "You don't have any app passwords") — อีเมลหมดอายุ + อีเมลใบเบิกออนไลน์ส่งไม่ออกทั้งคู่ · LINE ยังส่งปกติ · แก้: `open-chrome.ps1` เปิด apppasswords → user ล็อกอิน → สร้างใหม่ (Claude ไม่ถ่ายภาพหน้ารหัส) → user วางรหัสเองที่ Dashboard › Edge Functions › Secrets `GMAIL_APP_PASSWORD` → ยืนยันด้วย digest เปลี่ยน + audit `email_expiry_alert` `sent:true` รอบถัดไป · ฉบับหลักที่ล้มจะส่งซ้ำทุกวัน 08:00 จนสำเร็จ (นับเฉพาะ `sent:true`) · ตรวจเร็ว: `select created_at, details->>'sent', details->>'error' from audit_logs where action='email_expiry_alert' order by created_at desc limit 5` |
 | email ไม่ถึง spam | ปกติของ Gmail SMTP — ขอให้ผู้รับ mark "not spam" รอบเดียว |
 | cron ไม่รัน | เช็ค `SELECT * FROM cron.job_run_details ORDER BY start_time DESC LIMIT 10;` |
 | response 500 + log timeout | inventory เยอะมาก → เพิ่ม timeout ใน function config |
