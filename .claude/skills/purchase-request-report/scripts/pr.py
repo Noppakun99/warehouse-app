@@ -1140,7 +1140,7 @@ def cmd_line(a):
                                for b in dict.fromkeys(b for b, _, _ in pend))   # บิลเดียวหลาย lot ขึ้นครั้งเดียว
             why.append(f"ของบิล {bills} ยังรอตรวจรับ จึงยังจ่ายไม่ได้")
         elif q > 0 and q < day * 7:
-            why.append(f"เหลือ {qfmt(q)} {unit} ใช้สัปดาห์ละประมาณ {qfmt(round(day * 7))} {unit} ไม่พอจ่ายสัปดาห์นี้")
+            why.append(f"เหลือ {qfmt(q)} x {unit} ใช้สัปดาห์ละประมาณ {qfmt(round(day * 7))} x {unit} ไม่พอจ่ายสัปดาห์นี้")
         elif q > 0 and day > 0:
             why.append(f"เหลือ {qfmt(q)} x {unit} ใช้ได้ประมาณ {round(q / day)} วัน แต่บริษัทส่งของใช้เวลาประมาณ {qfmt(round(num(r[ac['lt']])))} วัน ของจะหมดก่อนบริษัทส่งทัน")
         if pend:
@@ -1148,7 +1148,8 @@ def cmd_line(a):
         elif n and n.date() == today.date():
             got_prev = prev and lb and lb >= prev
             why.append(f"ของรอบที่แจ้ง {be(prev)} มาส่ง {be(lb)} แต่ไม่พอ จึงแจ้งซ้ำวันนี้" if got_prev
-                       else "คลังหมดแล้ว เพิ่งแจ้งสั่งวันนี้ รบกวนช่วยเร่งให้ด้วยครับ")
+                       else "คลังหมดแล้ว เพิ่งแจ้งสั่งวันนี้ รบกวนช่วยเร่งให้ด้วย" if q <= 0
+                       else "เพิ่งแจ้งสั่งวันนี้ รบกวนช่วยเร่งให้ด้วย")
         elif n:
             got = lb and lb >= n
             why.append(f"ของรอบที่แจ้งมาส่ง {be(lb)} แต่ไม่พอ" if got
