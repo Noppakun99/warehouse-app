@@ -786,6 +786,19 @@ const packSummary = (fefoLots) => {
 // ยาตัดออกจากบัญชี (Master A) ที่ไม่มีของจ่ายได้และไม่มีของรอตรวจรับ = ห้ามเบิก (ยังมีของ = เบิกได้จนหมด)
 const discontinuedNoStock = (drug) => !!drug.discontinued && drug.availableBase <= 0 && !(drug.pendingBase > 0);
 
+// บริษัท/ราคา/ชนิดยา ต่อรหัส จากประวัติรับ (ใหม่สุดก่อน) — ใช้ใน DrugSearch
+async function fetchReceiveRows(codes) {
+  const rows = [];
+  for (let i = 0; i < codes.length; i += 500) {
+    const { data } = await supabase.from('receive_logs')
+      .select('drug_code, lot, bill_number, supplier_current, price_per_unit, drug_type, item_type')
+      .in('drug_code', codes.slice(i, i + 500))
+      .order('receive_date', { ascending: false });
+    rows.push(...(data || []));
+  }
+  return rows;
+}
+
 function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHistory, onBack, addTo = null }) {
   const [q, setQ]              = useState('');
   const [rawResults, setRawResults] = useState([]);   // inventory data (no reservation)
@@ -881,6 +894,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       setDrugNames(uniqueNames.map(name => ({
         name,
         code: nameCodeMap[name] || '',
+        codes: [...new Set(nameRows[name].map(r => r.code).filter(Boolean))],
         // priority: inventory.type → drug_details → (ไม่มี)
         type: nameTypeFromInv[name] || codeTypeMap[nameCodeMap[name]] || '',
         reqType: reqTypeOfRows(nameRows[name]),
@@ -945,12 +959,21 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       const INV_COLS = 'id, code, name, unit, qty, lot, exp, location, invoice, item_type, main_log, case_size, case_word, case_unit, receive_status';
       // รายชื่อยาโหลดแล้ว → หาชื่อที่ตรงด้วย rankDrugs แล้วดึงแถวตามชื่อจริง (ilike ตัดช่องว่าง/แยกคำ/คำเรียกอื่นไม่ได้)
       // ยังโหลดไม่เสร็จ → ilike ชื่อ/รหัสแบบเดิม
-      const nameRank = drugNames.length ? rankDrugs(drugNames.filter(n => n.reqType === reqType), term, 30).map(n => n.name) : null;
+      const ranked = drugNames.length ? rankDrugs(drugNames.filter(n => n.reqType === reqType), term, 30) : null;
+      const nameRank = ranked && ranked.map(n => n.name);
+      // รู้รหัสจากรายชื่อที่โหลดไว้แล้ว → ยอดจอง + ข้อมูลรับเข้า ดึงพร้อมคงเหลือ ไม่ต่อคิวกัน (คีย์ใบ 57 รายการ = รอ 57 รอบ)
+      const fetchByCodes = (codes) => Promise.all([fetchReservationHolds(codes), fetchReceiveRows(codes)]);
+      const guessCodes = [...new Set((ranked || []).flatMap(n => n.codes))];
+      let byCodes = null;
       let byName = [], byCode = [];
       if (nameRank) {
         const chunks = [];
         for (let i = 0; i < nameRank.length; i += 15) chunks.push(nameRank.slice(i, i + 15));
-        const res = await Promise.all(chunks.map(c => supabase.from('inventory').select(INV_COLS).in('name', c).limit(1000)));
+        const [res, early] = await Promise.all([
+          Promise.all(chunks.map(c => supabase.from('inventory').select(INV_COLS).in('name', c).limit(1000))),
+          fetchByCodes(guessCodes),
+        ]);
+        byCodes = early;
         res.forEach(({ data }) => byName.push(...(data || [])));
         const pos = new Map(nameRank.map((n, i) => [n, i]));
         byName.sort((a, b) => (pos.get(a.name) ?? 999) - (pos.get(b.name) ?? 999));
@@ -979,32 +1002,25 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       // หัก qty ที่มี requisition pending/approved อยู่ (reserved) ออกจาก available — ต่อรหัสยา (B-base, ADR-0004)
       // requested_qty เป็นหน่วยย่อยสุดอยู่แล้ว จึงรวมต่อ code ได้ตรงๆ
       // ยอดจองครบวงจร (ส่งใบ → ลงชีทแล้วนำเข้า) — ดู fetchReservationHolds
-      const reservedQtyMap = await fetchReservationHolds(uniqueCodes);
+      // รายชื่อที่โหลดไว้เก่ากว่า DB (มีรหัสที่ไม่ได้ดึงมาก่อน) → ดึงใหม่ด้วยรหัสจริง ไม่งั้นยอดจองหาย
+      if (!byCodes || uniqueCodes.some(c => !guessCodes.includes(c))) byCodes = await fetchByCodes(uniqueCodes);
+      const [reservedQtyMap, receiveRows] = byCodes;
       const supplierMap = {}; // "code|lot|invoice" → entry (exact), "code|lot" → fallback
-      if (uniqueCodes.length > 0) {
-        const CHUNK = 500;
-        for (let ci = 0; ci < uniqueCodes.length; ci += CHUNK) {
-          const { data: rl } = await supabase.from('receive_logs')
-            .select('drug_code, lot, bill_number, supplier_current, price_per_unit, drug_type, item_type')
-            .in('drug_code', uniqueCodes.slice(ci, ci + CHUNK))
-            .order('receive_date', { ascending: false });
-          (rl || []).forEach(r => {
-            const code = codeKey(r.drug_code);
-            const lot  = String(r.lot || '').trim().toLowerCase();
-            const inv  = String(r.bill_number || '').trim().toLowerCase();
-            const k3 = `${code}|${lot}|${inv}`;
-            const k2 = `${code}|${lot}`;
-            const entry = {
-              supplier: r.supplier_current || '',
-              price:    r.price_per_unit != null ? String(r.price_per_unit) : '',
-              drugType: r.drug_type || '',
-              itemType: r.item_type || '',
-            };
-            if (!supplierMap[k3]) supplierMap[k3] = entry;
-            if (!supplierMap[k2]) supplierMap[k2] = entry;
-          });
-        }
-      }
+      receiveRows.forEach(r => {
+        const code = codeKey(r.drug_code);
+        const lot  = String(r.lot || '').trim().toLowerCase();
+        const inv  = String(r.bill_number || '').trim().toLowerCase();
+        const k3 = `${code}|${lot}|${inv}`;
+        const k2 = `${code}|${lot}`;
+        const entry = {
+          supplier: r.supplier_current || '',
+          price:    r.price_per_unit != null ? String(r.price_per_unit) : '',
+          drugType: r.drug_type || '',
+          itemType: r.item_type || '',
+        };
+        if (!supplierMap[k3]) supplierMap[k3] = entry;
+        if (!supplierMap[k2]) supplierMap[k2] = entry;
+      });
 
       const getDetail = (row) => {
         const code = codeKey(row.code);
