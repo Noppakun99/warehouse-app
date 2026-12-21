@@ -3,14 +3,19 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Layers, Upload, Lock, Unlock, RefreshCw, X, AlertTriangle, Search, PlusCircle, FileDown,
-  ChevronUp, ChevronDown, ChevronsUpDown, FileSpreadsheet,
+  ChevronUp, ChevronDown, ChevronsUpDown, FileSpreadsheet, FileText, List,
 } from 'lucide-react';
 import {
   fetchLedgerPeriod, fetchLatestLedgerPeriod, bulkInsertLedgerRows,
   closeLedgerPeriod, reopenLedgerPeriod, addLedgerAdjustment,
+  insertAuditLog, resolveAuditUserName,
 } from './lib/db';
 import { exportToExcel } from './lib/exportExcel';
 import { seedFromMasterCsv } from './lib/ledgerSeed';
+import { buildLedgerReportXlsxBlob } from './lib/ledgerReportXlsx';
+import { shareOrDownload } from './lib/reqSheetExport';
+import LedgerReportView from './LedgerReportView';
+import ReportSignersModal from './ReportSignersModal';
 import BackButton from './BackButton';
 import UploadSuccessModal from './UploadSuccessModal';
 import Toast from './Toast';
@@ -321,6 +326,12 @@ function AdjustModal({ open, period, onClose, onAdded, auth }) {
 // ────────────────────────────────────────────────────────────
 // StockLedgerApp
 // ────────────────────────────────────────────────────────────
+// ผู้ลงนามแบบรายงานส่งบัญชี — จำต่อเครื่อง (ดู ReportSignersModal)
+const SIGN_INFO_KEY = 'ledger_report_sign_info';
+function loadSignInfo() {
+  try { return JSON.parse(localStorage.getItem(SIGN_INFO_KEY)); } catch { return null; }
+}
+
 export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBack }) {
   const [period, setPeriod] = useState(null);
   const [status, setStatus] = useState(null);      // 'open' | 'closed' | null
@@ -334,6 +345,9 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [msg, setMsg] = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [successPopup, setSuccessPopup] = useState(null); // { message, fileName } — popup ยืนยันหลังนำเข้างวดเสร็จ
   const [dmsicOpen, setDmsicOpen] = useState(false); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
+  const [tab, setTab] = useState('report'); // 'report' = แบบรายงานส่งบัญชี (คิวข้อ 86) | 'lot' = ตาราง ledger ราย lot เดิม
+  const [exporting, setExporting] = useState(false);
+  const [signersModal, setSignersModal] = useState(null); // { report } = ส่งออกต่อหลังบันทึก · {} = แก้อย่างเดียว
 
   const isAdmin = auth?.role === 'admin';
 
@@ -451,6 +465,40 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
     exportToExcel(rows, LEDGER_EXCEL_COLS, `ทะเบียนคงคลัง ${periodLabel(period)}`, `ทะเบียนคงคลัง_${period}.xlsx`, auth);
   };
 
+  // แบบรายงานผลการตรวจสอบพัสดุ 2 ชีท (หน้าตาไฟล์ส่งบัญชี) — admin เท่านั้น
+  const handleReportExport = async (report, signInfo = loadSignInfo()) => {
+    if (!period || !isAdmin || exporting) return;
+    if (!signInfo) { setSignersModal({ report }); return; } // ครั้งแรกบนเครื่องนี้
+    setExporting(true);
+    try {
+      const { blob, fileName } = await buildLedgerReportXlsxBlob(report, period, signInfo);
+      const how = await shareOrDownload(blob, fileName);
+      if (how === 'cancelled') return;
+      await insertAuditLog({
+        action: 'export_excel', table_name: 'stock_ledger',
+        user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+        record_count: report.drug.lineCount + report.non.lineCount,
+        details: { file: fileName, period, report: 'ssj' },
+      });
+      setMsg({ text: `ส่งออก ${fileName} แล้ว — ตรวจตัวอย่างก่อนพิมพ์ (ช่องเซ็นอาจขึ้นหน้าใหม่)`, tone: 'success' });
+    } catch (e) {
+      setMsg({ text: 'ส่งออกแบบรายงานไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleSaveSigners = (info) => {
+    const { report } = signersModal;
+    let saved = true;
+    try { localStorage.setItem(SIGN_INFO_KEY, JSON.stringify(info)); } catch { saved = false; }
+    setSignersModal(null);
+    if (report) handleReportExport(report, info);
+    else setMsg(saved
+      ? { text: 'บันทึกผู้ลงนามในเครื่องนี้แล้ว', tone: 'success' }
+      : { text: 'เบราว์เซอร์นี้ไม่ยอมให้จำข้อมูล — ต้องกรอกตอนส่งออกทุกครั้ง', tone: 'error' });
+  };
+
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-800 font-sans text-slate-800 dark:text-slate-100 pb-20">
       {/* Title bar */}
@@ -474,7 +522,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
             <>
               {period && rows.length > 0 && (
                 <button onClick={handleExport} className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
-                  <FileDown size={14} /> ส่งบัญชี (Excel)
+                  <FileDown size={14} /> ส่งออกราย lot (Excel)
                 </button>
               )}
               <button onClick={() => setSeedOpen(true)} className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
@@ -527,6 +575,9 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
                   </span>
                   <button onClick={() => loadPeriod(period)} className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300" title="โหลดใหม่"><RefreshCw size={15} /></button>
                 </div>
+                {tab === 'report' ? (
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">ยอดตามแบบรายงานผลการตรวจสอบพัสดุที่ส่งบัญชี</p>
+                ) : (
                 <div className="flex gap-4 text-right flex-wrap justify-end">
                   <div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">เวชภัณฑ์ยา</p>
@@ -549,10 +600,30 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
                     <p className="text-base font-bold text-slate-800 dark:text-slate-100">{fmtBaht(tieOut.total)}</p>
                   </div>
                 </div>
+                )}
               </div>
             </div>
 
+            <div className="flex gap-1 border-b border-slate-200 dark:border-slate-700 overflow-x-auto" role="tablist">
+              {[
+                { key: 'report', label: 'แบบรายงานส่งบัญชี', Icon: FileText },
+                { key: 'lot', label: 'รายละเอียดราย lot', Icon: List, count: rows.length },
+              ].map(({ key, label, Icon, count }) => (
+                <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+                  className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 -mb-px border-b-2 text-sm font-semibold whitespace-nowrap transition-colors ${tab === key ? 'border-teal-600 text-teal-700 dark:text-teal-300' : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}`}>
+                  <Icon size={15} /> {label}
+                  {count != null && <span className="hidden sm:inline-flex ml-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-2 py-0.5 text-[11px] font-semibold tabular-nums">{fmtNum(count)} แถว</span>}
+                </button>
+              ))}
+            </div>
+
+            {tab === 'report' && (
+              <LedgerReportView rows={rows} period={period} loading={loading}
+                canExport={isAdmin} exporting={exporting} onExport={handleReportExport} onEditSigners={() => setSignersModal({})} />
+            )}
+
             {/* ตาราง ledger */}
+            {tab === 'lot' && (
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
               <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
                 <div className="relative max-w-sm">
@@ -602,6 +673,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
                 </table>
               </div>
             </div>
+            )}
           </>
         )}
       </div>
@@ -639,6 +711,10 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
         fileName={successPopup?.fileName}
         onClose={() => setSuccessPopup(null)}
       />
+      {signersModal && (
+        <ReportSignersModal info={loadSignInfo()} exportAfter={!!signersModal.report}
+          onClose={() => setSignersModal(null)} onSave={handleSaveSigners} />
+      )}
       <SeedModal open={seedOpen} onClose={() => setSeedOpen(false)} onSeeded={onSeeded} auth={auth} />
       {period && <DmsicReportModal open={dmsicOpen} onClose={() => setDmsicOpen(false)} auth={auth} defaultPeriod={period} onMessage={setMsg} />}
       <AdjustModal open={adjustOpen} period={period} onClose={() => setAdjustOpen(false)} onAdded={onAdjustAdded} auth={auth} />

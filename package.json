@@ -70,6 +70,7 @@
     "test:survey": "node src/lib/satisfactionSurvey.test.js",
     "test:reqedit": "node src/lib/reqEditRound.test.js",
     "test:dailysummary": "node src/lib/dailySummary.test.js",
+    "test:ledgerreport": "node src/lib/ledgerReport.test.js",
     "test:qtyunit": "node scripts/check-qty-unit.mjs"
   },
   "dependencies": {
