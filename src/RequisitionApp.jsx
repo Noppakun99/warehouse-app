@@ -18,7 +18,7 @@ import { awaitsSheetEntry } from './lib/onlineReqPlan';
 import { unitLabel, qtyWithUnit, parseUnitFactor, isPendingRow } from './lib/drugProfile';
 import { lineKey, duplicateAdded, splitEditRound, overBeforeSave, increasedOver, postCheckKeys, rollbackRound, editAuditDetails, packView } from './lib/reqEditRound';
 import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, PICK_REASONS, VERIFY_ISSUES, supplyKey, supplyStatusLines } from './lib/reqStaffView';
-import { rankDrugs, matchDrugQuery } from './lib/drugSearchText';
+import { rankDrugs, matchDrugQuery, compareDrugNames } from './lib/drugSearchText';
 import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispenseCheck';
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
 import { NEW_LOT_PREFIX, wantsNewLot, newLotReason, toggleNewLotNote, hasLaterLot, missingNewLotReason } from './lib/newLotRequest';
@@ -932,7 +932,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
 
   // ไม่สนช่องว่าง/จุด/ขีด + แยกคำ + คำเรียกอื่น (lib/drugSearchText.js — ชื่อในใบเบิกจริง ≠ ชื่อ Master)
   const filteredSuggestions = q.trim()
-    ? rankDrugs(drugNames.filter(n => n.reqType === reqType), q, 10)
+    ? rankDrugs(drugNames.filter(n => n.reqType === reqType), q, 30)
     : [];
 
   // ผลค้นหาเก่าที่ตอบกลับช้ากว่าคำค้นใหม่ต้องทิ้ง — ไม่งั้นการ์ดยาตัวก่อนค้าง คีย์เร็วแล้วจำนวนเข้ายาผิดตัว
@@ -1169,7 +1169,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
             </button>
           )}
           {showDropdown && filteredSuggestions.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-20 overflow-hidden">
+            <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-20 max-h-96 overflow-y-auto">
               {filteredSuggestions.map(({ name, type }) => (
                 <button key={name} onMouseDown={e => { e.preventDefault(); setQ(name); setShowDropdown(false); }}
                   className="w-full text-left px-4 py-3 text-base text-slate-700 dark:text-slate-200 hover:bg-[#F0F8FF] dark:hover:bg-slate-800 hover:text-[#1E90FF] transition-colors border-b border-slate-100 dark:border-slate-800 last:border-0">
@@ -1227,7 +1227,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
           .sort((a, b) => {
             const aOut = a.availableBase <= 0, bOut = b.availableBase <= 0;
             if (aOut !== bOut) return aOut ? 1 : -1;
-            return (a.name || '').localeCompare(b.name || '', 'th');
+            return compareDrugNames(a.name, b.name);
           })
           .map(drug => {
             const drugKey = drug.code + drug.name;

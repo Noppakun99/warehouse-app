@@ -3,7 +3,7 @@
 -- created_by_name / created_by_department = เจ้าหน้าที่ที่สร้างใบแทน + หน่วยงานของเจ้าหน้าที่ · NULL = หน่วยงานส่งเอง
 -- (department / requester_name ยังเป็นของหน่วยงานที่ได้ยาเหมือนเดิม)
 --
--- รันบน prod แล้ว 21/12/2569 ผ่าน MCP (user อนุญาต): 2 คอลัมน์ + ฟังก์ชัน · ส่วนใส่ย้อนหลังท้ายไฟล์ยังไม่รัน
+-- รันบน prod แล้ว 21/12/2569 ผ่าน MCP (user อนุญาต): 2 คอลัมน์ + ฟังก์ชัน + ใส่ย้อนหลัง 2 ใบ
 -- รันซ้ำได้ · ฟังก์ชัน = ฉบับ requisition_entry_pack_migration.sql + 2 คอลัมน์ (เทียบกับฉบับบน DB จริงแล้ว 21/12/2569)
 -- ============================================================
 
@@ -44,7 +44,7 @@ GRANT EXECUTE ON FUNCTION public.submit_requisition(jsonb, jsonb) TO anon, authe
 
 NOTIFY pgrst, 'reload schema';
 
--- ===== ใส่ย้อนหลัง — ยังไม่รัน รอ user อนุญาต (แก้ใบเดิม) =====
+-- ===== ใส่ย้อนหลัง — รันแล้ว 21/12/2569 (user อนุญาต) ได้ 2 ใบ ไม่ต้องรันซ้ำ =====
 -- ใบเก่าที่เบิกแทน: ชื่อคนกดอยู่ใน audit (on_behalf_of) — เฉพาะที่คนกดเป็นเจ้าหน้าที่/แอดมิน (21/12/2569 = 2 ใบ)
 -- UPDATE public.requisitions r
 -- SET created_by_name = a.user_name, created_by_department = u.department

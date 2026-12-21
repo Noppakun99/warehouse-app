@@ -4,7 +4,8 @@
 // pure module — ไม่ import supabase (golden test: npm run test:drugsearch)
 
 // ตัวพิมพ์เล็ก + ตัดช่องว่าง . , - ( ) / + — "N.S.S" = "nss", "D-5-S/3" = "d5s3"
-export const normDrugText = (s) => String(s ?? '').toLowerCase().normalize('NFC').replace(/[\s.,\-()/+]+/g, '')
+// ซิป = ซิบ: Master สะกด "ถุงซิบ" คนพิมพ์ "ถุงซิป" ไม่เจอเลย (ใบประเมินห้องยา G บย.70/0148 · 21/12/2569) — แก้ที่นี่ไม่ใช่ DRUG_SYNONYMS เพราะพิมพ์ติดกันได้ ("ถุงซิปใส")
+export const normDrugText = (s) => String(s ?? '').toLowerCase().normalize('NFC').replace(/[\s.,\-()/+]+/g, '').replace(/ซิป/g, 'ซิบ')
 
 // คำเรียกอื่น → คำที่อยู่ในชื่อ Master (key/value ผ่าน normDrugText แล้ว) · ระดับคำ ไม่ใช่รหัส: 1 คำได้หลายรหัส
 // เจอคำที่ผู้เบิกค้นไม่ติดให้เติมที่นี่ + เติมเคสใน drugSearchText.test.js
@@ -42,6 +43,18 @@ export function matchDrugQuery(name, code, q) {
   return hay.startsWith(toks[0]) ? 2 : 3
 }
 
+// เทียบชื่อยาสำหรับเรียง: ตัวเลขเทียบเป็นจำนวน (6X8 ก่อน 10X15 · 5mg ก่อน 10mg) · ไม่สนช่องว่าง ("ถุงซิบ ใส" = "ถุงซิบใส")
+// ห้ามใช้ localeCompare { numeric: true } — แยกทศนิยมเป็นเลข 2 ตัว 0.1% จะมาก่อน 0.02%
+const nameParts = (s) => String(s ?? '').replace(/\s+/g, '').split(/(\d+(?:\.\d+)?)/)
+export function compareDrugNames(a, b) {
+  const x = nameParts(a), y = nameParts(b)
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = i % 2 ? Number(x[i]) - Number(y[i]) : x[i].localeCompare(y[i], 'th')
+    if (d) return d
+  }
+  return x.length - y.length
+}
+
 // list = [{ name, code, ... }] → รายการที่ตรง เรียงตามคะแนนแล้วชื่อ
 export function rankDrugs(list = [], q, limit = Infinity) {
   const out = []
@@ -49,6 +62,6 @@ export function rankDrugs(list = [], q, limit = Infinity) {
     const score = matchDrugQuery(d.name, d.code, q)
     if (score >= 0) out.push({ d, score })
   }
-  out.sort((a, b) => (a.score - b.score) || String(a.d.name).localeCompare(String(b.d.name), 'th'))
+  out.sort((a, b) => (a.score - b.score) || compareDrugNames(a.d.name, b.d.name))
   return out.slice(0, limit).map(x => x.d)
 }

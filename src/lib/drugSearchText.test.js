@@ -2,7 +2,7 @@
 // รัน: node src/lib/drugSearchText.test.js
 // คำค้น = คำที่เขียนจริงในรูปใบเบิก (ตรวจ 13/11/2569) · ชื่อยา = ชื่อจริงใน Master ณ วันเดียวกัน
 
-import { normDrugText, matchDrugQuery, rankDrugs } from './drugSearchText.js';
+import { normDrugText, matchDrugQuery, rankDrugs, compareDrugNames } from './drugSearchText.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -80,6 +80,23 @@ ok(matchDrugQuery('Folicacid 5mg', '1000135', '1000135') === 0, 'รหัสต
 ok(hits('amox').length === 0, 'คำที่ไม่มีในรายการ → ไม่เจอ');
 ok(hits('   ').length === 0, 'คำค้นว่าง → ไม่เจอ');
 ok(rankDrugs(MASTER, 'acetaminophen', 1).length === 1, 'limit ใช้ได้');
+
+console.log('\n=== ถุงซิบ (ใบประเมินห้องยา G 18/12/2569) ===');
+const BAGS = [
+  N('S012', 'ถุงซิบ ชา ขนาด 13X20ซม.'), N('S004', 'ถุงซิบ ใส ขนาด 13X20ซม.'), N('S010', 'ถุงซิบชา ขนาด 6X8ซม.'), N('S011', 'ถุงซิบชา ขนาด 9X13ซม.'),
+  N('S016', 'ถุงซิบสีแดง ขนาด 10X15ซม.'), N('S007', 'ถุงซิบใส ขนาด 10X15ซม.'), N('S021', 'ถุงซิบใส ขนาด 10X20ซม.'), N('S008', 'ถุงซิบใส ขนาด 15X23ซม.'),
+  N('S009', 'ถุงซิบใส ขนาด 20X30ซม.'), N('S006', 'ถุงซิบใส ขนาด 6X8ซม.'), N('S003', 'ถุงซิบใส ขนาด 9X13ซม.'),
+];
+const bagCodes = (q) => rankDrugs(BAGS, q).map(d => d.code).join(' ');
+const ALL_BAGS = 'S010 S011 S012 S016 S006 S003 S007 S021 S004 S008 S009';
+ok(bagCodes('ถุงซิบ') === ALL_BAGS, 'ถุงซิบ: จัดกลุ่มสี แล้วเล็กไปใหญ่', bagCodes('ถุงซิบ'));
+ok(bagCodes('ถุงซิป') === ALL_BAGS && bagCodes('ซิป').split(' ').length === 11, 'สะกด ซิป เจอเท่า ซิบ', bagCodes('ถุงซิป'));
+ok(bagCodes('ถุงซิปใส') === 'S006 S003 S007 S021 S004 S008 S009', 'ถุงซิปใส พิมพ์ติดกัน', bagCodes('ถุงซิปใส'));
+const sorted = (...n) => [...n].sort(compareDrugNames).join(' | ');
+ok(sorted('Amlodipine 10mg', 'Amlodipine 5mg') === 'Amlodipine 5mg | Amlodipine 10mg', '5mg ก่อน 10mg');
+ok(sorted('Triam 0.1%cream', 'Triam 0.02%cream') === 'Triam 0.02%cream | Triam 0.1%cream', 'ทศนิยม 0.02 ก่อน 0.1');
+ok(sorted('Digoxin 0.5mg', 'Digoxin 0.25mg') === 'Digoxin 0.25mg | Digoxin 0.5mg', 'ทศนิยม 0.25 ก่อน 0.5');
+ok(compareDrugNames(null, undefined) === 0 && compareDrugNames('', 'ก') < 0, 'ชื่อว่างไม่พัง');
 
 console.log(`\nผ่าน ${pass} / ${pass + fail}`);
 if (fail) { console.log(fails.join('\n')); process.exit(1); }
