@@ -262,6 +262,7 @@ const ACTION_LABELS = {
   add_ledger_adjustment:        { label: 'เพิ่มแถวปรับยอดคงคลัง',     color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   // ── รายงาน 5 แฟ้ม DMSIC (ADR-0031) ──
   import_drug_tpu_map:          { label: 'นำเข้า TPU ของยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
+  import_drug_images:           { label: 'นำเข้ารูปยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   import_vendor_tax_id:         { label: 'นำเข้าเลขภาษีบริษัท',       color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   delete_vendor_tax_id:         { label: 'ถอนเลขภาษีบริษัท',         color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
   delete_drug_tpu_map:          { label: 'ถอน TPU ของยา',            color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },

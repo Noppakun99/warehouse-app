@@ -3369,7 +3369,7 @@ export async function fetchDrugProfile(drugCode) {
   const rateFrom = isoMonthsAgo(4)
   const rateTo = isoPrevMonthEnd()
 
-  const [rows, receiveRows, cfgRes, uploadMeta, dispenseRows, monthly, purchaseRequests] = await Promise.all([
+  const [rows, receiveRows, cfgRes, uploadMeta, dispenseRows, monthly, purchaseRequests, images] = await Promise.all([
     // ลำดับ location เดียวกับ fetchAllInventoryRows → หน่วยสำรอง (ไม่มีบิลซื้อ) ตรงกับโมดอลรายการยาในคลัง
     pageAll(() => supabase.from('inventory')
       .select('code, name, type, unit, lot, exp, qty, location, main_log, invoice, safety_stock, receive_status, case_size, case_word, case_unit')
@@ -3388,6 +3388,9 @@ export async function fetchDrugProfile(drugCode) {
     fetchMonthlyDispenseUsage(rateFrom, rateTo, { code }),
     // ป้าย "แจ้งซื้อแล้ว x วัน" — โหลดล้ม = ไม่มีป้าย บัตรยายังเปิดได้
     supabase.from('purchase_request').select('code, notified_on, status, reason, note').eq('code', code)
+      .then(({ data, error }) => (error ? [] : data || [])),
+    // รูปยา — โหลดล้ม = ไม่มีรูป บัตรยายังเปิดได้
+    supabase.from('drug_image').select('id, brand, company, path').eq('drug_code', code).order('sort').order('id')
       .then(({ data, error }) => (error ? [] : data || [])),
   ])
   if (!rows.length) return null
@@ -3427,7 +3430,8 @@ export async function fetchDrugProfile(drugCode) {
     companyBillPolicies: latestPolicyByCompany(billPolicyRows),
   })
   const purchaseRequest = pendingRequestFor(purchaseRequests, purchaseDatesByCode(receiveRows)[code] || [])
-  return profile && { ...profile, returnPolicyError, purchaseRequest, inventoryUpdatedAt: uploadMeta?.inventory?.updated_at || null }
+  const drugImages = images.map(i => ({ ...i, url: supabase.storage.from('drug-images').getPublicUrl(i.path).data.publicUrl }))
+  return profile && { ...profile, images: drugImages, returnPolicyError, purchaseRequest, inventoryUpdatedAt: uploadMeta?.inventory?.updated_at || null }
 }
 
 // หน้า "ค้นยา · สรุปรับ-เบิก" (ReorderApp) — หลายรหัสในรอบเดียว: query ละตารางด้วย .in() แล้วจับกลุ่มต่อรหัส

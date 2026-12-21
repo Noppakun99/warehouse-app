@@ -11,6 +11,7 @@ import {
   ChevronRight, Copy, Check,
 } from 'lucide-react';
 import { fetchDrugProfile } from './lib/db';
+import DrugImages from './DrugImages';
 import { parseExpDate, packUnitLabel, packWord, returnPolicyLabel, policySourceNote, unitLabel, parseUnitFactor } from './lib/drugProfile';
 import { caseOfLots, caseLine, caseBreakdown } from './lib/reqType';
 import { drugCardLineText } from './lib/usageReport';
@@ -429,6 +430,8 @@ export default function DrugProfileModal({ code, isStaff, onClose, onOpenStockCa
                   )}
                   {p.unitNote && <UnitNote note={p.unitNote} />}
                 </div>
+
+                {p.images.length > 0 && <DrugImages key={code} images={p.images} />}
 
                 {chips.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
