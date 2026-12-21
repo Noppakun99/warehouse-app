@@ -5,7 +5,8 @@
 # เปิดไฟล์แบบอ่านอย่างเดียว ไม่ Save · ใช้สำเนาใน scratchpad ได้ (ไฟล์ใน OneDrive เปิด ReadOnly ก็ได้)
 # ไฟล์นี้ต้องเซฟเป็น UTF-8 with BOM (PowerShell 5.1 อ่าน path ภาษาไทย)
 #   -Extra    = "รหัส|ชื่อยา|หน่วย|หมายเหตุ ; …" รายการ "ได้ยาไปแล้ว" (ผู้เบิกใส่ 0 · ไม่ลงชีท) ต่อท้ายตารางใต้หัวข้อของตัวเอง — online-req.mjs --plan พิมพ์ค่านี้ให้ต่อใบ
-param([string]$StockPath, [string]$LogPath, [string]$Out, [string]$Rows, [string]$Sig, [string]$Title, [switch]$SortLog, [string]$Extra)
+#   -SetQty   = "แถวชีท|จำนวน|หมายเหตุ ; …" ใบแยกยาฝาก: แก้จำนวน/หมายเหตุเฉพาะบนใบพิมพ์ ชีทไม่เปลี่ยน (หมายเหตุว่าง = ใช้ของชีท) — เรียกผ่าน .claude/skills/dispense-entry/scripts/deposit_split.py
+param([string]$StockPath, [string]$LogPath, [string]$Out, [string]$Rows, [string]$Sig, [string]$Title, [switch]$SortLog, [string]$Extra, [string]$SetQty)
 $RowList = @($Rows -split ',' | ForEach-Object { [int]$_ })
 $ErrorActionPreference = 'Stop'
 $log = New-Object System.Collections.Generic.List[string]
@@ -36,6 +37,15 @@ try {
   Invoke-Retry { $null = $ws.Range('B6:Q6').Copy($ns.Range('A1')) } 'copy header'
   $dr = 2
   foreach ($rr in $RowList) { Invoke-Retry { $null = $ws.Range("B${rr}:Q$rr").Copy($ns.Range("A$dr")) } "copy row $rr"; $dr++ }
+  foreach ($e in @($SetQty -split ' ; ' | Where-Object { $_.Trim() -ne '' })) {
+    $f = @($e -split '\|' | ForEach-Object { [string]$_.Trim() }); if ($f.Count -ne 3) { throw "bad -SetQty item (need แถว|จำนวน|หมายเหตุ): $e" }
+    $ix = [array]::IndexOf($RowList, [int]$f[0]); if ($ix -lt 0) { throw "SetQty row not in list: $e" }
+    # คงเหลือหลังจ่าย (N) เป็นสูตรที่อิงจำนวน → แช่ค่าจากชีทไว้ ไม่งั้นเปลี่ยนตามจำนวนที่แยก
+    $k = $ix + 2; [double]$after = $ws.Range("O$($f[0])").Value2
+    $ns.Range("M$k").Value2 = [double]$f[1]; $ns.Range("N$k").Value2 = $after
+    if ($f[2]) { $ns.Range("P$k").Value2 = [string]$f[2] }
+    Say "set row $($f[0]): qty $($f[1])"
+  }
   # ตัวควบคุมบนชีท (cboSearch ช่องค้นหาของแมโคร) ค้างทับแถวที่พิมพ์ → Range.Copy พามาด้วยแล้วทับข้อมูลใน PDF (บย.70/0080 18/11/2569) · ลบทุก shape ยกเว้น comment
   $gone = @(); for ($k = $ns.Shapes.Count; $k -ge 1; $k--) { $sh = $ns.Shapes.Item($k); if ($sh.Type -ne 4) { $gone += $sh.Name; $sh.Delete() } }
   if ($gone.Count) { Say ("removed shapes: " + ($gone -join ', ')) }
