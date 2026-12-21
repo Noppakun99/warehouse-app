@@ -1,7 +1,7 @@
 // แบบรายงานผลการตรวจสอบพัสดุ (.xlsx 2 ชีท) จาก buildLedgerReport — หน้าตาตามไฟล์ส่งบัญชีจริง พ.ย.69
 // คืน Blob อย่างเดียว (ไม่ import db/supabase) → ทดสอบใน node ได้ · exceljs โหลดตอนกดปุ่ม
 // ไม่มีรูปกรรมการใน footer ทุกหน้าแบบฉบับพิมพ์ส่งจริง (exceljs ใส่รูปใน footer ไม่ได้) — ช่องเซ็นท้ายตารางหน้าสุดท้ายเท่านั้น
-import { REPORT_META, reportHeader, normalizeSignInfo, orDots } from './ledgerReport.js';
+import { REPORT_META, REPORT_COLORS, reportHeader, normalizeSignInfo, orDots } from './ledgerReport.js';
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -13,6 +13,9 @@ const FMT_QTY_DEC = '#,##0.00;\\-#,##0.00;"-"';
 const FMT_PRICE = '#,##0.00##';
 const FMT_VALUE = '#,##0.00;\\-#,##0.00;"-"';
 const THIN = { style: 'thin' };
+const argb = (hex) => ({ argb: `FF${hex.toUpperCase()}` });
+const solid = (hex) => ({ type: 'pattern', pattern: 'solid', fgColor: argb(hex) });
+const VALUE_COLS = 'GJMO'; // ช่องมูลค่า (1)–(4)
 
 // หัวตาราง 3 แถว (E–O) · ขนาด 14 = ช่องจำนวนที่แคบ
 const HEAD_ROWS = [
@@ -36,17 +39,17 @@ const isInt = (x) => Math.abs(x - Math.round(x)) < 1e-9;
 function fillSheet(ws, sheetKey, part, h, signers) {
   COLS.forEach(c => { ws.getColumn(c).width = WIDTHS[c]; });
   if (sheetKey === 'drug') ws.getColumn('E').width = 13.86; // ไฟล์จริง: ชีทยา E กว้างกว่าชีทมิใช่ยา
-  const font = (size, bold = false) => ({ name: FONT, size, bold });
+  const font = (size, bold = false, color = null) => ({ name: FONT, size, bold, ...(color ? { color: argb(color) } : {}) });
 
   ws.getRow(1).height = 25.5;
   ws.getCell('K1').value = REPORT_META.docNo;
-  ws.getCell('K1').font = { name: 'Tahoma', size: 20, bold: true };
+  ws.getCell('K1').font = { name: 'Tahoma', size: 20, bold: true, color: argb(REPORT_COLORS.doc) };
   ws.getCell('K1').alignment = { horizontal: 'left' };
   [[2, h.title, 18, 42.75], [3, h.orgLine, 16, 34.5], [5, h.typeLine(sheetKey), 16, 21]].forEach(([r, text, size, ht]) => {
     ws.mergeCells(`B${r}:O${r}`);
     const cell = ws.getCell(`B${r}`);
     cell.value = text;
-    cell.font = font(size, true);
+    cell.font = font(size, true, r === 5 ? null : REPORT_COLORS.title);
     cell.alignment = { horizontal: 'center' };
     ws.getRow(r).height = ht;
   });
@@ -58,7 +61,7 @@ function fillSheet(ws, sheetKey, part, h, signers) {
     'BCDEFGHIJKLMNO'.split('').forEach(c => {
       const cell = ws.getCell(`${c}${r}`);
       if (vals[c] != null) cell.value = vals[c];
-      cell.font = font(SMALL_HEAD[r].includes(c) ? 14 : 16, true);
+      cell.font = font(SMALL_HEAD[r].includes(c) ? 14 : 16, true, r === 7 && 'GJM'.includes(c) ? REPORT_COLORS.headRed : null);
       cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: c === 'C' || c === 'F' };
       cell.border = { left: THIN, right: THIN, ...(r === 6 ? { top: THIN } : {}), ...(r === 8 ? { bottom: THIN } : {}) };
     });
@@ -94,7 +97,7 @@ function fillSheet(ws, sheetKey, part, h, signers) {
       if (c === 'C' || c === 'D') al.wrapText = true;
       if ('EHKN'.includes(c)) { al.horizontal = 'right'; cell.numFmt = isInt(vals[c]) ? FMT_QTY : FMT_QTY_DEC; }
       if ('FIL'.includes(c)) cell.numFmt = FMT_PRICE;
-      if ('GJMO'.includes(c)) cell.numFmt = FMT_VALUE;
+      if (VALUE_COLS.includes(c)) { cell.numFmt = FMT_VALUE; cell.fill = solid(REPORT_COLORS.value); }
       cell.alignment = al;
     });
     r++;
@@ -108,8 +111,7 @@ function fillSheet(ws, sheetKey, part, h, signers) {
     const cell = tot.getCell(c);
     cell.font = font(16, true);
     cell.border = { top: THIN, left: THIN, right: THIN, bottom: THIN };
-    if ('GJMO'.includes(c)) cell.numFmt = FMT_VALUE;
-    else cell.alignment = { horizontal: 'center' };
+    if (VALUE_COLS.includes(c)) { cell.numFmt = FMT_VALUE; cell.fill = solid(REPORT_COLORS.total); } else cell.alignment = { horizontal: 'center' };
   });
   tot.getCell('B').value = `ยอดรวมสุทธิ (${part.lineCount} บรรทัด · ${part.codeCount} รายการ)`;
   const t = part.totals;

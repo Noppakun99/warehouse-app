@@ -1,7 +1,7 @@
 // แบบรายงานผลการตรวจสอบพัสดุ แบบพิมพ์/PDF (คู่กับ ledgerReportXlsx.js) — หน้าตาตามฉบับ PDF ที่ส่งบัญชีจริง พ.ย.69
 // ต่างจาก Excel ที่ส่งออก: กรรมการ 3 คนเซ็นท้ายกระดาษทุกหน้า ยกเว้นหน้าสุดท้ายของแต่ละชุดที่มีช่องเซ็นครบ 7 คน
 // pure — คืน HTML ส่งเข้า openPrintView
-import { REPORT_META, reportHeader, normalizeSignInfo, orDots } from './ledgerReport.js';
+import { REPORT_META, REPORT_COLORS as CL, reportHeader, normalizeSignInfo, orDots } from './ledgerReport.js';
 import { buildPaginatedHtml, escHtml as esc } from './paginatedPrint.js';
 
 // ความกว้างคอลัมน์ (มม. — รวม 277 = A4 แนวนอนหักขอบ) · รหัส 8 ตัวต้องอยู่บรรทัดเดียว ไม่งั้นแถวสูงเท่าตัว ได้แค่ 15 แถว/หน้า
@@ -10,14 +10,14 @@ const TOTAL_W = WIDTHS.reduce((a, b) => a + b, 0);
 
 const CSS = `
 body { font-size: 14px; }
-.doc { text-align: right; font-family: Tahoma, sans-serif; font-size: 19px; font-weight: 700; color: #0070c0; padding-right: 32mm; }
+.doc { text-align: right; font-family: Tahoma, sans-serif; font-size: 19px; font-weight: 700; color: #${CL.doc}; padding-right: 32mm; }
 .h1, .h2, .h3 { text-align: center; font-weight: 700; }
-.h1 { font-size: 16px; color: #1f1fc4; } .h2 { font-size: 14.5px; color: #1f1fc4; margin: 3px 0; } .h3 { font-size: 14px; }
+.h1 { font-size: 16px; color: #${CL.title}; } .h2 { font-size: 14.5px; color: #${CL.title}; margin: 3px 0; } .h3 { font-size: 14px; }
 table.grid th { background: #fff; font-size: 12.5px; padding: 1px 2px; line-height: 1.3; vertical-align: top; }
-table.grid th.m { vertical-align: middle; } table.grid th.s { font-size: 11px; } table.grid th b { color: #e00000; font-weight: 700; }
+table.grid th.m { vertical-align: middle; } table.grid th.s { font-size: 11px; } table.grid th b { color: #${CL.headRed}; font-weight: 700; }
 table.grid td { font-size: 12px; padding: 1px 3px; vertical-align: middle; }
 table.grid td.r, table.grid td.k { white-space: nowrap; overflow-wrap: normal; }
-table.grid td.v { background: #ddebf7; } table.grid tr.tot td { font-weight: 700; } table.grid tr.tot td.v { background: #ffe699; }
+table.grid td.v { background: #${CL.value}; } table.grid tr.tot td { font-weight: 700; } table.grid tr.tot td.v { background: #${CL.total}; }
 * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .psign { flex: none; display: flex; justify-content: space-between; padding: 7mm 2mm 0; font-size: 13px; }
 .sg { display: grid; grid-template-columns: auto auto; column-gap: 2mm; line-height: 1.55; font-size: 13px; }

@@ -9,6 +9,9 @@ const EXCLUDED_DRUG_TYPE = 'Herb_สสจ';
 // มูลค่า (1) ยกมา (2) จัดซื้อ (3) ใช้ไป (4) คงเหลือ
 export const VALUE_KEYS = ['carry_in_value', 'in_value', 'out_value', 'closing_value'];
 
+// สีตามฉบับส่งจริง — ใช้ร่วมกันทั้งไฟล์ Excel และฉบับพิมพ์/PDF
+export const REPORT_COLORS = { doc: '0070c0', title: '1f1fc4', headRed: 'e00000', value: 'ddebf7', total: 'ffe699' };
+
 export const REPORT_META = {
   org: 'โรงพยาบาลประชาธิปัตย์',
   docNo: 'เอกสารหมายเลข 1',
