@@ -103,6 +103,7 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 ## Skills (`.claude/skills/`)
 
 คำอธิบายทุกตัวมีในรายการ skill ของระบบอยู่แล้ว ที่นี่เก็บเฉพาะข้อบังคับ:
+- `/daily-check` — **ทำทุกวัน session แรกของวัน** หรือ user สั่ง "script งานประจำวัน / เช็คครบ": check-complete → ไลน์ → LINE OA → ระบบจัดซื้อ → ยาใกล้หมดอายุแยกกลุ่ม (user สั่ง 21/12/2569)
 - `/excel-com` — **โหลดก่อนเขียน `.xlsm`/`.xlsx` ของคลังทุกครั้ง**
 - `/dispense-entry` · `/bill-entry` — โหลดก่อนอ่านรูปใบเบิก/บิล
 - `/month-rollover-traps` — โหลดคู่กับ `/upgrade-month-v3`
