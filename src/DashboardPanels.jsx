@@ -24,7 +24,8 @@ import {
 } from './lib/formularyChange';
 import ConfirmModal from './ConfirmModal';
 import { RecvPickupSection } from './PickupFields';
-import { normalizePickup, hasPickup } from './lib/reqPickup';
+import { normalizePickup, hasPickup, pickupStage, pickupHeadline } from './lib/reqPickup';
+import { PickupHandoffBlock, PickupPersonModal, CancelPickupModal } from './PickupHandoff';
 import Toast from './Toast';
 
 // ── สี/ไอคอนต่อรายการในคิว ────────────────────────────────────────────
@@ -1335,6 +1336,9 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null); // { tone, text } — popup แจ้งผล (Toast)
   const [pickup, setPickup] = useState({ on: false, name: '', department: '' }); // "มีคนอื่นมารับแทน"
+  const [pickReq, setPickReq] = useState(null);     // โมดอลเลือกคนรับแทน (คิวข้อ 88)
+  const [cancelReq, setCancelReq] = useState(null); // ยกเลิกคนรับแทน
+  const [reloadKey, setReloadKey] = useState(0);
   const department = auth?.department;
   const receiver = (auth?.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : (auth?.username || '');
 
@@ -1347,12 +1351,14 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
     load();
     const stop = subscribeRequisitionChanges(`dept-req-status-${auth?.id ?? 'x'}`, load);
     return () => { alive = false; stop(); };
-  }, [department, auth?.id, onLoaded]);
+  }, [department, auth?.id, onLoaded, reloadKey]);
 
   const toast = <Toast message={msg?.text} tone={msg?.tone} onClose={() => setMsg(null)} />;
   if (!list.length) return msg ? toast : null;
 
-  const toReceive = list.filter(needsReceiveConfirm).length;
+  const handoffDone = (m) => { setMsg(m); setPickReq(null); setCancelReq(null); setReloadKey(k => k + 1); };
+  const toReceive = list.filter(r => needsReceiveConfirm(r) && pickupStage(r) !== 'assigned').length;
+  const waitingPicker = list.filter(r => needsReceiveConfirm(r) && pickupStage(r) === 'assigned').length;
   const confirm = async () => {
     const req = confirmReq;
     setSaving(true);
@@ -1378,6 +1384,9 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
         {toReceive > 0 && (
           <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 whitespace-nowrap">รอกดรับ {fmtNum(toReceive)} ใบ</span>
         )}
+        {waitingPicker > 0 && (
+          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 whitespace-nowrap">รอคนรับ {fmtNum(waitingPicker)} ใบ</span>
+        )}
         <button type="button" onClick={onOpenHistory}
           className="text-sm text-sky-600 dark:text-sky-300 hover:underline underline-offset-2 font-semibold inline-flex items-center gap-0.5 shrink-0">
           ประวัติการเบิก <ArrowRight size={13} />
@@ -1390,26 +1399,31 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
         {list.map(req => {
           const now = requesterStepIndex(req);
           const due = needsReceiveConfirm(req);
+          const waiting = due && pickupStage(req) === 'assigned'; // รอคนรับแทนกดรับของ (คิวข้อ 88)
           const typeLabel = reqTypeLabel(req.req_type);
+          const boxCls = waiting ? 'border-amber-300 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20'
+            : due ? 'border-teal-300 dark:border-teal-800/60 bg-teal-50/60 dark:bg-teal-950/20' : 'border-slate-200 dark:border-slate-700';
+          const headCls = waiting ? 'text-amber-800 dark:text-amber-200' : due ? 'text-teal-800 dark:text-teal-200' : 'text-slate-800 dark:text-slate-100';
+          const nowCls = waiting ? 'border-amber-500 text-amber-700 dark:text-amber-300 font-semibold'
+            : due ? 'border-teal-500 text-teal-700 dark:text-teal-300 font-semibold' : 'border-[#1E90FF] text-[#1E90FF] dark:text-blue-300 font-semibold';
           return (
-            <li key={req.id} className={`rounded-xl border p-3 ${due ? 'border-teal-300 dark:border-teal-800/60 bg-teal-50/60 dark:bg-teal-950/20' : 'border-slate-200 dark:border-slate-700'}`}>
-              <p className={`text-sm font-semibold ${due ? 'text-teal-800 dark:text-teal-200' : 'text-slate-800 dark:text-slate-100'}`}>{requesterHeadline(req)}</p>
+            <li key={req.id} className={`rounded-xl border p-3 ${boxCls}`}>
+              <p className={`text-sm font-semibold ${headCls}`}>{(due && pickupHeadline(req)) || requesterHeadline(req)}</p>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 break-words">
                 <span className="font-mono">{req.req_number}</span>
                 {typeLabel ? ` · ใบเบิก${typeLabel}` : ''} · <span className="tabular-nums">{fmtNum(req.item_count)}</span> รายการ · ส่ง {fmtDraftAt(req.created_at)}{req.requester_name ? ` · ${req.requester_name}` : ''}
               </p>
               <ol className="mt-2 grid grid-cols-5 gap-1" aria-label={`ขั้นของใบ ${req.req_number}`}>
                 {REQUESTER_STEPS.map((s, i) => (
-                  <li key={s} className={`pt-1 border-t-4 text-[11px] leading-tight min-w-0 ${i < now ? 'border-emerald-500 text-slate-600 dark:text-slate-300' : i === now ? (due ? 'border-teal-500 text-teal-700 dark:text-teal-300 font-semibold' : 'border-[#1E90FF] text-[#1E90FF] dark:text-blue-300 font-semibold') : 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'}`}>
+                  <li key={s} className={`pt-1 border-t-4 text-[11px] leading-tight min-w-0 ${i < now ? 'border-emerald-500 text-slate-600 dark:text-slate-300' : i === now ? nowCls : 'border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'}`}>
                     {s}
                   </li>
                 ))}
               </ol>
               {due && (
-                <button type="button" onClick={() => { setPickup({ on: false, name: '', department: '' }); setConfirmReq(req); }}
-                  className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white transition-colors">
-                  <CircleCheck size={15} /> ได้รับยาแล้ว
-                </button>
+                <PickupHandoffBlock req={req}
+                  onReceive={r => { setPickup({ on: false, name: '', department: '' }); setConfirmReq(r); }}
+                  onPick={setPickReq} onCancelPick={setCancelReq} />
               )}
             </li>
           );
@@ -1418,7 +1432,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
 
       <ConfirmModal
         open={!!confirmReq}
-        title="ยืนยันได้รับยาแล้ว?"
+        title={pickupStage(confirmReq) === 'picked' ? 'ยืนยันรับยาถูกต้อง?' : 'ยืนยันได้รับยาแล้ว?'}
         message={confirmReq ? `${confirmReq.req_number} · ${fmtNum(confirmReq.item_count)} รายการ` : ''}
         detail={`ผู้ยืนยัน: ${receiver} — ตรวจของครบตามใบแล้วจึงกดยืนยัน`}
         confirmText="ยืนยันรับยาแล้ว"
@@ -1430,6 +1444,8 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
       >
         <RecvPickupSection req={confirmReq} value={pickup} onChange={setPickup} />
       </ConfirmModal>
+      <PickupPersonModal req={pickReq} auth={auth} onClose={() => setPickReq(null)} onDone={handoffDone} />
+      <CancelPickupModal req={cancelReq} auth={auth} onClose={() => setCancelReq(null)} onDone={handoffDone} />
     </section>
   );
 }

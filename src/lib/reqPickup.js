@@ -29,3 +29,26 @@ export function formatPickup(req) {
   const n = clean(req.pickup_name);
   return isCrossDeptPickup(req) ? `${n} (${clean(req.pickup_department)})` : n;
 }
+
+// ส่งต่อการรับยาให้คนรับ (คิวข้อ 88) — ผู้เบิกเลือกคนรับจากบัญชีในแอป
+// none = ยังไม่เลือกคนรับ · assigned = รอคนรับกด "รับของแล้ว" · picked = คนรับรับแล้ว รอผู้เบิกยืนยัน
+export function pickupStage(req) {
+  if (!req?.pickup_user_id) return 'none';
+  return req.pickup_confirmed_at ? 'picked' : 'assigned';
+}
+
+// "21/12/2569 10:05" · ว่าง/อ่านไม่ได้ = ''
+export function fmtPickupAt(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear() + 543} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// หัวข้อใบที่จ่ายแล้วตามขั้นส่งต่อ · none = '' (ใช้หัวข้อเดิมของหน้านั้น)
+export function pickupHeadline(req) {
+  const stage = pickupStage(req);
+  if (stage === 'assigned') return `รอ ${formatPickup(req)} กดรับของจากคลัง`;
+  if (stage === 'picked') return `${formatPickup(req)} รับของแล้ว — ตรวจของแล้วยืนยัน`;
+  return '';
+}

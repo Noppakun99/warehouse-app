@@ -27,6 +27,8 @@ const NOTIF_LABELS = {
   dispense_requisition:         { label: 'จ่ายยา',                color: 'text-emerald-600',dot: 'bg-emerald-400'},
   received_requisition:         { label: 'หน่วยงานรับยา',        color: 'text-teal-600',   dot: 'bg-teal-400'  },
   record_pickup_requisition:    { label: 'บันทึกผู้มารับยา',     color: 'text-teal-600',   dot: 'bg-teal-400'  },
+  assign_pickup_requisition:    { label: 'ให้รับยาแทน',          color: 'text-teal-600',   dot: 'bg-teal-400'  },
+  confirm_pickup_requisition:   { label: 'รับยาแทนแล้ว',         color: 'text-teal-600',   dot: 'bg-teal-400'  },
   // ── Receive / Dispense / Return ──
   insert_return:                { label: 'ส่งคำขอคืนยา',         color: 'text-blue-600',   dot: 'bg-blue-400'  },
   confirm_return:               { label: 'ยืนยันรับคืนยา',        color: 'text-emerald-600',dot: 'bg-emerald-400'},
@@ -93,7 +95,8 @@ const NOTIF_LABELS = {
 
 const NOTIFY_ACTIONS = Object.keys(NOTIF_LABELS);
 
-function notifMessage(n) {
+// me = auth.id ของผู้ดู — ข้อความ "ให้คุณรับยาแทน" (คิวข้อ 88)
+function notifMessage(n, me = null) {
   const who = n.user_name && n.user_name !== '-' ? n.user_name : (n.department || 'ผู้ใช้');
   const d = n.details || {};
   const reqRef = d.req_number || (d.requisition_id ? `#${d.requisition_id}` : '');
@@ -118,6 +121,20 @@ function notifMessage(n) {
       return d.pickup_name
         ? `${d.req_department || ''} ${reqRef || 'ใบเบิก'} มีผู้มารับยาแล้ว · ${d.pickup_name}${d.pickup_department && d.pickup_department !== d.req_department ? ` (${d.pickup_department})` : ''}`.trim()
         : `${who} ล้างชื่อผู้มารับยา${reqRef ? ` ${reqRef}` : ''}`;
+    case 'assign_pickup_requisition': {
+      const pk = `${d.pickup_name || ''}${d.pickup_department && d.pickup_department !== d.req_department ? ` (${d.pickup_department})` : ''}`;
+      const forMe = me && d.notify_user_id === me;
+      if (d.cancelled) return forMe
+        ? `${d.req_department || ''} ยกเลิกให้คุณรับยาแทน${reqRef ? ` · ${reqRef}` : ''}`
+        : `${who} ยกเลิกให้ ${pk || 'คนอื่น'} รับยาแทน${reqRef ? ` · ${reqRef}` : ''}`;
+      return forMe
+        ? `${d.req_department || ''} ให้คุณรับยาแทน${reqRef ? ` · ${reqRef}` : ''} — ดูการ์ด "ยารอคุณรับจากคลัง" บนหน้าหลัก`
+        : `${who} ให้ ${pk} รับยาแทน${reqRef ? ` · ${reqRef}` : ''}`;
+    }
+    case 'confirm_pickup_requisition': {
+      const pk = `${d.pickup_name || who}${d.pickup_department && d.pickup_department !== d.req_department ? ` (${d.pickup_department})` : ''}`;
+      return `${pk} รับยาของ ${d.req_department || 'หน่วยงาน'} แล้ว${reqRef ? ` · ${reqRef}` : ''} — รอยืนยันรับยา`;
+    }
     case 'insert_return':
       return `${who} ส่งคำขอคืนยา "${d.drug_name || ''}" ${d.qty ? `${d.qty} หน่วย` : ''} · ${n.department} — รอเจ้าหน้าที่คลังดำเนินการ`;
     case 'confirm_return':
@@ -245,8 +262,9 @@ function timeAgo(iso) {
 //   - action ที่ requester ทำเอง (submit/edit/delete) → audit_logs.department = แผนกตัวเอง
 //   - lifecycle ที่ staff ทำ (picking/verify/dispense/received) → details.req_department = แผนกต้นทาง
 //     (audit_logs.department ของแถวเหล่านี้ = แผนกของ staff จึงใช้ scope ไม่ได้ — ดู CONTEXT.md)
-const matchesDept = (n, dept) =>
-  n.department === dept || (n.details && n.details.req_department === dept);
+//   - ผู้เบิกหน่วยงานอื่นให้ฉันรับยาแทน → details.notify_user_id = ฉัน (คิวข้อ 88)
+const matchesDept = (n, dept, userId = null) =>
+  n.department === dept || (n.details && (n.details.req_department === dept || (!!userId && n.details.notify_user_id === userId)));
 
 export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'right', onBlue = false }) {
   const isStaff = auth.role === 'staff' || auth.role === 'admin';
@@ -268,10 +286,10 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
   }, [LAST_READ_KEY]);
 
   const loadNotifs = useCallback(() => {
-    fetchNotifications(scopeDept ? { department: scopeDept } : undefined)
+    fetchNotifications(scopeDept ? { department: scopeDept, userId: auth.id } : undefined)
       .then(setNotifs)
       .catch(() => {});
-  }, [scopeDept]);
+  }, [scopeDept, auth.id]);
 
   // โหลด feed + subscribe realtime (ทุก role)
   useEffect(() => {
@@ -282,12 +300,12 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_logs' }, (payload) => {
         const row = payload.new;
         if (!NOTIFY_ACTIONS.includes(row.action)) return;
-        if (scopeDept && !matchesDept(row, scopeDept)) return; // requester: เฉพาะแผนกตัวเอง
+        if (scopeDept && !matchesDept(row, scopeDept, auth.id)) return; // requester: เฉพาะแผนกตัวเอง
         setNotifs(prev => [row, ...prev].slice(0, 30));
       })
       .subscribe();
     return () => { supabase.removeChannel(sub); };
-  }, [loadNotifs, scopeDept]);
+  }, [loadNotifs, scopeDept, auth.id]);
 
   // Online presence (แสดงในหัว dropdown)
   useEffect(() => {
@@ -395,7 +413,7 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
                       <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${meta.dot}`} />
                       <div className="flex-1 min-w-0">
                         <p className={`text-xs font-bold ${meta.color}`}>{meta.label}</p>
-                        <p className="text-sm text-slate-700 dark:text-slate-200 leading-snug mt-0.5 break-words">{notifMessage(n)}</p>
+                        <p className="text-sm text-slate-700 dark:text-slate-200 leading-snug mt-0.5 break-words">{notifMessage(n, auth.id)}</p>
                         <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{timeAgo(n.created_at)}</p>
                       </div>
                       {isNew && <div className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0 mt-1.5" />}

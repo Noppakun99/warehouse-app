@@ -29,6 +29,7 @@ import { resolveCycles } from '../supabase/functions/_shared/announceSchedule.js
 import { InstallAppCard } from './InstallApp';
 import { PendingReceiveModal } from './PendingLotCard';
 import { DashboardInfoLines, DrugSearchLauncher, WorkQueuePanel, QueueDetailModal, FormularyModal, Collapsible, OverviewPanel, MonthlyFlowChart, SwapBanner, OnboardingCard, CartReminderCard, DeptRequisitionStatusCard, PurchaseQueueModal } from './DashboardPanels';
+import { PickupInboxCard, PickupLoginPopup } from './PickupHandoff';
 import ReturnApp          from './ReturnApp';
 import AuditLogApp        from './AuditLogApp';
 import UserManagementApp  from './UserManagementApp';
@@ -446,6 +447,9 @@ export default function AppRoot() {
 
       {/* กล่องเลือก [พิมพ์] [บันทึก PDF] ของทุกหน้าพิมพ์ที่ผ่าน openPrintView */}
       {auth && <PrintChoiceHost />}
+
+      {/* มียารอคุณรับแทน → เด้งหลัง login ครั้งเดียวต่อการเข้าใช้ (คิวข้อ 88) */}
+      {auth && <PickupLoginPopup key={auth.id} auth={auth} />}
 
       <ConfirmModal
         open={noInternet}
@@ -1052,6 +1056,8 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
         <DashboardInfoLines uploadMeta={uploadMeta} cycle={cycle} />
         <DrugSearchLauncher />
         <InstallAppCard />
+        {/* ยารอคุณรับแทน (คิวข้อ 88) — ทุก role ไม่มีใบ = ไม่แสดง */}
+        <PickupInboxCard auth={auth} />
 
         {isStaff ? (
           <>
