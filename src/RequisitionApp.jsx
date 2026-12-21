@@ -3618,7 +3618,8 @@ function LotLines({ v, unit, stage, supply }) {
   return (
     <div>
       {v.allocation.map((a, ai) => (
-        <div key={ai} className={`grid grid-cols-[minmax(0,1fr)_auto] gap-x-2.5 items-baseline py-1 ${ai ? 'border-t border-dashed border-slate-200 dark:border-slate-700' : ''}`}>
+        // ช่องซ้ายห้ามแคบกว่าเลข lot (min-content) — คอลัมน์แคบให้จำนวนฝั่งขวาตัดบรรทัดแทน ไม่งั้น lot ล้นไปทับจำนวน
+        <div key={ai} className={`grid grid-cols-[minmax(min-content,1fr)_auto] gap-x-2.5 items-baseline py-1 ${ai ? 'border-t border-dashed border-slate-200 dark:border-slate-700' : ''}`}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
             <span className="font-mono text-[13px] text-slate-700 dark:text-slate-200">{a.lot || '-'}</span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">Exp {fmtExp(a.exp)}</span>
@@ -3626,9 +3627,9 @@ function LotLines({ v, unit, stage, supply }) {
             {isSupportedLot(a) && <Pill tone="green">สนับสนุน</Pill>}
             {v.perLotLoc && a.locs.map(x => <span key={x} className="font-mono text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60 rounded px-1.5">{x}</span>)}
           </div>
-          <div className="text-right whitespace-nowrap tabular-nums">
-            {a.packSize > 1 && a.unit && <span className="text-xs text-slate-500 dark:text-slate-400 mr-2">{qtyWithUnit(Number(a.packs), a.unit)}</span>}
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">{Number(a.base).toLocaleString()}</span> <span className="text-xs text-slate-500 dark:text-slate-400">{u}</span>
+          <div className="flex flex-wrap justify-end items-baseline gap-x-2 text-right tabular-nums">
+            {a.packSize > 1 && a.unit && <span className="text-xs text-slate-500 dark:text-slate-400">{qtyWithUnit(Number(a.packs), a.unit)}</span>}
+            <span><span className="font-bold text-emerald-600 dark:text-emerald-400">{Number(a.base).toLocaleString()}</span> <span className="text-xs text-slate-500 dark:text-slate-400">{u}</span></span>
           </div>
         </div>
       ))}
