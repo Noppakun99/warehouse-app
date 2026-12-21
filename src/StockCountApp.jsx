@@ -297,8 +297,8 @@ function printCountSheet(items, { counterName, dateLabel }) {
 // ============================================================
 // Root
 // ============================================================
-export default function StockCountApp({ onRefresh, auth, onGoBack, canGoBack }) {
-  const [tab, setTab] = useState('count')
+export default function StockCountApp({ onRefresh, auth, onGoBack, canGoBack, initialView = null }) {
+  const [tab, setTab] = useState(initialView || 'count')
   // หัวแอปเป็น sticky top-0 อยู่แล้ว — หัวรอบในประวัติที่ sticky ด้วยต้องเกาะ "ใต้" มัน ไม่งั้นมุดหาย
   // วัดความสูงจริงแทน hardcode เพราะ header ตัดบรรทัดเองบนจอแคบ (flex-wrap) ความสูงจึงไม่คงที่
   const headerRef = useRef(null)

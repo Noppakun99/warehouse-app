@@ -362,9 +362,9 @@ function TaskView({ auth }) {
   );
 }
 
-export default function LineTaskApp({ auth, onGoBack, canGoBack }) {
+export default function LineTaskApp({ auth, onGoBack, canGoBack, initialView = null }) {
   // 2 มุมมอง: 'task' = งาน (สิ่งที่ต้องทำ) · 'message' = ข้อความดิบที่ระบบดักคำได้
-  const [view, setView] = useState('task');
+  const [view, setView] = useState(initialView || 'task');
   const [tab, setTab] = useState('candidate');
   const [rows, setRows] = useState([]);
   const [counts, setCounts] = useState({});

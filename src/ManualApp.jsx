@@ -23,8 +23,8 @@ const TABS = [
   { key: 'workflow', label: 'Work flow คลัง', icon: Workflow, roles: ['staff', 'admin'] },
 ];
 
-export default function ManualApp({ auth = {}, onGoBack, canGoBack, onRefresh }) {
-  const [tab, setTab] = useState('manual');
+export default function ManualApp({ auth = {}, onGoBack, canGoBack, onRefresh, initialView = null }) {
+  const [tab, setTab] = useState(initialView || 'manual');
   const tabs = TABS.filter(t => !t.roles || t.roles.includes(auth.role));
   const [printing, setPrinting] = useState(false);
   const [toast, setToast] = useState(null);

@@ -156,7 +156,7 @@ function ColResizeGrip({ id, width, onResize, onReset }) {
   );
 }
 
-export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, canGoBack, initialSearch = null, onInitialSearchUsed }) {
+export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, canGoBack, initialSearch = null, onInitialSearchUsed, initialView = null }) {
   const isStaff = role === 'staff' || role === 'admin';
   const [inventory, setInventory] = useState(initialInventory);
   // ระหว่างโหลด inventory ว่าง → ห้ามโชว์ "ยังไม่มีข้อมูลในคลัง" (บนมือถือค้างหลายวินาที ดูเหมือนข้อมูลหาย)
@@ -214,7 +214,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
   const [errorMsg, setErrorMsg] = useState('');
   const [toast, setToast] = useState(null); // { message, tone } — popup แจ้งผล (Toast) · errorMsg เหลือแค่สถานะค้างของหน้า (ยังไม่มีข้อมูล)
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [showSummaryModal, setShowSummaryModal] = useState(false);
+  const [showSummaryModal, setShowSummaryModal] = useState(initialView === 'summary');
   const [summaryStorageView, setSummaryStorageView] = useState('chart'); // 'chart' | 'table'
   const [consistency, setConsistency] = useState(null);       // report จาก fetchConsistencyReport
   const [consistencyLoading, setConsistencyLoading] = useState(false);
@@ -726,6 +726,14 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
         .catch(() => setReorderExclude('error'));
     }
   };
+
+  // เปิดจากช่องค้นหารวม "พิมพ์แผนผัง" — รอแผนผังโหลดก่อน (เปิดเลยจะไม่มีโซนให้เลือก) แล้วเปิดครั้งเดียว
+  const wantMapPrintRef = useRef(initialView === 'mapPrint');
+  useEffect(() => {
+    if (!wantMapPrintRef.current || mapPrintOptions.length === 0) return;
+    wantMapPrintRef.current = false;
+    openMapPrint();
+  }, [mapPrintOptions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // รหัสที่ "ใกล้หมดคลัง" = ต่ำกว่า Safety Stock — กฎเดียวกับ Dashboard (fetchDashboardAlerts.lowStock · Rule #13):
   // รวม qty ทุก lot ทุกที่เก็บต่อรหัส · SS = ค่ามากสุดของแถว · ตัดยาตัดออก/สั่งเมื่อขอ ด้วย isBelowSafetyStock ตัวเดียวกัน

@@ -3577,7 +3577,7 @@ export async function fetchPoOverview() {
       .select('id, po_number, bill_number, supplier_current, receive_date, drug_code, drug_name, lot, exp, qty_received, drug_unit, unit_per_bill, total_price_vat, receive_status, purchase_type')
       .neq('receive_status', 'สแกนบิล AI').not('po_number', 'is', null).neq('po_number', '-').neq('po_number', '')
       .order('id')),
-    fetchAllInventoryRows('code, name', { orderBy: 'code' }),
+    fetchAllInventoryRows('code, name, unit', { orderBy: 'code' }),
   ])
   const catalog = []
   const seen = new Set()
@@ -3586,7 +3586,7 @@ export async function fetchPoOverview() {
     const name = String(r.name || '').trim()
     if (!code || code === '-' || !name || seen.has(code)) continue
     seen.add(code)
-    catalog.push({ code, name })
+    catalog.push({ code, name, unit: r.unit || '' })
   }
   const importedAt = orders.reduce((m, r) => (r.imported_at > m ? r.imported_at : m), '')
   return { orders, receiveRows, catalog, importedAt: importedAt || null }

@@ -166,8 +166,8 @@ const DISPENSE_EXCEL_COLS = [
 // initialDept = ตั้งตัวกรองหน่วยงานไว้ก่อน (ปุ่ม "ประวัติเบิก" บนแถบล่างของผู้เบิก — page 'dispense-mine')
 // เป็นแค่ค่าเริ่มต้น เปลี่ยน/ล้างได้ ไม่ใช่การจำกัดสิทธิ์
 // initialDrug = เลือกยาไว้ก่อน (ลิงก์ "ดูทั้งหมด" บนบัตรยา) · onInitialDrugUsed = ให้ AppRoot ล้างหลังอ่านแล้ว
-export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialDept = '', initialDrug = null, onInitialDrugUsed }) {
-  const [showSummary, setShowSummary] = useState(false);
+export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialDept = '', initialDrug = null, onInitialDrugUsed, initialView = null }) {
+  const [showSummary, setShowSummary] = useState(initialView === 'summary');
   // ตัวกรองที่ตั้งอยู่ในหน้า → ส่งให้โมดอลสรุปเป็นค่าเริ่มต้น (เดิมเปิดมาทุกหน่วยงาน/ทุกช่วงเสมอ ไม่ตรงตารางที่ดูอยู่)
   const [viewFilters, setViewFilters] = useState({});
   const isStaff = auth.role === 'staff' || auth.role === 'admin';

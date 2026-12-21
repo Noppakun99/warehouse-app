@@ -36,74 +36,166 @@ const round2 = (n) => Math.round(n * 100) / 100;
 
 // ข้อความชื่อยาที่จัดซื้อพิมพ์ เช่น "Colchicine_Doxazosin_Folic" · "GG syr, HCTZ" · "atorvastatin 40 mg film-coated_08_10_2026"
 // → ตัดวันที่ที่ระบบต่อท้าย (dd_mm_yyyy) แล้วแยกด้วย "_" หรือ "," · ทิ้งเศษคำ/เลข PO
+// ชิ้นที่มีแต่ความแรง/ขนาด ("Fluticasone salmeterol_250/25_125/25" · "ซองซิป 9x13_15x23") = ยาตัวก่อนหน้าคนละขนาด → เติมชื่อให้
+const SIZE_ONLY = /^\d+(?:\.\d+)?\s*[/x]\s*\d+(?:\.\d+)?$/i;
 export function medicineItems(text) {
-  return String(text ?? '')
+  const parts = String(text ?? '')
     .replace(/\d{1,2}_\d{1,2}_\d{4}/g, ' ')
     .split(/[_,]/)
     .map(s => s.replace(/\s+/g, ' ').trim())
     .filter(s => s.length >= 2)
     .filter(s => !/^\d+\s+[a-zก-๙]/i.test(s))                                  // "1 tabl" = ท้ายชื่อที่ถูกคอมมาตัด
     .filter(s => !/^(tab|inj|po[\d.]+.*|เวชภัณฑ์(ไม่ใช่ยา)?|[\d.]+)$/i.test(s));
+  const out = [];
+  let base = '';
+  for (const s of parts) {
+    if (!SIZE_ONLY.test(s)) { out.push(s); base = s.replace(/\s*\d.*$/, '').trim(); continue; }
+    if (!base) continue;
+    if (out[out.length - 1] === base) out.pop();                               // ชื่อเปล่าที่ตามด้วยขนาด = หัวข้อ ไม่ใช่ยาอีกตัว
+    out.push(`${base} ${s}`);
+  }
+  return out;
 }
 
 // คำที่ไม่บอกตัวยา (รูปแบบ/เกลือ/หน่วย) — ไม่ใช้เป็นคำหลัก
 const STOP = new Set(['tab', 'tabl', 'table', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'syr', 'syrup', 'susp', 'suspension', 'inj', 'injection',
   'solution', 'sol', 'film', 'coat', 'coated', 'cream', 'ointment', 'powder', 'for', 'oral', 'elixir', 'conc', 'prolong', 'dose', 'mdi',
-  'sodium', 'hydrochloride', 'hcl', 'acetate', 'maleate', 'sulfate', 'and', 'with', 'mcg', 'unit', 'bott', 'tube', 'gel', 'drop', 'drops']);
-// ตัวย่อ/ชื่อการค้าที่จัดซื้อพิมพ์ → คำที่อยู่ในชื่อยาในระบบ (จากข้อมูลจริง 01/12/2569 — จัดซื้อใช้ตัวย่อใหม่ เพิ่มที่นี่)
+  'sodium', 'chloride', 'hydrochloride', 'hcl', 'acetate', 'maleate', 'sulfate', 'phosphate', 'and', 'with', 'mcg', 'unit', 'bott', 'tube', 'gel', 'drop', 'drops', 'gran', 'nasal', 'spray']);
+// ตัวย่อ/ชื่อการค้า/สะกดต่างที่จัดซื้อพิมพ์ → คำที่อยู่ในชื่อยาในระบบ (จากข้อมูลจริง 01/12 + 21/12/2569 — เจอคำใหม่เพิ่มที่นี่ที่เดียว)
 const ALIAS = { gg: 'glycerylguaiacolate', guaifenesin: 'glycerylguaiacolate', cpm: 'chlorpheniramine', chlorphenamine: 'chlorpheniramine',
   ors: 'oralrehydration', paracetamol: 'acetaminophen', para: 'acetaminophen', mmi: 'methimazole', thiamazole: 'methimazole',
   epinephrine: 'adrenaline', dextrose: 'glucose', tranxamine: 'tranexamic', transamine: 'tranexamic', amoxy: 'amoxicillin',
   aciclovir: 'acyclovir', seretide: 'fluticasone', seretife: 'fluticasone', plasil: 'metoclopamide', dmpa: 'medroxyprogesterone',
-  isodil: 'isosorbide', ismo: 'ismo', ferdec: 'ferrous', alummilk: 'antacid', alum: 'antacid', mtx: 'methotrexate', bactrim: 'bactrim',
+  isodil: 'isosorbide', ismo: 'ismo', ferdec: 'ferrous', alummilk: 'antacid', alum: 'antacid', aluminium: 'antacid', mtx: 'methotrexate', bactrim: 'bactrim',
   benzylpenicillin: 'penicillin', nortryp: 'nortriptyline', amitryp: 'amitriptyline', oseltamiflu: 'oseltamivir', remdesivir: 'remdisivir',
-  neotica: 'methylsalicylate', neoticablam: 'methylsalicylate', sodamint: 'sodiumbicarbonate', povidine: 'povidone', ibu: 'ibuprofen',
-  mixtrad: 'mixtard', fluxetine: 'fluoxetine', alc: 'ethylalcohol', alcohol: 'alcohol', ta: 'triamcinolone', pulmicort: 'pulmicort',
-  taf: 'tenofovir', mo: 'morphine', diphtheria: 'diphteria', simeticone: 'simethicone', unison: 'unison', doproct: 'proctosedyl',
+  neotica: 'methylsalicylate', neoticablam: 'methylsalicylate', camphor: 'methylsalicylate', sodamint: 'sodiumbicarbonate', bicarb: 'sodiumbicarbonate',
+  povidine: 'povidone', ibu: 'ibuprofen', mixtrad: 'mixtard', fluxetine: 'fluoxetine', alc: 'ethylalcohol', alcohol: 'alcohol', ta: 'triamcinolone', pulmicort: 'pulmicort',
+  taf: 'tenofovir', mo: 'morphine', diphtheria: 'diphteria', simeticone: 'simethicone', unison: 'unison', doproct: 'proctosedyl', benzocaine: 'proctosedyl',
+  salmeterol: 'salmetrol', salme: 'salmetrol', fenoterol: 'fenoteral', stardual: 'fenoteral', umeclidinium: 'anoro', doxazocin: 'doxazosin', rabies: 'speeda',
+  gramicidin: 'polyoph', benzoin: 'podophylline', hormorin: 'progesterone', clavulani: 'clavulan', clavulanic: 'clavulan', clavulanate: 'clavulan',
+  nph: 'isophaneinsulin', sticker: 'สติกเกอร์',
   // น้ำเกลือ/สารน้ำ — ชื่อในระบบ "SodiumChloride 100ml ,Nss100ml" · "Lactate Ringer 1000 ml ,LRI" · "Sterile Water … ,SWI1000"
-  nss: 'nss', lri: 'lri', ari: 'ari', swi: 'swi', kcl: 'potassiumchloride', cef: 'ceftriaxone', enaril: 'enalapril', nac: 'acetylcysteine' };
+  nss: 'nss', lri: 'lri', ari: 'ari', swi: 'swi', nacl: 'sodiumchloride', kcl: 'potassiumchloride', cef: 'ceftriaxone', enaril: 'enalapril', nac: 'acetylcysteine', nacacetylcysteine: 'acetylcysteine' };
 
 const normName = (s) => String(s ?? '').toLowerCase().replace(/[^a-zก-๙]/g, '');
 
-// คำหลักของชื่อที่จัดซื้อพิมพ์ — แปลงตัวย่อ (ALIAS) · แยกคำที่พิมพ์ติดกัน ("CPMinj" → cpm) · ตัดคำรูปแบบ/เกลือ (STOP)
+// คำ 2 คำ/รหัสที่ต้องอ่านรวมกันก่อนแยกคำ
+const PHRASES = [
+  [/ri\s*30\s*\/?\s*nph\s*70/gi, ' mixtard '],
+  [/poly\s*oph/gi, ' polyoph '],
+  [/(sodium|potassium)\s+(chloride|bicarb)/gi, ' $1$2 '],
+  [/(?:ซอง|ถุง)ซิ[ปบ]/g, ' ถุงซิบ '],
+  [/^\s*E\s?(5|20)\s*$/i, 'enalapril $1 mg'],
+];
+const readable = (item) => PHRASES.reduce((s, [re, to]) => s.replace(re, to), String(item ?? ''));
+
+// D5S · D-5-S/2 · D5W100 → 'd5s' · 'd5s/2' · 'd5w' — ต้องตรงกันทั้งรหัส (D-5-S คนละขวดกับ D-5-S/2)
+const dextroseKey = (s) => {
+  const m = /(?:^|[^a-z])d-?5-?([sw])(?:\/(\d)(?!\d))?(?![a-z])/i.exec(String(s ?? ''));
+  return m ? `d5${m[1].toLowerCase()}${m[2] ? `/${m[2]}` : ''}` : null;
+};
+
+// คำหลักของชื่อที่จัดซื้อพิมพ์ — แปลงตัวย่อ (ALIAS) · ตัดรูปแบบที่พิมพ์ติดท้าย ("CPMinj" → cpm) · ตัดคำรูปแบบ/เกลือ
+const GLUED_FORM = /(ointment|oint|inj|tab|syr|susp|cap|paste)$/;
 export function itemTokens(item) {
-  const words = String(item ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]+|[ก-๙]+/g) || [];
+  const text = readable(item);
+  const split = text.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().match(/[a-z]+|[ก-๙]+/g) || [];
+  const whole = (text.toLowerCase().match(/[a-z]+/g) || []).filter(w => ALIAS[w] || w === 'vitamink');   // "ferDEC" แยกแล้วเหลือ fer/dec
   const out = new Set();
-  for (const w of words) {
+  for (const raw of [...split, ...whole]) {
+    const w = raw.length > 5 || ALIAS[raw.replace(GLUED_FORM, '')] ? raw.replace(GLUED_FORM, '') || raw : raw;
     if (ALIAS[w]) { out.add(ALIAS[w]); continue; }
-    for (const [k, v] of Object.entries(ALIAS)) if (k.length >= 3 && w.startsWith(k)) out.add(v);
+    for (const [k, v] of Object.entries(ALIAS)) if (k.length >= 4 && w.startsWith(k)) out.add(v);
     if (w.length >= 4 && !STOP.has(w)) out.add(w);
   }
   return [...out];
 }
 
+// คำหลักอยู่ในชื่อยาไหม — คำสั้น (nss/ari/lri/swi) ต้องเป็นคำเดี่ยว ไม่งั้น "ari" ติด Warfarin
+const nameHas = (name, token) => (token.length <= 3
+  ? new RegExp(`(?:^|[^a-z])${token}(?![a-z])`).test(String(name ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase())
+  : normName(name).includes(token));
+
 // มีบิลของยาชื่อนี้ใน PO ไหม — คำหลักคำใดคำหนึ่งอยู่ในชื่อยาที่รับ (ไม่สนช่องว่าง/ตัวเลข/สัญลักษณ์)
 export function itemArrived(item, drugNames) {
+  const dex = dextroseKey(item);
+  if (dex) return drugNames.some(n => dextroseKey(n) === dex);
   const ts = itemTokens(item);
-  if (!ts.length) return false;
-  const names = drugNames.map(normName);
-  return ts.some(t => names.some(n => n.includes(t)));
+  return ts.some(t => drugNames.some(n => nameHas(n, t)));
 }
 
-// ชื่อที่จัดซื้อพิมพ์ → ยาในคลัง (catalog = [{ code, name }] จาก inventory) — user ขอ 02/12/2569 ให้ "ยังไม่มา" ขึ้นชื่อยาในคลัง
-// คะแนน = คำหลักที่ติด ×10 + ตัวเลขความแรงที่ตรง ("20 mg-2 mL" ↔ "20mg/2ml") · ต้องชนะขาดตัวเดียว ไม่งั้น null (จอใช้ชื่อที่จัดซื้อพิมพ์)
-const numsOf = (s) => new Set((String(s ?? '').match(/\d+(?:\.\d+)?/g) || []).map(Number));
-export function matchCatalogDrug(item, catalog = []) {
-  const ts = itemTokens(item);
-  if (!ts.length || !catalog.length) return null;
-  const inums = numsOf(item);
-  let best = null, bestScore = 0, tie = false;
-  for (const d of catalog) {
-    const n = normName(d.name);
-    const hit = ts.filter(t => n.includes(t)).length;
-    if (!hit) continue;
-    const dn = numsOf(d.name);
-    let score = hit * 10;
-    for (const x of inums) if (dn.has(x)) score++;
-    if (score > bestScore) { best = d; bestScore = score; tie = false; }
-    else if (score === bestScore && d.code !== best.code) tie = true;
+// ตัวเลขความแรง/ขนาด → Set ของ "ค่า" และ "ค่า+หน่วย" (1.25 g = 1250mg · 1L = 1000ml)
+function strengths(text) {
+  const vals = new Set(), withUnit = new Set();
+  for (const m of String(text ?? '').matchAll(/(\d+(?:\.\d+)?)(?:\s*(mcg|mg|gm|g|ml|cc|l|%)(?![a-z]))?/gi)) {
+    let v = Number(m[1]), u = (m[2] || '').toLowerCase();
+    if (u === 'g' || u === 'gm') { v *= 1000; u = 'mg'; }
+    else if (u === 'l') { v *= 1000; u = 'ml'; }
+    else if (u === 'cc') u = 'ml';
+    else if (u === 'mcg') vals.add(v / 1000);                                   // 600 mcg = 0.6mg
+    else if (!u && !Number.isInteger(v)) vals.add(v * 1000);                    // "calcium1.25" = 1250mg
+    vals.add(v);
+    if (u) withUnit.add(`${v}${u}`);
   }
-  return best && !tie ? { code: best.code, name: best.name } : null;
+  return { vals, withUnit };
+}
+
+// รูปแบบยาที่จัดซื้อพิมพ์ → รูปแบบที่เป็นไปได้ · รูปแบบยาในคลังอ่านจากหน่วยนับ ("500เม็ด" · "50amp" · "ขวด")
+const FORM_WORDS = [
+  [/inj(?:ection)?(?![a-z])/i, ['inj']],
+  [/(?:tab(?:l|le|let|lets)?|cap(?:s|sule)?|film-?coat(?:ed)?)(?![a-z])/i, ['tab']],
+  [/(?:syr(?:up)?|susp(?:ension)?|elixir)(?![a-z])/i, ['liq']],
+  [/sol(?:ution)?(?![a-z])/i, ['liq', 'inj']],
+  [/(?:cream|oint(?:ment)?|paste)(?![a-z])/i, ['tube', 'sachet']],
+];
+const askedForms = (item) => FORM_WORDS.find(([re]) => re.test(item))?.[1] || null;
+const unitForm = (unit) => {
+  const u = String(unit ?? '').toLowerCase();
+  if (/เม็ด|แคปซูล/.test(u)) return 'tab';
+  if (/amp|vial/.test(u)) return 'inj';
+  if (/ซอง/.test(u)) return 'sachet';
+  if (/หลอด|กรัม/.test(u)) return 'tube';
+  if (/ขวด|bott/.test(u)) return 'liq';
+  return null;
+};
+
+const IRRIGATE = /irrigat/i;
+// ให้คะแนนยาทุกตัวกับชื่อที่จัดซื้อพิมพ์: คำหลักที่ติด (10) > รูปแบบยา (±5) > ความแรงตรง (ค่า+หน่วย 2 · ค่าอย่างเดียว 1)
+// → { top: ยาคะแนนสูงสุดทุกตัว (เสมอกันได้), score }
+function scoreDrugs(item, drugs) {
+  const text = readable(item);
+  const dex = dextroseKey(text);
+  const ts = dex ? [] : itemTokens(item);
+  if (!dex && !ts.length) return { top: [], score: 0 };
+  const want = strengths(text), forms = askedForms(text);
+  let top = [], score = 0;
+  for (const d of drugs) {
+    const hit = dex ? (dextroseKey(d.name) === dex ? 1 : 0) : ts.filter(t => nameHas(d.name, t)).length;
+    if (!hit) continue;
+    const have = strengths(d.name);
+    let s = hit * 10;
+    const f = unitForm(d.unit);
+    if (forms && f) s += forms.includes(f) ? 5 : -5;
+    for (const v of want.vals) if (have.vals.has(v)) s += 1;
+    for (const v of want.withUnit) if (have.withUnit.has(v)) s += 1;
+    if (IRRIGATE.test(d.name) !== IRRIGATE.test(text)) s -= 3;                  // น้ำเกลือล้างแผล ≠ น้ำเกลือให้ทางเส้น
+    if (s > score) { top = [d]; score = s; }
+    else if (s === score && !top.some(x => x.code === d.code)) top.push(d);
+  }
+  return { top, score };
+}
+
+// พิมพ์ความแรง/ขนาดมา แต่ไม่ตรงกับยาในคลังเลยสักค่า ("พญายอครีม 10 g" กับ พญายอครีม 5g) → เป็นแค่ "อาจเป็น"
+function strengthClash(item, name) {
+  const want = strengths(readable(item)), have = strengths(name);
+  return want.withUnit.size > 0 && have.vals.size > 0 && ![...want.vals].some(v => have.vals.has(v));
+}
+
+// ชื่อที่จัดซื้อพิมพ์ → ยาในคลัง (catalog = [{ code, name, unit }] จาก inventory) — user ขอ 02/12/2569 ให้ "ยังไม่มา" ขึ้นชื่อยาในคลัง
+// ต้องชนะขาดตัวเดียว + ความแรงไม่ขัดกัน ไม่งั้น null
+export function matchCatalogDrug(item, catalog = []) {
+  const { top } = scoreDrugs(item, catalog);
+  return top.length === 1 && !strengthClash(item, top[0].name) ? { code: top[0].code, name: top[0].name } : null;
 }
 
 // สถานะตรวจรับของแถวรับยา (ชีทรับยา → receive_logs.receive_status) · 'pending' | 'done' | null (ไม่มีสถานะ)
@@ -172,9 +264,45 @@ function poItems({ state, ordered, rows, catalog }) {
   return { arrived, notYet, unknown: state === PO_STATE.PARTIAL && notYet.length === 0 };
 }
 
+// ชื่อที่จัดซื้อพิมพ์ทีละชิ้น → ยาในคลัง ให้หน้าจอโชว์คู่กัน (user ขอ 21/12/2569 "อ่านไม่ได้ ให้แปล")
+//   บิลจริงของ PO นั้นช่วยก่อน: มาครบแล้ว = เทียบเฉพาะยาในบิล (เหลือชิ้นเดียวคู่ยาตัวเดียว = ตัวนั้น) · มาบางส่วน = ใช้ยาในบิลเมื่อคะแนนไม่แพ้ทั้งคลัง
+//   ชิ้นเดียวพิมพ์ยาหลายตัวติดกัน ("Magnesium sulfate50%Phenytoin") → คำที่เหลือไปเทียบกับยาในบิลต่อ ได้หลายตัว
+//   → [{ text, drugs: [{ code, name }] ที่แน่ใจ, options: [...] อาจเป็น (คะแนนเสมอกัน/ความแรงไม่ตรง), notYet }]
+function translateOrdered({ state, ordered, rows, catalog, notYet }) {
+  const slim = (d) => ({ code: d.code, name: d.name });
+  const arrived = [...new Map(rows
+    .map(r => ({ code: String(r.drug_code || '').trim(), name: r.drug_name || '', unit: r.drug_unit || r.unit_per_bill || '' }))
+    .filter(d => d.code && d.code !== '-').map(d => [d.code, d])).values()];
+  const settled = state === PO_STATE.COMPLETE || state === PO_STATE.OVER;
+  const out = ordered.map(text => {
+    const mine = scoreDrugs(text, arrived);
+    const all = settled ? mine : scoreDrugs(text, catalog);
+    const fromBill = mine.top.length > 0 && mine.score >= all.score;
+    const top = fromBill ? mine.top : all.top;
+    if (!top.length) return { text, drugs: [], options: [] };
+    const drugs = [top[0]];
+    let left = dextroseKey(text) ? [] : itemTokens(text).filter(t => !nameHas(top[0].name, t));
+    while (left.length) {
+      const next = arrived.find(d => !drugs.some(x => x.code === d.code) && left.some(t => nameHas(d.name, t)));
+      if (!next) break;
+      drugs.push(next);
+      left = left.filter(t => !nameHas(next.name, t));
+    }
+    const sure = top.every(d => drugs.some(x => x.code === d.code)) && (fromBill || !strengthClash(text, top[0].name));
+    return sure ? { text, drugs: drugs.map(slim), options: [] } : { text, drugs: [], options: top.map(slim) };
+  });
+  if (state === PO_STATE.COMPLETE && ordered.length === arrived.length) {
+    const leftText = out.filter(t => !t.drugs.length);
+    const used = new Set(out.flatMap(t => t.drugs.map(d => d.code)));
+    const leftDrug = arrived.filter(d => !used.has(d.code));
+    if (leftText.length === 1 && leftDrug.length === 1) Object.assign(leftText[0], { drugs: [slim(leftDrug[0])], options: [] });
+  }
+  return out.map(t => ({ ...t, notYet: notYet.some(x => x.text === t.text || t.drugs.some(d => d.code === x.code)) }));
+}
+
 /**
  * orders = แถว purchase_order · receiveRows = แถว receive_logs ที่มีเลข PO (ตัดบิลสแกน AI แล้ว)
- * catalog = [{ code, name }] ยาในคลัง (ใช้แปลงชื่อยาที่ยังไม่มา)
+ * catalog = [{ code, name, unit }] ยาในคลัง (ใช้แปลงชื่อที่จัดซื้อพิมพ์)
  * → การ์ด 1 ใบต่อ PO (PO ในระบบจัดซื้อทุกใบ + PO ที่มีแต่ในชีทรับยา) เรียง วันออก PO / วันรับล่าสุด ใหม่ → เก่า
  */
 export function buildPoCards({ orders = [], receiveRows = [], catalog = [], today = new Date().toISOString().slice(0, 10) }) {
@@ -217,6 +345,7 @@ export function buildPoCards({ orders = [], receiveRows = [], catalog = [], toda
     const issued = order?.po_issued_date || null;
     const lastDate = rows.length ? rows[rows.length - 1].receive_date : null;
     const open = state === PO_STATE.NONE || state === PO_STATE.PARTIAL;
+    const items = poItems({ state, ordered, rows, catalog });
     cards.push({
       key,
       po: order ? String(order.po_number).replace(/^PO\s*/i, '') : key,
@@ -231,7 +360,8 @@ export function buildPoCards({ orders = [], receiveRows = [], catalog = [], toda
       state,
       open,
       ordered,
-      items: poItems({ state, ordered, rows, catalog }),
+      translated: translateOrdered({ state, ordered, rows, catalog, notYet: items.notYet }),
+      items,
       agg: aggregateArrived(rows),
       medicineText: order?.medicine_text || '',
       bills: billList,

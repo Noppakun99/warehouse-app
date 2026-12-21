@@ -57,12 +57,12 @@ const EMPTY_FORM = {
   loan_date: '', loan_doc: '', loan_company: '', return_date: '', return_doc: '', return_company: '', note: '',
 };
 
-export default function DrugLoanApp({ auth = {}, onRefresh, onGoBack, canGoBack }) {
+export default function DrugLoanApp({ auth = {}, onRefresh, onGoBack, canGoBack, initialView = null }) {
   const canEdit = auth?.role === 'staff' || auth?.role === 'admin';
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState('outstanding');   // outstanding | borrow | lend
+  const [tab, setTab] = useState(initialView || 'outstanding');   // outstanding | borrow | lend
   const [sub, setSub] = useState('all');           // กรองย่อยในแท็บ: all | open (ค้างคืน) | returned (คืนแล้ว)
   const [search, setSearch] = useState('');
   const [company, setCompany] = useState('all');   // กรองตามบริษัท (ยาตัวนั้นของบริษัทไหน) — คนละมิติกับคู่สัญญา (รพ.)

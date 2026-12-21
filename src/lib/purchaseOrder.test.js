@@ -32,7 +32,7 @@ eq(medicineItems('Paracetamol 500 mg, 1 tabl_PO123.05'), ['Paracetamol 500 mg'],
 eq(medicineItems('ORSผู้ใหญ่'), ['ORSผู้ใหญ่'], 'ไทยปนอังกฤษ')
 eq(medicineItems(null), [], 'ว่าง')
 eq(itemTokens('GG syr'), ['glycerylguaiacolate'], 'ตัวย่อ GG + ตัด syr')
-eq(itemTokens('CPMinj'), ['chlorpheniramine', 'cpminj'], 'ตัวย่อที่พิมพ์ติดรูปแบบ')
+eq(itemTokens('CPMinj'), ['chlorpheniramine'], 'ตัวย่อที่พิมพ์ติดรูปแบบ — ตัด inj ทิ้ง')
 eq(itemTokens('Calcium carbonate 1.25 g'), ['calcium', 'carbonate'], 'หลายคำ')
 eq(itemTokens('NSS100ml'), ['nss'], 'น้ำเกลือ (ตัวเลขไม่ใช่คำ)')
 
@@ -60,6 +60,23 @@ eq(matchCatalogDrug('Calcium carbonate 1.25 g', catalog)?.code, '1000057', 'ค�
 eq(matchCatalogDrug('Amikacin', catalog), null, 'เสมอกันหลายตัว → null (จอใช้ชื่อที่จัดซื้อพิมพ์)')
 eq(matchCatalogDrug('Doxazosin', catalog), null, 'ไม่มีในคลัง → null')
 eq(matchCatalogDrug('Folic', []), null, 'ไม่มี catalog')
+// ชื่อจริงจากระบบจัดซื้อ 21/12/2569 ที่เดิมอ่านไม่ออกหรือขึ้นผิดตัว
+const real = [
+  ['1610008', 'Amoxicillin400mg+Clavulanic 57mg 457mg/5ml ,70ml', 'ขวด'], ['1500013', 'Amoxicillin 875mg + Clavulanate 125mg ,1gm', '100เม็ด'],
+  ['1650062', 'Budesonide 64mcg/dose ,NASALSPRAY', 'ขวด'], ['1036001', 'DoxazosinMesilate 4mg', '500เม็ด'],
+  ['1460026', 'Mixtard 70/30 10ml', 'vial'], ['1470008', 'IsophaneInsulin(NPH) ,10ml', 'vial'], ['1460192', 'Regular Insulin 100 IU/1ml ,10ml ,RI', 'vial'],
+  ['1000004', 'ChlorpheniramineMaleate 2mg/5ml ,60ml ,CPM', 'ขวด'], ['1440501', 'ChlorpheniramineMaleate 4mg ,CPM', '1000เม็ด'], ['1501119', 'ChlorpheniramineMaleate 10mg/ml ,CPM', '50amp'],
+  ['1501130', 'D-5-S 1000ml ,5% Dextrose in Normal Saline', 'bott'], ['1501131', 'D-5-S/2 1000ml', 'ขวด'], ['1501138', 'D-5-W 1000ml', 'bott'], ['1660035', 'D-5-W 100ml', 'bott'],
+  ['1530004', 'SodiumChloride 1000ml ,Nss1000ml', 'bott'], ['1500009', 'SodiumChlorideIrrigate 1000ml ,NssIrrigate', 'bott'], ['1460044', 'SodiumChloride3% 500ml', 'bott'], ['1630006', 'SodiumChloride 500ml ,Nss500ml', 'bott'],
+  ['1460046', 'AcetateRingerSolution ,1000ml ,ARI', 'bott'], ['1460033', 'Warfarinsodium 3mg', '100เม็ด'], ['1460102', 'Ceftazidime 1gm', 'vial'], ['1000060', 'CeftriaxoneSodium 1gm', 'vial'],
+].map(([code, name, unit]) => ({ code, name, unit }));
+for (const [typed, code] of [
+  ['Amoxicillin 875 mg+Clavulani', '1500013'], ['Oxymethazoline nasal', undefined], ['Doxazocin', '1036001'], ['RI30/NPH70', '1460026'], ['NPH', '1470008'],
+  ['CPMinj', '1501119'], ['CPMsyr', '1000004'], ['D5S1000ml', '1501130'], ['D5S/2', '1501131'], ['D5W100', '1660035'], ['D5W', undefined],
+  ['NSS1000ml', '1530004'], ['NSS irrigate1000ml', '1500009'], ['3%NaCl 500 ml', '1460044'], ['Sodium chloride 1L', '1530004'], ['ARI', '1460046'], ['CEFTAZIDIME', '1460102'],
+]) eq(matchCatalogDrug(typed, real)?.code, code, `อ่านชื่อจัดซื้อ "${typed}"`);
+eq(medicineItems('Fluticasone salmeterol_250/25_125/25'), ['Fluticasone salmeterol 250/25', 'Fluticasone salmeterol 125/25'], 'ขนาดลอยๆ เติมชื่อยาตัวก่อนหน้า');
+eq(medicineItems('เวชภัณฑ์ซองซิป 9x13_15x23'), ['เวชภัณฑ์ซองซิป 9x13', 'เวชภัณฑ์ซองซิป 15x23'], 'ขนาดที่ 2 ของซองซิป');
 
 section('poState')
 const ord = (total, status = 'รอยามาส่ง') => ({ total_amount_vat: total, current_status: status })
@@ -104,6 +121,19 @@ const partialGlued = buildPoCards({
 eq(partialGlued.items, { arrived: 2, notYet: [], unknown: true }, 'ชื่อพิมพ์ติดกัน + ยอดเงินยังขาด → ระบุชื่อไม่ได้ (PO 033.05)')
 eq(partialGlued.agg.map(a => [a.code, a.qty, a.unit, a.value, a.lots]), [['1053001', 200, '30เม็ด', 8132, 2], ['1460291', 10, '400เม็ด', 888, 1]], '2 lot รหัสเดียวรวมกัน')
 eq([c207.bills.length, c207.pendingBills, c207.bills[0].value], [1, 1, 5400], 'บิลเดียว 2 รายการ · รอตรวจรับ')
+
+section('translated — ข้อความจัดซื้อคู่กับยาในคลัง')
+const tr = (c) => c.translated.map(t => [t.text, t.drugs.map(d => d.code), t.options.map(d => d.code), t.notYet])
+eq(tr(c207), [['Colchicine', ['1'], [], false], ['Doxazosin', ['2'], [], false], ['Folic', ['1000135'], [], true]], 'มาบางส่วน: ใช้ยาในบิล + ที่ยังไม่มาเทียบทั้งคลัง')
+eq(tr(partialGlued), [['sertraline 50 mgTriferdineยาอมมะแว้ง', ['1053001', '1460291'], [], false]], 'พิมพ์ติดกัน → ได้ทุกตัวที่อยู่ในบิล')
+const trOf = (medicine_text, drugs, total = 100, cat = real) => tr(buildPoCards({
+  orders: [{ po_number: 'PO 1.05/2570', medicine_text, total_amount_vat: total, current_status: 'x' }],
+  receiveRows: drugs.map(([drug_code, drug_name, drug_unit], i) => ({ id: i, po_number: '1.05/2570', drug_code, drug_name, drug_unit, total_price_vat: 100 / drugs.length })), catalog: cat, today: '2026-12-21' })[0])
+eq(trOf('Amlodipine 10 mg tablet Cetirizine', [['A', 'Amlodipine besilate 10mg', 'เม็ด'], ['C', 'CetirizineHydrochloride 10mg', 'เม็ด']]), [['Amlodipine 10 mg tablet Cetirizine', ['A', 'C'], [], false]], 'คะแนนเสมอแต่เป็นคนละคำ = ยา 2 ตัว')
+eq(trOf('Folic_ชื่อที่ไม่รู้จัก', [['F', 'Folic acid 5mg', 'เม็ด'], ['Z', 'Zinc 10mg', 'เม็ด']])[1], ['ชื่อที่ไม่รู้จัก', ['Z'], [], false], 'ครบตามยอด เหลือคู่เดียว = ตัวนั้น')
+eq(trOf('CPM', [], 500)[0], ['CPM', [], ['1000004', '1440501', '1501119'], true], 'ไม่บอกรูปแบบ → อาจเป็น 3 ตัว ไม่เดา')
+eq(trOf('พญายอครีม 10 g', [], 500, [{ code: 'P', name: 'พญายอครีม 5g', unit: 'หลอด' }])[0], ['พญายอครีม 10 g', [], ['P'], true], 'ขนาดไม่ตรง = แค่อาจเป็น')
+eq(matchCatalogDrug('Colchicine 600 mcg', [{ code: 'K', name: 'Colchicine 0.6mg' }])?.code, 'K', '600 mcg = 0.6mg ไม่นับว่าความแรงขัดกัน')
 
 section('สถานะตรวจรับ ราย lot / ยา / บิล')
 eq([inspectState('รอตรวจรับ|คงไว้'), inspectState('ตรวจรับแล้ว'), inspectState(' ตรวจรับแล้ว | คงไว้'), inspectState(''), inspectState(null)], ['pending', 'done', 'done', null, null], 'แยกสถานะจากช่องแรกของ receive_status')

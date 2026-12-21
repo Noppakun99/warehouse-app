@@ -512,7 +512,7 @@ function IsoDateInput({ value, onChange, className = '' }) {
   )
 }
 
-export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack }) {
+export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack, initialView = null }) {
   const [logs, setLogs]           = useState([]);
   const [loading, setLoading]     = useState(false);
   const [dateFrom, setDateFrom]   = useState(monthAgoStr());
@@ -541,7 +541,7 @@ export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack }) {
   const [toast, setToast] = useState(null); // { tone, message } — แจ้งผลแทน alert()
 
   const isAdmin = auth?.role === 'admin';
-  const [mainView, setMainView] = useState('logs'); // 'logs' | 'usage' (usage = admin-only)
+  const [mainView, setMainView] = useState(initialView || 'logs'); // 'logs' | 'usage' (usage = admin-only)
   // เรียงตารางฝั่ง client (data โหลดครบใน state) — default = ลำดับจาก server (created_at ล่าสุด)
   const { sorted, sort, toggleSort } = useSort(logs, { numericKeys: ['record_count'] });
 

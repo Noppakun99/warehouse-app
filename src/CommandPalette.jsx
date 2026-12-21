@@ -19,6 +19,7 @@ import { NAV_GROUPS, COLOR } from './navConfig';
 import { fetchDrugSearchIndex, fetchReceiveSearchIndex } from './lib/db';
 import { searchDrugs, searchCompanies, searchBills, searchPOs } from './lib/drugProfile';
 import { fmtThaiDate } from './lib/usageReport';
+import { visibleSubViews, searchSubViews, subViewId } from './lib/subViews';
 
 // normalize สำหรับ match: ตัดช่องว่าง + lowercase (ไทยไม่มี case แต่ชื่อระบบมีอังกฤษปน เช่น Stockcard)
 const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
@@ -29,7 +30,7 @@ const KINDS = [
   { k: 'po',      title: 'ใบสั่งซื้อ (PO)', what: 'เลข PO ไม่ต้องพิมพ์ 0 นำหน้า',      gets: 'จำนวนบิล · มูลค่า · ตรวจรับแล้วกี่บิล', hint: 'พิมพ์เลข PO' },
   { k: 'bill',    title: 'บิล',             what: 'เลขที่บิล',                          gets: 'เปิดประวัติรับยาของบิลนั้น', hint: 'พิมพ์เลขที่บิล' },
   { k: 'company', title: 'บริษัท',          what: 'ชื่อบริษัท',                         gets: 'นโยบายคืนบริษัท + lot คงเหลือของบริษัทนั้น', hint: 'พิมพ์ชื่อบริษัท' },
-  { k: 'menu',    title: 'เมนู',            what: 'ชื่อหน้า',                           gets: 'ไปหน้านั้นทันที', hint: 'พิมพ์ชื่อหน้า' },
+  { k: 'menu',    title: 'เมนู',            what: 'ชื่อหน้า แท็บ หรือรายงานข้างใน',      gets: 'ไปหน้านั้นทันที', hint: 'พิมพ์ชื่อหน้า แท็บ หรือรายงาน' },
 ];
 const KIND_STYLE = {
   drug:    { Icon: Pill,          cls: 'bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300' },
@@ -62,7 +63,7 @@ function whenLabel(at) {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${pad((d.getFullYear() + 543) % 100)}`;
 }
 
-export default function CommandPalette({ open, onClose, onNavigate, onFormAction, onOpenDrug, onOpenCompany, onOpenBill, role, permissions, username }) {
+export default function CommandPalette({ open, onClose, onNavigate, onFormAction, onOpenDrug, onOpenCompany, onOpenBill, onOpenView, role, permissions, username }) {
   const [q, setQ] = useState('');
   const [active, setActive] = useState(0);
   const [drugIndex, setDrugIndex] = useState(null);   // null = ยังไม่ได้โหลด/กำลังโหลด
@@ -120,6 +121,11 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
   const billResults = useMemo(() => (canSearchBill && receiveIndex ? searchBills(receiveIndex.bills, q, 6) : []), [canSearchBill, receiveIndex, q]);
   const companyResults = useMemo(() => (canSearchCompany && receiveIndex ? searchCompanies(receiveIndex.companies, q, 5) : []), [canSearchCompany, receiveIndex, q]);
 
+  // ระบบรอง (แท็บ/โมดอลในหน้า) — สิทธิ์ตามเมนูแม่ · ไอคอน/สีใช้ของเมนูแม่
+  const subViews = useMemo(() => visibleSubViews(role, (p) => items.some(it => it.page === p))
+    .map(v => ({ ...v, nav: items.find(it => it.page === (v.parent || v.page)) || null })), [role, items]);
+  const viewResults = useMemo(() => searchSubViews(subViews, q), [subViews, q]);
+
   const hasQ = norm(q) !== '';
   // เปิดล่าสุดกรองตามสิทธิ์ปัจจุบันอีกชั้น (เครื่องเดียวกัน ผู้ใช้เดิมอาจถูกถอดสิทธิ์)
   const recentShown = useMemo(() => recent.filter(r => r.kind === 'drug'
@@ -135,7 +141,8 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
     ...billResults.map(b => ({ kind: 'bill', key: `bill:${b.key}`, b })),
     ...companyResults.map(name => ({ kind: 'company', key: `company:${name}`, name })),
     ...menuResults.map(it => ({ kind: 'menu', key: `menu:${it.page || it.action}`, it })),
-  ]), [hasQ, recentShown, drugResults, poResults, billResults, companyResults, menuResults]);
+    ...viewResults.map(v => ({ kind: 'view', key: `view:${subViewId(v)}`, v })),
+  ]), [hasQ, recentShown, drugResults, poResults, billResults, companyResults, menuResults, viewResults]);
 
   // เปิดใหม่ทุกครั้ง = เริ่มจากศูนย์ + โหลดรายการยาสด
   useEffect(() => {
@@ -191,6 +198,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
       openItem('bill', id); return;
     }
     if (entry.kind === 'company') { remember({ kind: 'company', id: entry.name, label: entry.name, sub: 'นโยบายคืนบริษัท' }); openItem('company', entry.name); return; }
+    if (entry.kind === 'view') { if (entry.v.action) onFormAction?.(entry.v.action); else onOpenView?.(entry.v.page, entry.v.view); return; }
     if (entry.it.action) onFormAction?.(entry.it.action);
     else onNavigate(entry.it.page);
   };
@@ -404,6 +412,22 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
                 <span className="truncate text-slate-700 dark:text-slate-200">{it.title}</span>
                 <span className="ml-auto text-[11px] text-slate-400 dark:text-slate-500 truncate shrink-0">
                   {it.parent ? `${it.group} · ${it.parent}` : it.group}
+                </span>
+              </button>
+            );
+          })}
+          {viewResults.length > 0 && groupLabel('ระบบย่อย · แท็บ · รายงาน')}
+          {viewResults.map((v, j) => {
+            const i = drugResults.length + poResults.length + billResults.length + companyResults.length + menuResults.length + j;
+            const Icon = v.nav?.icon || LayoutGrid;
+            const col = COLOR[v.nav?.c] || COLOR.slate;
+            const on = i === active;
+            return (
+              <button key={subViewId(v)} data-active={on} onMouseEnter={() => setActive(i)} onClick={() => run(entries[i])} className={rowCls(on)}>
+                <span className={`p-1 rounded-md shrink-0 ${col.icon} ${col.darkIcon}`}><Icon size={15} /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-slate-700 dark:text-slate-200" title={v.title}>{v.title}</span>
+                  <span className="block truncate text-[11px] text-slate-400 dark:text-slate-500">{v.action ? 'เครื่องมือ' : `อยู่ใน ${v.nav?.title || 'หน้าหลัก'}`}</span>
                 </span>
               </button>
             );

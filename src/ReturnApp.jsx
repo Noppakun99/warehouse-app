@@ -271,8 +271,8 @@ function printReturnLog(r) {
 // ============================================================
 // Root
 // ============================================================
-export default function ReturnApp({ onRefresh, auth, onGoBack, canGoBack }) {
-  const [tab, setTab] = useState('record')
+export default function ReturnApp({ onRefresh, auth, onGoBack, canGoBack, initialView = null }) {
+  const [tab, setTab] = useState(initialView || 'record')
   const isStaff = auth?.role === 'staff' || auth?.role === 'admin'
 
   // แท็บ "ตรวจสอบรายการ" = staff/admin เท่านั้น (เคลียร์งานคืนที่รอตรวจ)

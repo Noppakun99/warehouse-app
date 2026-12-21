@@ -202,9 +202,9 @@ const RECEIVE_EXCEL_COLS = [
 // Root
 // ============================================================
 // initialDrug = เลือกยาไว้ก่อน (ลิงก์ "ดูทั้งหมด" บนบัตรยา) · onInitialDrugUsed = ให้ AppRoot ล้างหลังอ่านแล้ว
-export default function ReceiveLogApp({ onRefresh, auth = {}, initialTab = 'view', onGoBack, canGoBack, initialDrug = null, initialSearch = null, onInitialDrugUsed }) {
+export default function ReceiveLogApp({ onRefresh, auth = {}, initialTab = 'view', onGoBack, canGoBack, initialDrug = null, initialSearch = null, onInitialDrugUsed, initialView = null, onOpenDrug }) {
   const [tab, setTab]                 = useState(initialTab);
-  const [showSummary, setShowSummary] = useState(false);
+  const [showSummary, setShowSummary] = useState(initialView === 'summary');
   const isStaff = auth.role === 'staff' || auth.role === 'admin';
   // Rule #23: การเข้าถึง = role baseline OR per-user grant — hard guard เฉพาะ isStaff ทำให้ requester ที่ถูก grant เจอหน้าว่าง
   const perms = auth.permissions || [];
@@ -219,6 +219,7 @@ export default function ReceiveLogApp({ onRefresh, auth = {}, initialTab = 'view
       {tab === 'view' ? (
         <ReceiveView auth={auth} isStaff={isStaff} onRefresh={onRefresh} onGoBack={onGoBack} canGoBack={canGoBack}
           initialDrug={initialDrug} initialSearch={initialSearch} onInitialDrugUsed={onInitialDrugUsed}
+          initialView={initialView} onOpenDrug={onOpenDrug}
           onOpenSummary={() => setShowSummary(true)} />
       ) : (
         <>
@@ -231,7 +232,7 @@ export default function ReceiveLogApp({ onRefresh, auth = {}, initialTab = 'view
             </h1>
           </div>
           {tab === 'scan' && canScan && <ScanInvoice onDone={() => setTab('view')} auth={auth} />}
-          {tab === 'ap'   && canAp   && <ApWorkflow auth={auth} onBack={() => setTab('view')} />}
+          {tab === 'ap'   && canAp   && <ApWorkflow auth={auth} onBack={() => setTab('view')} initialView={initialView} />}
         </>
       )}
       {showSummary && <ReceiveSummaryModal onClose={() => setShowSummary(false)} />}
@@ -1352,7 +1353,7 @@ function groupByDayBill(rows, supplierOf) {
   }));
 }
 
-function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBack, onOpenSummary, initialDrug = null, initialSearch = null, onInitialDrugUsed }) {
+function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBack, onOpenSummary, initialDrug = null, initialSearch = null, onInitialDrugUsed, initialView = null, onOpenDrug }) {
   const [rows, setRows]               = useState([]);
   const [loading, setLoading]         = useState(true);
   const [search, setSearch]           = useState(initialDrug || initialSearch || '');   // initialSearch = เลขบิล/PO จากช่องค้นหารวม
@@ -1382,7 +1383,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   const [showSupplierDd, setShowSupplierDd] = useState(false);
   const [drugDetailMap, setDrugDetailMap] = useState({});
   // 'group' = จัดตามบิล (วัน + บิล) · 'list' = ทีละรายการ · 'po' = จัดตาม PO (ค้นเลข PO จากช่องค้นหารวม → เปิดโหมดนี้ · รวมรูปแบบปีงบ 69 "100/2569")
-  const [viewMode, setViewMode] = useState(() => (/^\d+(\.\d+)?\/\d{4}$/.test((initialSearch || '').trim()) ? 'po' : 'group'));
+  const [viewMode, setViewMode] = useState(() => (initialView === 'po' || /^\d+(\.\d+)?\/\d{4}$/.test((initialSearch || '').trim()) ? 'po' : 'group'));
   const isPo = viewMode === 'po';
   const [customDates, setCustomDates] = useState(false);
   const filterArgs = useMemo(() => ({ search, supplierFilter, typeFilter, dateFrom, dateTo }), [search, supplierFilter, typeFilter, dateFrom, dateTo]);
@@ -2064,7 +2065,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
       )}
 
       {/* จัดตาม PO — โหลด/กรองเองใน PoOverview (ช่องค้นหาของหน้า = เลข PO/บริษัท/ชื่อยา) */}
-      {isPo && <PoOverview search={search} isMobile={isMobile} />}
+      {isPo && <PoOverview search={search} isMobile={isMobile} onOpenDrug={onOpenDrug} />}
 
       {/* ยาที่เลือก — สรุป (แผงเดียวกับหน้า) + ตาราง · ช่วงเวลามาจากตัวกรองด้านบน */}
       {selectedDrug && !isPo && (
@@ -3284,8 +3285,8 @@ function InspectChecklistModal({ bills, defaultInspector, onConfirm, onClose, bu
   );
 }
 
-function ApWorkflow({ auth, onBack }) {
-  const [subTab, setSubTab]   = useState('pending'); // 'pending' | 'sent' | 'history'
+function ApWorkflow({ auth, onBack, initialView = null }) {
+  const [subTab, setSubTab]   = useState(initialView || 'pending'); // 'pending' | 'sent' | 'history'
   const [loading, setLoading] = useState(true);
   const [pendingBills, setPendingBills] = useState([]); // ap_stage IN (null, inspected)
   const [sentBills, setSentBills]       = useState([]); // ap_stage = sent_batch

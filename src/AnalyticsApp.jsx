@@ -197,12 +197,12 @@ function MultiLineTooltip({ active, payload, label }) {
 // ============================================================
 // Main Component
 // ============================================================
-export default function AnalyticsApp({ onRefresh, auth = {}, onGoBack, canGoBack }) {
+export default function AnalyticsApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialView = null }) {
   const [dateFrom,       setDateFrom]       = useState('');
   const [dateTo,         setDateTo]         = useState('');
   const [rows,           setRows]           = useState([]);
   const [loading,        setLoading]        = useState(true);
-  const [activeTab,      setActiveTab]      = useState('summary');
+  const [activeTab,      setActiveTab]      = useState(initialView || 'summary');
   const [drugSearch,     setDrugSearch]     = useState('');
   const [forecastPeriod, setForecastPeriod] = useState(12);
   const [forecastModel,  setForecastModel]  = useState('linear');

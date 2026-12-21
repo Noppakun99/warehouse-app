@@ -48,8 +48,8 @@ function IsoDateInput({ value, onChange, className = '' }) {
   );
 }
 
-export default function SatisfactionSurveyApp({ auth = {}, onGoBack, canGoBack, onRefresh }) {
-  const [tab, setTab] = useState('form');
+export default function SatisfactionSurveyApp({ auth = {}, onGoBack, canGoBack, onRefresh, initialView = null }) {
+  const [tab, setTab] = useState(initialView || 'form');
   const tabs = TABS.filter(t => !t.roles || t.roles.includes(auth.role));
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950">

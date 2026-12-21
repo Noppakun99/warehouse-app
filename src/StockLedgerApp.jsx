@@ -332,7 +332,7 @@ function loadSignInfo() {
   try { return JSON.parse(localStorage.getItem(SIGN_INFO_KEY)); } catch { return null; }
 }
 
-export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBack }) {
+export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialView = null }) {
   const [period, setPeriod] = useState(null);
   const [status, setStatus] = useState(null);      // 'open' | 'closed' | null
   const [rows, setRows] = useState([]);
@@ -344,8 +344,8 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [successPopup, setSuccessPopup] = useState(null); // { message, fileName } — popup ยืนยันหลังนำเข้างวดเสร็จ
-  const [dmsicOpen, setDmsicOpen] = useState(false); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
-  const [tab, setTab] = useState('report'); // 'report' = แบบรายงานส่งบัญชี (คิวข้อ 86) | 'lot' = ตาราง ledger ราย lot เดิม
+  const [dmsicOpen, setDmsicOpen] = useState(initialView === 'dmsic'); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
+  const [tab, setTab] = useState(initialView === 'lot' ? 'lot' : 'report'); // 'report' = แบบรายงานส่งบัญชี (คิวข้อ 86) | 'lot' = ตาราง ledger ราย lot เดิม
   const [exporting, setExporting] = useState(false);
   const [signersModal, setSignersModal] = useState(null); // { report } = ส่งออกต่อหลังบันทึก · {} = แก้อย่างเดียว
 

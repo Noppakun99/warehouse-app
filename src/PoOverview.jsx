@@ -89,7 +89,7 @@ function ItemsBlock({ c }) {
       {n > 0 && (
         <span className="block text-amber-800 dark:text-amber-200 break-words">
           <span className="font-semibold">ยังไม่มา:</span> {notYet.map(x => x.name).join(' · ')}
-          {unknown && <span className="text-xs font-normal">{notYet.length ? ' · ' : ''}ระบุชื่อไม่ได้ — ชื่อที่จัดซื้อพิมพ์ติดกัน กด &gt; ดูชื่อที่จัดซื้อพิมพ์</span>}
+          {unknown && <span className="text-xs font-normal">{notYet.length ? ' · ' : ''}ระบุชื่อไม่ได้ — กด &gt; ดูยาที่สั่งใน PO</span>}
         </span>
       )}
       {money}
@@ -114,7 +114,51 @@ function BillsBlock({ c }) {
   );
 }
 
-function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
+// ชื่อยาในคลัง กดแล้วเปิดบัตรยา (ไม่มีรหัส/ไม่ได้ส่ง onOpenDrug = ข้อความธรรมดา)
+function DrugName({ drug, onOpenDrug, className = '' }) {
+  const hasCode = !!drug.code && drug.code !== '-';
+  if (!hasCode || !onOpenDrug) return <span className={`break-words ${className}`}>{drug.name}</span>;
+  return (
+    <button type="button" onClick={() => onOpenDrug(drug.code)} title="เปิดบัตรยา"
+      className={`text-left break-words text-sky-700 dark:text-sky-300 underline decoration-sky-300 dark:decoration-sky-700 underline-offset-2 hover:text-sky-900 dark:hover:text-sky-100 transition-colors ${className}`}>
+      {drug.name}
+    </button>
+  );
+}
+
+const MAX_OPTIONS = 3;
+// ข้อความที่จัดซื้อพิมพ์ → ยาในคลัง (translated ใน lib/purchaseOrder.js) · ไม่แน่ใจ = บอกว่า "อาจเป็น" ไม่เดาให้
+function OrderedBlock({ c, via, onOpenDrug }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-1.5 items-baseline">
+        ยาที่สั่งใน PO <span className="text-slate-400 dark:text-slate-500">· แปลจากชื่อที่จัดซื้อพิมพ์ ไม่ได้ใช้ตัดสินว่ามาครบ</span>
+        {via === 'drug-text' && <span className="rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 px-1.5">คำที่ค้นตรงกับยาที่ยังไม่มีในบิล</span>}
+      </p>
+      <ul className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800">
+        {c.translated.map((t, i) => (
+          <li key={`${i}|${t.text}`} className="px-3 py-2 grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-0.5 items-baseline">
+            <span className="text-xs text-slate-500 dark:text-slate-400 break-words min-w-0"><span className="md:hidden">จัดซื้อพิมพ์: </span>{t.text}</span>
+            <span className="md:col-span-2 min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+              {t.drugs.map(d => (
+                <span key={d.code} className="min-w-0"><DrugName drug={d} onOpenDrug={onOpenDrug} className="font-medium" /> <span className="text-xs text-slate-400 dark:text-slate-500">{d.code}</span></span>
+              ))}
+              {t.options.length > 0 && <span className="text-xs text-slate-500 dark:text-slate-400">อาจเป็น</span>}
+              {t.options.slice(0, MAX_OPTIONS).map(d => (
+                <span key={d.code} className="min-w-0"><DrugName drug={d} onOpenDrug={onOpenDrug} /> <span className="text-xs text-slate-400 dark:text-slate-500">{d.code}</span></span>
+              ))}
+              {t.options.length > MAX_OPTIONS && <span className="text-xs text-slate-500 dark:text-slate-400">และอีก {t.options.length - MAX_OPTIONS} ตัว</span>}
+              {!t.drugs.length && !t.options.length && <span className="text-xs text-slate-400 dark:text-slate-500">ไม่พบชื่อนี้ในคลัง</span>}
+              {t.notYet && <span className="rounded-full px-2 py-0.5 text-xs font-semibold whitespace-nowrap bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">ยังไม่มา</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function CardBody({ c, via, isMobile, lotsOpen, onToggleLots, onOpenDrug }) {
   const base = c.total > 0 ? c.total : c.receivedValue;
   return (
     <div className="border-t border-dashed border-slate-200 dark:border-slate-700 px-4 pt-3 pb-4 space-y-3">
@@ -131,7 +175,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
               return (
                 <li key={`${a.code}|${a.unit}`} className="px-3 py-2 grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-1 items-center">
                   <span className="col-span-2 md:col-span-1 min-w-0">
-                    <span className="block text-sm font-medium text-slate-800 dark:text-slate-100 break-words">{a.name}</span>
+                    <DrugName drug={a} onOpenDrug={onOpenDrug} className="block text-sm font-medium" />
                     <span className="block text-xs text-slate-400 dark:text-slate-500">{a.code}{a.lots > 1 ? ` · ${a.lots} lot` : ''}{a.bills > 1 ? ` · ${a.bills} บิล` : ''}</span>
                     {ins.st && <span className="block mt-1"><InspectBadge st={ins.st} text={ins.text} /></span>}
                   </span>
@@ -146,15 +190,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
           </ul>
         )}
       </div>
-      {c.ordered.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-1.5 items-baseline">
-            ชื่อที่จัดซื้อพิมพ์ใน PO <span className="text-slate-400 dark:text-slate-500">· ไว้อ้างอิง ไม่ได้ใช้ตัดสินว่ามาครบ</span>
-            {via === 'drug-text' && <span className="rounded-md bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 px-1.5">คำที่ค้นตรงกับยาที่ยังไม่มีในบิล</span>}
-          </p>
-          <p className="text-sm bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 break-words text-slate-700 dark:text-slate-200">{c.ordered.join(' · ')}</p>
-        </div>
-      )}
+      {c.translated.length > 0 && <OrderedBlock c={c} via={via} onOpenDrug={onOpenDrug} />}
       {c.rows.length > 0 && (
         <div className="space-y-2">
           <button type="button" onClick={onToggleLots} aria-expanded={lotsOpen}
@@ -211,7 +247,7 @@ function CardBody({ c, via, isMobile, lotsOpen, onToggleLots }) {
   );
 }
 
-export default function PoOverview({ search = '', isMobile = false }) {
+export default function PoOverview({ search = '', isMobile = false, onOpenDrug }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [pick, setPick] = useState({ chip: null, q: '' });     // ชิปที่ผู้ใช้กดเอง ผูกกับคำค้นตอนกด (เปลี่ยนคำค้น = กลับไปเลือกอัตโนมัติ)
@@ -297,7 +333,7 @@ export default function PoOverview({ search = '', isMobile = false }) {
                   <ItemsBlock c={c} />
                   <BillsBlock c={c} />
                 </button>
-                {open && <CardBody c={c} via={via} isMobile={isMobile} lotsOpen={lots.has(c.key)} onToggleLots={() => toggleLots(c.key)} />}
+                {open && <CardBody c={c} via={via} isMobile={isMobile} lotsOpen={lots.has(c.key)} onToggleLots={() => toggleLots(c.key)} onOpenDrug={onOpenDrug} />}
               </article>
             );
           })}

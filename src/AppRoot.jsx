@@ -17,6 +17,7 @@ import RequisitionApp     from './RequisitionApp';
 import DispenseLogApp     from './DispenseLogApp';
 import ReceiveLogApp      from './ReceiveLogApp';
 import { supabase }       from './lib/supabase';
+import { openExcelSync }  from './lib/excelSyncEvent';
 import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, refreshAppUser, checkServerReachable, NO_INTERNET_MESSAGE, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
 import { summarizePurchaseStatus } from './lib/purchaseReportSheet';
 import { buildNewDrugs, buildFormularyOut, countReceivedNew, NEW_DRUG_DAYS } from './lib/formularyChange';
@@ -178,6 +179,9 @@ export default function AppRoot() {
   // reorder / reorder-purchase / reorder-analysis = ReorderApp ตัวเดียว key เดียว → ข้ามกันเองไม่ remount ต้อง bump เอง
   const openHistoryFor = (target, name, search = null) => {
     setHistoryTarget({ page: target, name, search });
+    openFresh(target);
+  };
+  const openFresh = (target) => {
     const s = stackRef.current;
     const top = s[s.length - 1];
     if (top === target) { closeDrug(); setSubKey(k => k + 1); }
@@ -191,6 +195,17 @@ export default function AppRoot() {
   const openBillSearch = (q) => openHistoryFor('receive', null, q);
   const historySearchFor = (target) => (historyTarget?.page === target ? historyTarget.search || null : null);
   const clearHistoryTarget = () => setHistoryTarget(null);
+  // ช่องค้นหารวม → ระบบรอง (แท็บ/โมดอลในหน้า — lib/subViews.js): หน้าอ่าน initialView ตอน mount แล้ว <OnMount> ล้างให้
+  // ไม่ใส่มุมมองใน page key เพราะจะค้างใน navStack: กดโหลดใหม่/ย้อนกลับมาแล้วโมดอลเด้งซ้ำ
+  // ห้ามล้างด้วย effect ใน AppRoot — AnimatePresence mode="wait" mount หน้าใหม่ช้ากว่า state (ล้างก่อนหน้าได้อ่าน)
+  const [viewTarget, setViewTarget] = useState(null); // { page, view }
+  const openView = (target, view) => {
+    if (target === 'return-policy') { setPolicySelection({ mode: view }); setPage(target); return; }
+    if (!view) { setPage(target); return; }
+    setViewTarget({ page: target, view });
+    openFresh(target);
+  };
+  const viewFor = (target) => (viewTarget?.page === target ? viewTarget.view : null);
 
   const dismissToast = (id) => setToasts(prev => prev.filter(t => t.id !== id));
 
@@ -306,6 +321,7 @@ export default function AppRoot() {
     else if (action === 'salineReqForm') printSalineReqForm();
     else if (action === 'supplyReqForm') printSupplyReqForm();
     else if (action === 'exchangePair') printExchangePair();
+    else if (action === 'excelSync') openExcelSync();
   };
 
   // early-return หลัง hooks ทั้งหมด (Rules of Hooks) — prototype ?v2
@@ -318,7 +334,7 @@ export default function AppRoot() {
     switch (page) {
       case 'inventory':
         content = <App key={subKey} onBackToDashboard={() => setPage('dashboard')} onRefresh={refreshPage} onNavigate={setPage} role={auth.role} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
-          initialSearch={historySearchFor('inventory')} onInitialSearchUsed={clearHistoryTarget} />;
+          initialView={viewFor('inventory')} initialSearch={historySearchFor('inventory')} onInitialSearchUsed={clearHistoryTarget} />;
         break;
       case 'requisition':
       case 'requisition-history':
@@ -339,7 +355,7 @@ export default function AppRoot() {
         break;
       case 'dispense':
         content = <DispenseLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
-          initialDrug={historyDrugFor('dispense')} onInitialDrugUsed={clearHistoryTarget} />;
+          initialView={viewFor('dispense')} initialDrug={historyDrugFor('dispense')} onInitialDrugUsed={clearHistoryTarget} />;
         break;
       // ปุ่ม "ประวัติเบิก" บนแถบล่างของผู้เบิก — หน้าเดียวกัน ตั้งตัวกรองหน่วยงานตัวเองไว้ก่อน (เปลี่ยนได้)
       // แยก page key แทน state ที่ต้องล้าง → เมนู "ประวัติเบิกจ่าย" ใน sidebar ยังเปิดแบบไม่กรองเหมือนเดิม
@@ -348,19 +364,19 @@ export default function AppRoot() {
         break;
       case 'receive':
         content = <ReceiveLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
-          initialDrug={historyDrugFor('receive')} initialSearch={historySearchFor('receive')} onInitialDrugUsed={clearHistoryTarget} />;
+          initialView={viewFor('receive')} onOpenDrug={openDrug} initialDrug={historyDrugFor('receive')} initialSearch={historySearchFor('receive')} onInitialDrugUsed={clearHistoryTarget} />;
         break;
       case 'receive-ap':
-        content = <ReceiveLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab="ap" onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <ReceiveLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab="ap" initialView={viewFor('receive-ap')} onOpenDrug={openDrug} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'receive-scan':
-        content = <ReceiveLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab="scan" onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <ReceiveLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab="scan" onOpenDrug={openDrug} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'return':
-        content = <ReturnApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <ReturnApp key={subKey} initialView={viewFor('return')} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'audit':
-        content = <AuditLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <AuditLogApp key={subKey} initialView={viewFor('audit')} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'users':
         content = <UserManagementApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
@@ -369,35 +385,35 @@ export default function AppRoot() {
         content = <HolidayCalendarApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'manual':
-        content = <ManualApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <ManualApp key={subKey} initialView={viewFor('manual')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'survey':
-        content = <SatisfactionSurveyApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <SatisfactionSurveyApp key={subKey} initialView={viewFor('survey')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'analytics':
-        content = <AnalyticsApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <AnalyticsApp key={subKey} initialView={viewFor('analytics')} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'reorder':
       case 'reorder-purchase': // จากคิวงาน/การ์ดแจ้งซื้อบน Dashboard — ไม่มีในเมนู
       case 'reorder-analysis': // จาก Dashboard (ยาหมดสต็อก / ต่ำกว่า Safety Stock) → แท็บวิเคราะห์สั่งซื้อ — ไม่มีในเมนู
         // เมนู "ระบบการสั่งซื้อยา" ('reorder') เปิดแท็บค้นยา · สรุปรับ-เบิก (14/11/2569)
-        content = <ReorderApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab={{ 'reorder-purchase': 'purchase', 'reorder-analysis': 'analysis' }[page] || 'search'} onGoBack={goBack} canGoBack={canGoBack}
+        content = <ReorderApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} initialTab={viewFor('reorder') || { 'reorder-purchase': 'purchase', 'reorder-analysis': 'analysis' }[page] || 'search'} onGoBack={goBack} canGoBack={canGoBack}
           initialPurchaseQuery={historyDrugFor('reorder-purchase')} initialAnalysisQuery={historyDrugFor('reorder-analysis')} onInitialPurchaseUsed={clearHistoryTarget} />;
         break;
       case 'ledger':
-        content = <StockLedgerApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <StockLedgerApp key={subKey} initialView={viewFor('ledger')} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'loan':
-        content = <DrugLoanApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <DrugLoanApp key={subKey} initialView={viewFor('loan')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'linetask':
-        content = <LineTaskApp key={subKey} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <LineTaskApp key={subKey} initialView={viewFor('linetask')} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'stockcount':
-        content = <StockCountApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
+        content = <StockCountApp key={subKey} initialView={viewFor('stockcount')} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'stockcard':
-        content = <StockCardApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
+        content = <StockCardApp key={subKey} initialView={viewFor('stockcard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
           initialDrug={stockCardTarget} onInitialDrugUsed={() => setStockCardTarget(null)} />;
         break;
       case 'return-policy':
@@ -410,7 +426,7 @@ export default function AppRoot() {
         content = <TemperatureLogApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       default:
-        content = <Dashboard key={subKey} auth={auth} onNavigate={setPage} onOpenDrug={openDrug} />;
+        content = <Dashboard key={subKey} initialView={viewFor('dashboard')} auth={auth} onNavigate={setPage} onOpenDrug={openDrug} />;
     }
   }
 
@@ -420,8 +436,9 @@ export default function AppRoot() {
   if (auth) {
     const displayName = (auth.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : auth.username;
     content = (
-      <AppShell page={page} onNavigate={setPage} onFormAction={runFormAction} onOpenDrug={openDrug} onOpenCompany={openCompanyPolicy} onOpenBill={openBillSearch} onRefresh={refreshPage} displayName={displayName} role={auth.role} permissions={auth.permissions} auth={auth} onLogout={logout} badges={{ return: pendingReturns, requisition: pendingRequisitions }}>
+      <AppShell page={page} onNavigate={setPage} onFormAction={runFormAction} onOpenDrug={openDrug} onOpenCompany={openCompanyPolicy} onOpenBill={openBillSearch} onOpenView={openView} onRefresh={refreshPage} displayName={displayName} role={auth.role} permissions={auth.permissions} auth={auth} onLogout={logout} badges={{ return: pendingReturns, requisition: pendingRequisitions }}>
         {content}
+        {viewTarget && <OnMount key={`view:${subKey}`} run={() => setViewTarget(null)} />}
       </AppShell>
     );
   }
@@ -841,7 +858,15 @@ function takeNewPopupRows(kind, userId, rows) {
   return show;
 }
 
-function Dashboard({ auth, onNavigate, onOpenDrug }) {
+// ทำงานครั้งเดียวตอนหน้า mount (วางคู่กับ sub-app ใน tree เดียวกัน)
+function OnMount({ run }) {
+  useEffect(() => { run(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
+const DASHBOARD_ALERT_VIEWS = ['expiry', 'lowStock', 'stock', 'pending'];
+
+function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null }) {
   const isStaff = auth.role === 'staff' || auth.role === 'admin';
   const [alerts, setAlerts] = useState({ expiring: [], lowStock: [], pendingReceive: [] });
   const [alertsLoaded, setAlertsLoaded] = useState(false);
@@ -849,7 +874,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
   const [swapLoaded, setSwapLoaded] = useState(false);
   const [extraLoaded, setExtraLoaded] = useState(false);
   const [charts, setCharts] = useState(null);
-  const [alertModal, setAlertModal] = useState(null); // null | 'expiry' | 'lowStock' | 'stock' | 'pending'
+  const [alertModal, setAlertModal] = useState(DASHBOARD_ALERT_VIEWS.includes(initialView) ? initialView : null); // null | 'expiry' | 'lowStock' | 'stock' | 'pending'
   const [swapDue, setSwapDue] = useState([]);          // ยาต้องคืนบริษัทก่อนพ้นกำหนด
   const [swapPopupRows, setSwapPopupRows] = useState(null);       // null = ปิด · rows ที่แสดงในโมดอลคืนบริษัท
   const [expiredPopupRows, setExpiredPopupRows] = useState(null); // popup ยาหมดอายุค้างคลัง (เฉพาะ lot ใหม่)
@@ -860,13 +885,13 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
   const [formularyTick, setFormularyTick] = useState(0);
   // รายงานแจ้งซื้อยา (ADR-0030) — summarizePurchaseStatus · null = ยังโหลด/ล้ม (ไม่ขึ้นตัวเลข 0 ปลอม)
   const [purchase, setPurchase] = useState(null);
-  const [queueDetailKey, setQueueDetailKey] = useState(null);
+  const [queueDetailKey, setQueueDetailKey] = useState(initialView === 'formulary' ? 'formulary' : null);
   const [uploadMeta, setUploadMeta] = useState(null);
   const [cycle, setCycle] = useState(null);            // รอบเบิก-รับถัดไป (describeNextCycle)
   const [overviewOpen, setOverviewOpen] = useState(false); // ภาพรวมพับ: requester ทุกจอ · staff เฉพาะจอเล็ก
   // requester: ข้อมูลภาพรวม (alerts/กราฟ/แจ้งซื้อ ~1.9 MB) โหลดเมื่อกดเปิดครั้งแรก · ยาคืนบริษัท (~3.7 MB) รอการ์ดใบเบิกขึ้นก่อน
   // เดิมยิงพร้อมกันหมด ~6 MB บน hotspot → การ์ดใบเบิก (~1 KB) ที่ผู้เบิกใช้จริงขึ้นช้า ~5 วิ (วัด 17/12/2569)
-  const [overviewTouched, setOverviewTouched] = useState(false);
+  const [overviewTouched, setOverviewTouched] = useState(!!initialView);
   const [deptReady, setDeptReady] = useState(false);
   const loadOverview = isStaff || overviewTouched;
   const [chartMonths, setChartMonths] = useState(6);   // ช่วงเปรียบเทียบกราฟ: 3 | 6 | 12 | 'all'
@@ -1087,14 +1112,14 @@ function Dashboard({ auth, onNavigate, onOpenDrug }) {
       </div>
 
       {/* Alert modals */}
-      {alertModal === 'expiry' && (
+      {alertModal === 'expiry' && alertsLoaded && (
         <ExpiryAlertSection expiring={alerts.expiring} onClose={() => setAlertModal(null)} auth={auth} onOpenDrug={onOpenDrug} />
       )}
-      {alertModal === 'lowStock' && (
+      {alertModal === 'lowStock' && alertsLoaded && (
         <LowStockAlertSection lowStock={alerts.lowStock} onClose={() => setAlertModal(null)}
           onOpenReorder={() => { setAlertModal(null); onNavigate('reorder-analysis'); }} />
       )}
-      {alertModal === 'pending' && (
+      {alertModal === 'pending' && alertsLoaded && (
         <PendingReceiveModal rows={alerts.pendingReceive} auth={auth} onClose={() => setAlertModal(null)} onOpenDrug={onOpenDrug}
           onGoMap={() => { setAlertModal(null); onNavigate('inventory'); }} />
       )}

@@ -337,7 +337,7 @@ function RowSheet({ r, price, showLot, onClose, onDrift }) {
   )
 }
 
-export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}, initialDrug = null, onInitialDrugUsed }) {
+export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}, initialDrug = null, onInitialDrugUsed, initialView = null }) {
   const [drugOptions, setDrugOptions] = useState([])
   const [nameToCode, setNameToCode] = useState({})
   const [drugName, setDrugName] = useState('')
@@ -361,7 +361,7 @@ export default function StockCardApp({ onGoBack, canGoBack, onRefresh, auth = {}
   const [exch, setExch] = useState(null)          // รอบเปลี่ยน/คืนบริษัท (ของลอย)
   const [exchLoading, setExchLoading] = useState(false)
   const [showExch, setShowExch] = useState(false)
-  const [showExportAll, setShowExportAll] = useState(false)
+  const [showExportAll, setShowExportAll] = useState(initialView === 'exportAll')
 
   useEffect(() => {
     let alive = true
