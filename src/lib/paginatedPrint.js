@@ -1,4 +1,4 @@
-// ใบพิมพ์ A4 แนวตั้งที่แบ่งหน้าเอง (ใบเบิกเวชภัณฑ์ยา · ใบขอเบิก) — pure: คืน HTML ทั้งหน้า ไม่แตะ DOM/supabase
+// ใบพิมพ์ A4 ที่แบ่งหน้าเอง (ใบเบิกเวชภัณฑ์ยา · ใบขอเบิก แนวตั้ง · แบบรายงานส่งบัญชี · 5 แฟ้ม แนวนอน) — pure: คืน HTML ทั้งหน้า ไม่แตะ DOM/supabase
 //
 // ทำไมไม่ปล่อยเบราว์เซอร์ตัดหน้า: Safari (iPhone/Mac ที่ห้องยาใช้พิมพ์) ไม่พิมพ์ <thead> ซ้ำหน้าใหม่ และตัดแถวครึ่งตัว
 // → หน้า 2 ไม่มีหัวคอลัมน์ + เส้นตารางขาดที่รอยต่อหน้า (ใบ REQ-20261120-6883 · user แจ้ง 20/11/2569)
@@ -34,6 +34,14 @@ table.grid td.mono { font-size: 15px; text-align: center; } table.grid td.b { fo
 table.grid tr.blank td { height: 7.2mm; }
 `
 
+// แนวนอน (รายงานส่งบัญชี · 5 แฟ้ม): สูง 195 ไม่ใช่ 210 มม. ด้วยเหตุผลเดียวกับ 282 ของแนวตั้ง (ขอบ+หัวท้ายที่ iOS ใส่เอง)
+const LANDSCAPE_CSS = `
+@page { size: A4 landscape; margin: 0; }
+.page { width: 297mm; height: 195mm; padding: 8mm 10mm 4mm; }
+`
+
+export const escHtml = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+
 // ความกว้างช่อง (mm) ให้ข้อความยาวสุดอยู่บรรทัดเดียวที่ตัวอักษรตาราง 16.5px — ประมาณจากจำนวนตัวอักษร
 // (สระบน/ล่าง วรรณยุกต์ไม่กินที่ · ช่องว่างครึ่งตัว) เพราะสร้าง HTML ก่อนเปิดหน้าพิมพ์ วัดด้วยฟอนต์จริงไม่ได้
 // 2.4mm/ตัว เทียบจากใบพิมพ์จริง: ช่อง 22mm ใส่ "ลัง (24 ×" ได้พอดี (REQ-20261214-3875) · ประมาณขาด = ตัดบรรทัดตามเดิม ไม่ล้นช่อง
@@ -60,30 +68,39 @@ const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c')
  * @param {string} o.footLeft    ข้อความท้ายกระดาษ (มี "หน้า n/N" ต่อท้ายให้)
  * @param {string} [o.initials]  ป้ายลงชื่อกำกับหน้า — แสดงทุกหน้าที่ไม่มีลายเซ็น (หน้าสุดท้ายไม่แสดง)
  * @param {boolean} [o.autoPrint=true]
+ * @param {boolean} [o.landscape]  A4 แนวนอน
+ * @param {string} [o.pageSign]  ช่องเซ็นท้ายทุกหน้าที่ไม่มีส่วนท้าย (HTML)
+ * @param {number} [o.keepRows=1]  จำนวนแถวท้ายที่ยกตามส่วนท้ายไปหน้าใหม่
+ * @param {object[]} [o.parts]  หลายตารางในไฟล์เดียว แต่ละชุดขึ้นหน้าใหม่ — { firstHead, contHead, table, rows, tail, pageSign, keepRows } แทนค่าชุดบน
  */
 export function buildPaginatedHtml(o) {
+  const part = (p) => ({
+    firstHead: p.firstHead, contHead: p.contHead, table: p.table, rows: p.rows,
+    blankRow: p.blankRow || '', minRows: p.minRows || 0, tail: p.tail || '',
+    pageSign: p.pageSign || '', keepRows: p.keepRows || 1,
+  })
   const cfg = {
-    firstHead: o.firstHead, contHead: o.contHead, table: o.table, rows: o.rows,
-    blankRow: o.blankRow || '', minRows: o.minRows || 0, tail: o.tail || '',
+    parts: (o.parts || [o]).map(part),
     footLeft: o.footLeft || '', initials: o.initials || '', autoPrint: o.autoPrint !== false,
   }
   return `<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=820">
+<meta name="viewport" content="width=${o.landscape ? 1150 : 820}">
 <title>${o.title}</title>
-<style>${PAGINATED_BASE_CSS}${o.css || ''}</style></head><body>
+<style>${PAGINATED_BASE_CSS}${o.landscape ? LANDSCAPE_CSS : ''}${o.css || ''}</style></head><body>
 <div id="root"></div>
 <script>
 (function () {
-  var C = ${embed(cfg)};
-  function build() {
+  var DOC = ${embed(cfg)};
+  var pages = [];
+  function addPart(C) {
     var root = document.getElementById('root');
-    var pages = [];
     function newPage(first) {
       var pg = document.createElement('div');
       pg.className = 'page';
       pg.innerHTML = '<div class="pbody">' + (first ? C.firstHead : C.contHead)
         + '<table class="grid">' + C.table + '<tbody></tbody></table><div class="ptail"></div></div>'
         // pno มี &nbsp; ตั้งแต่ตอนวัด — ว่างแล้วเติม "หน้า n/N" ทีหลัง ท้ายกระดาษสูงขึ้น 1 บรรทัด แถวท้ายโดนตัด
+        + (C.pageSign ? '<div class="psign">' + C.pageSign + '</div>' : '')
         + '<div class="pfoot"><span class="ini"></span><span class="pno">&nbsp;</span></div>';
       root.appendChild(pg); pages.push(pg); return pg;
     }
@@ -105,6 +122,9 @@ export function buildPaginatedHtml(o) {
         tb(pg).insertAdjacentHTML('beforeend', row);
       }
     });
+    // หน้าที่มีส่วนท้าย (ลายเซ็นครบ) ไม่ต้องมีช่องเซ็นท้ายหน้า — ถ้าส่วนท้ายต้องยกไปหน้าใหม่ ใส่คืนให้หน้านี้
+    function dropSign(p) { var s = p.querySelector('.psign'); if (s && C.tail) s.remove(); return s; }
+    var sign = dropSign(pg);
     pg.querySelector('.ptail').innerHTML = C.tail;
     // ส่วนท้ายไม่พอดีหน้า → ลองระยะแบบแน่น (.page.tight ที่ใบกำหนดเองใน css) ก่อนยกแถวไปหน้าใหม่
     // ใบ บย.70/0098: หน้า 3 มี 6 แถวแล้วว่างทั้งหน้า หน้า 4 มี 3 แถว + ลายเซ็น (user แจ้ง 25/11/2569)
@@ -114,10 +134,12 @@ export function buildPaginatedHtml(o) {
     if (over(pg) && C.tail) { pg.classList.add('tight'); if (over(pg)) pg.classList.remove('snug', 'tight'); }
     if (over(pg) && C.tail) {
       pg.querySelector('.ptail').innerHTML = '';
+      if (sign) pg.insertBefore(sign, pg.querySelector('.pfoot'));
       var moved = [];
       // ยกไปแค่ 1 แถว (ให้หน้าลายเซ็นมีรายการคู่) — เดิม 3 แถว ใบ 20 รายการหน้า 1 เหลือ 17 แถว ว่างท้ายหน้ามาก (user 17/12/2569)
-      for (var m = 0; m < 1 && tb(pg).children.length > 1; m++) { moved.unshift(tb(pg).lastElementChild.outerHTML); tb(pg).lastElementChild.remove(); }
+      for (var m = 0; m < C.keepRows && tb(pg).children.length > 1; m++) { moved.unshift(tb(pg).lastElementChild.outerHTML); tb(pg).lastElementChild.remove(); }
       pg = newPage(false);
+      dropSign(pg);
       tb(pg).innerHTML = moved.join('');
       pg.querySelector('.ptail').innerHTML = C.tail;
     }
@@ -127,11 +149,14 @@ export function buildPaginatedHtml(o) {
       tb(pg).insertAdjacentHTML('beforeend', C.blankRow);
       if (over(pg)) { tb(pg).lastElementChild.remove(); break; }
     }
+  }
+  function build() {
+    DOC.parts.forEach(addPart);
     pages.forEach(function (p, i) {
-      p.querySelector('.pno').textContent = (C.footLeft ? C.footLeft + ' · ' : '') + 'หน้า ' + (i + 1) + '/' + pages.length;
-      if (C.initials && i < pages.length - 1) p.querySelector('.ini').innerHTML = C.initials + ' <i>&nbsp;</i>';
+      p.querySelector('.pno').textContent = (DOC.footLeft ? DOC.footLeft + ' · ' : '') + 'หน้า ' + (i + 1) + '/' + pages.length;
+      if (DOC.initials && i < pages.length - 1) p.querySelector('.ini').innerHTML = DOC.initials + ' <i>&nbsp;</i>';
     });
-    if (C.autoPrint) setTimeout(function () { window.print(); }, 150);
+    if (DOC.autoPrint) setTimeout(function () { window.print(); }, 150);
   }
   // สั่งโหลด Sarabun ทุกน้ำหนักเอง — fonts.ready อย่างเดียว resolve ก่อนฟอนต์เริ่มโหลด (ยังไม่มีข้อความใช้) → วัดด้วยฟอนต์สำรอง
   // แล้ว Sarabun มาทีหลัง แถวสูงขึ้น ล้นท้ายหน้าโดนตัด (เจอ 23/11/2569: แถว 27 ครึ่งตัว)

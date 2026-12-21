@@ -4,12 +4,13 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   X, FileSpreadsheet, Download, FileDown, Printer, Copy, Check, RefreshCcw, AlertTriangle, ChevronDown, Info, CheckCircle, Send,
 } from 'lucide-react';
-import { fetchLedgerPeriod, fetchDrugTpuMap, fetchVendorTaxIds, fetchAllDispenseLogs, fetchReceiveLogsByReceiveDate } from './lib/db';
+import { fetchLedgerPeriod, fetchDrugTpuMap, fetchVendorTaxIds, fetchAllDispenseLogs, fetchReceiveLogsByReceiveDate, insertAuditLog, resolveAuditUserName } from './lib/db';
 import {
   buildInventoryReport, buildDistributionReport, buildReceiptReport, formatDateSend, INVENTORY_COLS, DISTRIBUTION_COLS, RECEIPT_COLS,
   dmsicSheetRows, dmsicFileName, dmsicTotals, groupProblems, problemLevelLabel, problemDetail, dmsicProblemRows,
   dmsicLineText, dmsicProblemsHtml,
 } from './lib/dmsicReport';
+import { buildDmsicReportHtml } from './lib/dmsicReportHtml';
 import { exportSheetsToExcel } from './lib/exportExcel';
 import { openPrintView } from './lib/openPrintView';
 import { copyText } from './lib/clipboard';
@@ -166,7 +167,15 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
       setBusy(null);
     }
   };
-  const handlePrint = () => openPrintView(dmsicProblemsHtml({ file, periodText: pText, rows: ready.rows, problems: ready.problems, hospitalName: HOSPITAL_NAME }));
+  const handlePrintReport = () => {
+    openPrintView(buildDmsicReportHtml({ file, periodText: pText, rows: ready.rows, hospitalName: HOSPITAL_NAME }));
+    insertAuditLog({
+      action: 'print_ledger_report', table_name: 'stock_ledger',
+      user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+      record_count: totals.rows, details: { dmsic_file: file, period },
+    }).catch(() => {});
+  };
+  const handlePrintProblems = () => openPrintView(dmsicProblemsHtml({ file, periodText: pText, rows: ready.rows, problems: ready.problems, hospitalName: HOSPITAL_NAME }));
   const handleCopy = async () => {
     const ok = await copyText(dmsicLineText({ file, periodText: pText, rows: ready.rows, problems: ready.problems }));
     setCopied(ok ? 'ok' : 'fail');
@@ -352,9 +361,13 @@ export default function DmsicReportModal({ open, onClose, auth = {}, defaultPeri
 
         {/* แถบปุ่ม */}
         <div className="shrink-0 bg-white dark:bg-slate-900 px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={handlePrint} disabled={!hasProblems} title="พิมพ์รายการปัญหา"
+          <button type="button" onClick={handlePrintReport} disabled={!canSend} title={`พิมพ์หรือบันทึก PDF ${f.label} ทุกแถว`}
             className={`${toolBtn} bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200`}>
-            <Printer size={15} />พิมพ์
+            <Printer size={15} />พิมพ์ / PDF
+          </button>
+          <button type="button" onClick={handlePrintProblems} disabled={!hasProblems} title="พิมพ์เฉพาะรายการปัญหา (ไม่ใช่ตัวรายงาน)"
+            className={`${toolBtn} bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200`}>
+            <Printer size={15} />พิมพ์ปัญหา
           </button>
           <button type="button" onClick={handleProblemsExcel} disabled={!hasProblems || busy === 'problems'} title="Excel รายการปัญหา (ไม่ใช่ไฟล์ส่ง)"
             className={`${toolBtn} bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300`}>

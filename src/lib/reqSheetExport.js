@@ -255,30 +255,32 @@ function inkAtBottom(canvas, pg) {
   return false;
 }
 
-// ใบ A4 แนวตั้งที่แบ่งหน้าเองด้วย buildPaginatedHtml (ใบปะหน้า / ใบขอเบิก) → PDF หน้าละ 1 รูป ตรงกับที่พิมพ์
+// ใบ A4 ที่แบ่งหน้าเองด้วย buildPaginatedHtml (แนวกระดาษตาม @page ของใบ) → PDF หน้าละ 1 รูป ตรงกับที่พิมพ์
 // html ต้องสร้างด้วย autoPrint: false · สคริปต์ในหน้าแบ่งหน้าหลังโหลดฟอนต์ Sarabun เสร็จ (paginatedPrint.js)
 // จึงรอจนท้ายกระดาษขึ้น "หน้า n/N" ก่อนจับภาพ — รอแค่ load/fonts.ready จะได้หน้าที่ยังไม่แบ่ง
 export async function pagesToPdfBlob(html) {
+  const landscape = /@page\s*{[^}]*landscape/i.test(html);
   html = await inlineWebFont(html);
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
   let shots = [];
   for (const reserve of PDF_RESERVE_STEPS) {
     // style[data-pdf-measure] มีผลเฉพาะตอนแบ่งหน้า — ถอดออกก่อนวาด (scripts/check-paginated-print.mjs ใส่ค่าติดลบจำลองเครื่องที่วัดเตี้ยกว่าวาด)
     const measureCss = reserve ? `<style data-pdf-measure>.pbody { margin-bottom: ${reserve}px; }</style>` : '';
-    shots = await renderPdfPages(html.replace('</head>', `${measureCss}</head>`), html2canvas);
+    shots = await renderPdfPages(html.replace('</head>', `${measureCss}</head>`), html2canvas, landscape ? 1150 : 820);
     if (!shots.some(p => p.cut)) break;
   }
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const paperW = landscape ? 297 : 210;
+  const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
   shots.forEach((p, i) => {
     if (i > 0) pdf.addPage();
     // .page สูง 282 มม. ขอบกระดาษอยู่ใน padding ของ .page แล้ว (@page margin 0) → วางชิดบนซ้ายเต็มกว้าง A4
-    pdf.addImage(p.jpeg, 'JPEG', 0, 0, 210, 210 * p.h / p.w);
+    pdf.addImage(p.jpeg, 'JPEG', 0, 0, paperW, paperW * p.h / p.w);
   });
   return pdf.output('blob');
 }
 
-async function renderPdfPages(html, html2canvas) {
-  const WIDTH_PX = 820; // = meta viewport ของ buildPaginatedHtml · .page กว้าง 210 มม. = 794px
+// WIDTH_PX = meta viewport ของ buildPaginatedHtml · .page กว้าง 210 มม. = 794px · แนวนอน 297 มม. = 1123px
+async function renderPdfPages(html, html2canvas, WIDTH_PX) {
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   Object.assign(iframe.style, { position: 'fixed', left: '-20000px', top: '0', width: `${WIDTH_PX}px`, height: '1200px', border: '0' });

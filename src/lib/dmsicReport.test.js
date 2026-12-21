@@ -274,5 +274,14 @@ eq('parseApiErrors ข้อความดิบ', parseApiErrors('Bad Gateway'
 eq('pageTotal Spring Page / ซ้อน / ไม่บอก', [pageTotal({ content: [], totalElements: 5 }), pageTotal({ data: { total: 7 } }), pageTotal([1]), pageTotal({ content: [] })], [5, 7, null, null]);
 eq('statusText 403 = token', statusText(403).startsWith('token'), true);
 
+console.log('=== พิมพ์/PDF ตัวรายงาน (dmsicReportHtml.js) ===');
+const { buildDmsicReportHtml } = await import('./dmsicReportHtml.js');
+const rptHtml = buildDmsicReportHtml({ file: 'RECEIPT', periodText: 'ธ.ค. 2569', rows: rcv.rows });
+const rptDoc = JSON.parse(rptHtml.match(/var DOC = (.*);\n/)[1]).parts[0];
+eq('แถวพิมพ์ = ทุกแถวในไฟล์ + ยอดรวม', rptDoc.rows.length, rcv.rows.length + 1);
+eq('ช่องต่อแถว = จำนวนหัวคอลัมน์', new Set([...rptDoc.rows.slice(0, -1).map(r => r.split('<td').length - 1), rptDoc.table.split('<th>').length - 1]).size, 1);
+eq('วันหมดอายุเป็น พ.ศ.', rptDoc.rows[0].includes(`/${Number(rcv.rows[0].EXPIRE_DATE.slice(0, 4)) + 543}<`), true);
+eq('ไม่มีแถวก็ไม่ล้ม', buildDmsicReportHtml({ file: 'INVENTORY', periodText: 'ธ.ค. 2569', rows: [] }).includes('DOC'), true);
+
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 if (fail) process.exit(1);

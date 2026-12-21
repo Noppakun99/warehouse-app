@@ -15,6 +15,8 @@ import { seedFromMasterCsv } from './lib/ledgerSeed';
 import { buildLedgerReportXlsxBlob } from './lib/ledgerReportXlsx';
 import { shareOrDownload } from './lib/reqSheetExport';
 import LedgerReportView from './LedgerReportView';
+import { buildLedgerReportHtml } from './lib/ledgerReportHtml';
+import { openPrintView } from './lib/openPrintView';
 import ReportSignersModal from './ReportSignersModal';
 import BackButton from './BackButton';
 import UploadSuccessModal from './UploadSuccessModal';
@@ -341,7 +343,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [dmsicOpen, setDmsicOpen] = useState(initialView === 'dmsic'); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
   const [tab, setTab] = useState(initialView === 'lot' ? 'lot' : 'report'); // 'report' = แบบรายงานส่งบัญชี (คิวข้อ 86) | 'lot' = ตาราง ledger ราย lot เดิม
   const [exporting, setExporting] = useState(false);
-  const [signersModal, setSignersModal] = useState(null); // { info, report } = ส่งออกต่อหลังบันทึก · { info } = แก้อย่างเดียว
+  const [signersModal, setSignersModal] = useState(null); // { info, report, print } = ส่งออก/พิมพ์ต่อหลังบันทึก · { info } = แก้อย่างเดียว
   const [savingSigners, setSavingSigners] = useState(false);
 
   const isAdmin = auth?.role === 'admin';
@@ -484,6 +486,25 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
     }
   };
 
+  const handleReportPrint = async (report, savedInfo) => {
+    if (!period || !isAdmin || exporting) return;
+    setExporting(true);
+    try {
+      const signInfo = savedInfo || await fetchReportSignInfo();
+      if (!signInfo) { setSignersModal({ info: null, report, print: true }); return; } // ยังไม่เคยกรอก
+      openPrintView(buildLedgerReportHtml(report, period, signInfo));
+      await insertAuditLog({
+        action: 'print_ledger_report', table_name: 'stock_ledger',
+        user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+        record_count: report.drug.lineCount + report.non.lineCount, details: { period, report: 'ssj' },
+      });
+    } catch (e) {
+      setMsg({ text: 'พิมพ์แบบรายงานไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleEditSigners = async () => {
     try {
       setSignersModal({ info: await fetchReportSignInfo() });
@@ -493,12 +514,12 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   };
 
   const handleSaveSigners = async (info) => {
-    const { report } = signersModal;
+    const { report, print } = signersModal;
     setSavingSigners(true);
     try {
       await saveReportSignInfo(info, auth);
       setSignersModal(null);
-      if (report) handleReportExport(report, info);
+      if (report) (print ? handleReportPrint : handleReportExport)(report, info);
       else setMsg({ text: 'บันทึกผู้ลงนามแล้ว ใช้ได้ทุกเครื่อง', tone: 'success' });
     } catch (e) {
       setMsg({ text: 'บันทึกผู้ลงนามไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
@@ -627,7 +648,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
 
             {tab === 'report' && (
               <LedgerReportView rows={rows} period={period} loading={loading}
-                canExport={isAdmin} exporting={exporting} onExport={handleReportExport} onEditSigners={handleEditSigners} />
+                canExport={isAdmin} exporting={exporting} onExport={handleReportExport} onPrint={handleReportPrint} onEditSigners={handleEditSigners} />
             )}
 
             {/* ตาราง ledger */}
@@ -720,7 +741,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
         onClose={() => setSuccessPopup(null)}
       />
       {signersModal && (
-        <ReportSignersModal info={signersModal.info} exportAfter={!!signersModal.report} saving={savingSigners}
+        <ReportSignersModal info={signersModal.info} submitLabel={!signersModal.report ? 'บันทึก' : signersModal.print ? 'บันทึกและพิมพ์' : 'บันทึกและส่งออก'} saving={savingSigners}
           onClose={() => setSignersModal(null)} onSave={handleSaveSigners} />
       )}
       <SeedModal open={seedOpen} onClose={() => setSeedOpen(false)} onSeeded={onSeeded} auth={auth} />

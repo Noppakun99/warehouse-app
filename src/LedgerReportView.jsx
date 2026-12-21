@@ -1,7 +1,7 @@
 // แท็บ "แบบรายงานส่งบัญชี" ใน StockLedgerApp — หน้าตาเดียวกับแบบรายงานผลการตรวจสอบพัสดุที่ส่งบัญชีทุกเดือน (คิวข้อ 86)
 // คัดแถว/รวมแถว = buildLedgerReport (ledgerReport.js · ตรรกะเดียวกับ ssj_lines.py) · ส่งออก Excel ให้ parent ทำ (admin)
 import { useState, useEffect, useMemo } from 'react';
-import { Search, FileDown, CheckCircle2, AlertTriangle, Info, PenLine } from 'lucide-react';
+import { Search, FileDown, CheckCircle2, AlertTriangle, Info, PenLine, Printer } from 'lucide-react';
 import { Stat } from './HistorySummary';
 import { buildLedgerReport, reportHeader } from './lib/ledgerReport';
 import { qtyWithUnit } from './lib/drugProfile';
@@ -38,7 +38,7 @@ function periodEndText(period) {
   return `${d.getUTCDate()} ${abbr[m - 1]} ${y + 543}`;
 }
 
-export default function LedgerReportView({ rows, period, loading, canExport, exporting, onExport, onEditSigners }) {
+export default function LedgerReportView({ rows, period, loading, canExport, exporting, onExport, onPrint, onEditSigners }) {
   const [sheet, setSheet] = useState('drug');
   const [search, setSearch] = useState('');
   const isMobile = useIsMobile();
@@ -89,6 +89,10 @@ export default function LedgerReportView({ rows, period, loading, canExport, exp
               className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
               <PenLine size={14} /> ผู้ลงนาม
             </button>
+            <button onClick={() => onPrint(report)} disabled={exporting || loading || rows.length === 0}
+              className="flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-slate-700 dark:text-slate-200 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium transition-colors">
+              <Printer size={14} /> พิมพ์ / PDF
+            </button>
             <button onClick={() => onExport(report)} disabled={exporting || loading || rows.length === 0}
               className="flex items-center gap-1.5 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 disabled:opacity-50 text-white px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-colors">
               <FileDown size={14} /> {exporting ? 'กำลังสร้างไฟล์…' : 'ส่งออกแบบรายงานส่งบัญชี (Excel)'}
@@ -114,7 +118,7 @@ export default function LedgerReportView({ rows, period, loading, canExport, exp
 
       <p className="flex items-start gap-1.5 text-xs text-slate-500 dark:text-slate-400">
         <Info size={14} className="shrink-0 mt-0.5" />
-        <span>ไม่รวม บริจาค/สนับสนุน · ยาโครงการ · ยาสมุนไพร สสจ. · แถวที่มูลค่าเป็น 0 ทั้ง 4 ช่อง — รวมแถวตาม รหัส + ราคา · จำนวน = มูลค่า ÷ ราคาต่อหน่วย · ไฟล์ที่ส่งออกไม่มีรูปกรรมการท้ายกระดาษทุกหน้าแบบฉบับพิมพ์ส่งจริง</span>
+        <span>ไม่รวม บริจาค/สนับสนุน · ยาโครงการ · ยาสมุนไพร สสจ. · แถวที่มูลค่าเป็น 0 ทั้ง 4 ช่อง — รวมแถวตาม รหัส + ราคา · จำนวน = มูลค่า ÷ ราคาต่อหน่วย · พิมพ์ / PDF มีช่องกรรมการเซ็นท้ายทุกหน้าแบบฉบับส่งจริง ไฟล์ Excel มีเฉพาะหน้าสุดท้าย</span>
       </p>
 
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">

@@ -117,5 +117,15 @@ eq('บทบาทผู้ลงนามไม่ซ้ำ (ใช้เป�
 eq('print area', ws.pageSetup.printArea, 'B1:O34');
 eq('ความสูงชื่อยาว 2 บรรทัด', [lineHeight('Sodium chloride 0.9% irrigation solution 1000 ml', 'ขวด'), lineHeight('a'.repeat(70), 'ขวด'), lineHeight('สั้น', 'หลอด')], [42, 63, 21.4]);
 
+console.log('=== แบบพิมพ์/PDF (ledgerReportHtml.js) ===');
+const { buildLedgerReportHtml } = await import('./ledgerReportHtml.js');
+const docOf = (html) => JSON.parse(html.match(/var DOC = (.*);\n/)[1]);
+const html = buildLedgerReportHtml(rep, '2026-11', { costCenter: '0000000000', signers: { 'ประธานกรรมการ': { name: 'น.ส.<ทดสอบ>', title: '' } } });
+const doc = docOf(html);
+eq('แถวพิมพ์ = ทุกบรรทัด + ยอดรวม', doc.parts.map(p => p.rows.length), [rep.drug, rep.non].filter(p => p.lineCount).map(p => p.lineCount + 1));
+eq('ชื่อไฟล์ PDF', html.match(/<title>(.*)<\/title>/)[1], 'แบบรายงานผลการตรวจสอบพัสดุ_พ.ย.69');
+eq('ท้ายทุกหน้า = กรรมการ 3 · หน้าสุดท้าย = ครบ 7', [doc.parts[0].pageSign, doc.parts[0].tail].map(x => x.split('class="sg"').length - 1), [3, 7]);
+eq('escape ชื่อ + ชื่อว่างเป็นเส้นจุด', [doc.parts[0].pageSign.includes('น.ส.&lt;ทดสอบ&gt;'), doc.parts[0].pageSign.includes(`(${dots})`)], [true, true]);
+
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 if (fail) process.exit(1);
