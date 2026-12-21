@@ -1,3 +1,12 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* iPhone/iPad: แตะช่องที่ตัวอักษรเล็กกว่า 16px แล้วซูมเข้าเองและไม่ซูมกลับ — บังคับ 16px ทุกช่องที่พิมพ์ได้ เฉพาะ iOS (@supports นี้จริงเฉพาะ iOS Safari/WebView) */
+@supports (-webkit-touch-callout: none) {
+  input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
