@@ -22,7 +22,8 @@ import { rankDrugs, matchDrugQuery } from './lib/drugSearchText';
 import { checkDispenseLine, requesterNoteText, staffNoteText } from './lib/dispenseCheck';
 import { ALREADY_GOT_PREFIX, isAlreadyGotQty, formatAlreadyGotNote, alreadyGotNoteForSubmit, recentDispenseOptions, missingAlreadyGotDetail, isoToThaiBE, qtyUnitText } from './lib/alreadyGot';
 import { NEW_LOT_PREFIX, wantsNewLot, newLotReason, toggleNewLotNote, hasLaterLot, missingNewLotReason } from './lib/newLotRequest';
-import { SORT_BY_LOG, SORT_BY_REQ, sortRowsByLog, sheetTitle, fmtDateCE, buildSheetHtml, toPackQty, fmtPackNote } from './lib/reqSheetFormat';
+import { SORT_BY_LOG, SORT_BY_REQ, sortRowsByLog, sheetTitle, printDept, sheetNote, fmtDateCE, buildSheetHtml, toPackQty, fmtPackNote } from './lib/reqSheetFormat';
+import { isOnBehalf, onBehalfText, onBehalfLine } from './lib/reqOnBehalf';
 import { buildPaginatedHtml, fitTextColMm } from './lib/paginatedPrint';
 import { reqFormTitle } from './lib/printedReqForm';
 import { buildSheetXlsxBlob, htmlToPdfBlob, pagesToPdfBlob, shareOrDownload, safeFileName } from './lib/reqSheetExport';
@@ -153,6 +154,7 @@ async function computeReqAllocations(reqs) {
   const unitByCode = {};                 // หน่วยซื้อของรหัส (inventory.unit) — สำรองให้แถวที่ไม่มี lot
   // สำหรับหมายเหตุอัตโนมัติในใบ lot คุม (ดู CONTEXT.md §ใบ lot คุม)
   const okLotsByCode = {};
+  const pendingBaseByCode = {};          // ยอดรอตรวจรับต่อรหัส (หน่วยย่อย) — คิดก่อนรวมแถว lot ซ้ำ
   const pendingCodes = new Set();        // รหัสที่มีบิลรอตรวจรับ (จาก receive_logs — แหล่งเดียวกับ flow ค้นยาตอนเบิก)
   const discontinuedCodes = new Set();   // รหัสที่ตัดออกจากบัญชี (inventory.receive_status — precedent เดียวกับ Dashboard)
   const supplierChangedLots = new Set(); // "code|lot" ที่บิลรับ flag เปลี่ยนบริษัท
@@ -184,6 +186,7 @@ async function computeReqAllocations(reqs) {
       if (packs > 0) (fefoByCode[code] = fefoByCode[code] || []).push({ lot: r.lot, exp: r.exp, unit: r.unit, location: r.location, itemType: r.item_type || '', baseUnit: baseUnit || '', packSize: packSize || 1, packs, base: packs * (packSize || 1), pending: isPendingRow(r) });
     });
     // lot ที่จ่ายได้จริง (ไม่รวมรอตรวจรับ) — ใช้เสนอ lot/คงเหลือราย lot · fefoByCode เต็มยังใช้หาขนาดแพ็ค + ยอดรวม
+    Object.keys(fefoByCode).forEach(c => { pendingBaseByCode[c] = splitPendingLots(fefoByCode[c]).pendingBase; });
     Object.keys(fefoByCode).forEach(c => { okLotsByCode[c] = sortLotsForDispense(mergeSameLotEntries(splitPendingLots(fefoByCode[c]).ok), parseExp); });
     // แถวซ้ำ lot เดียวกัน → บวกรวมก่อนเรียง (คงเหลือราย lot ต้องเต็มจำนวน) · ลำดับจ่าย = ยาสนับสนุนก่อน (sortLotsForDispense)
     Object.keys(fefoByCode).forEach(c => { fefoByCode[c] = sortLotsForDispense(mergeSameLotEntries(fefoByCode[c]), parseExp); });
@@ -231,7 +234,7 @@ async function computeReqAllocations(reqs) {
       }
     }
   });
-  return { allocByItem, priceMap, logMap, unitByCode, onHandByCode, onHandByLot, pendingCodes, discontinuedCodes, supplierChangedLots, fefoByCode, okLotsByCode };
+  return { allocByItem, priceMap, logMap, unitByCode, onHandByCode, onHandByLot, pendingCodes, pendingBaseByCode, discontinuedCodes, supplierChangedLots, fefoByCode, okLotsByCode };
 }
 
 const genReqNumber = () => {
@@ -444,10 +447,12 @@ function RequesterRoot({ onBack, prefilledUser, initialStep = null, auth = {} })
   if (!draftReady && (step === 'cart' || step === 'search')) {
     return <div className="min-h-screen flex items-center justify-center text-slate-500 dark:text-slate-400 gap-2"><Loader2 size={18} className="animate-spin" /> กำลังโหลดตะกร้า…</div>;
   }
-  if (step === 'login')   return <RequesterLogin onLogin={v => { setInfo(v); setStep('search'); }} onBack={onBack} />;
+  // เจ้าหน้าที่เปิดหน้าเบิกแบบเลือกหน่วยงานเอง = เบิกแทน (ผู้เบิกที่ login เองมี prefilledUser)
+  const proxy = !prefilledUser && ['staff', 'admin'].includes(auth?.role);
+  if (step === 'login')   return <RequesterLogin proxyFrom={proxy ? (auth.department || 'คลังยา') : ''} onLogin={v => { setInfo(v); setStep('search'); }} onBack={onBack} />;
   if (step === 'search' && !reqType) return <ReqTypePicker info={info} onPick={setReqType} onHistory={() => setStep('history')} onBack={onBack} />;
   if (step === 'search')  return <DrugSearch info={info} reqType={reqType} onChangeType={() => setReqType(null)} cart={cart} setCart={setCart} onCart={() => setStep('cart')} onHistory={() => setStep('history')} onBack={onBack} />;
-  if (step === 'cart')    return <CartView info={info} reqType={reqType} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} />;
+  if (step === 'cart')    return <CartView info={info} reqType={reqType} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} proxy={proxy} />;
   if (step === 'history') return <RequisitionHistory info={info} onBack={() => setStep('search')} auth={auth} />;
   return null;
 }
@@ -492,7 +497,7 @@ function ReqTypePicker({ info, onPick, onHistory, onBack }) {
 }
 
 // ---- Requester Login ----
-function RequesterLogin({ onLogin, onBack }) {
+function RequesterLogin({ onLogin, onBack, proxyFrom = '' }) {
   const [name, setName] = useState('');
   const [dept, setDept] = useState('');
   const [departments, setDepartments] = useState([
@@ -525,7 +530,8 @@ function RequesterLogin({ onLogin, onBack }) {
           <div className="inline-flex items-center justify-center w-14 h-14 bg-blue-100 dark:bg-blue-950/60 rounded-xl mb-3">
             <Package size={28} className="text-blue-600" />
           </div>
-          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">ข้อมูลผู้เบิก</h2>
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{proxyFrom ? 'เบิกแทนหน่วยงาน' : 'ข้อมูลผู้เบิก'}</h2>
+          {proxyFrom && <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">ใบนี้จะระบุว่า {proxyFrom} เบิกแทน{dept ? ` ${dept}` : 'หน่วยงานที่เลือก'}</p>}
         </div>
         <form onSubmit={e => { e.preventDefault(); if (name.trim() && dept) onLogin({ name: name.trim(), department: dept }); }} className="space-y-4">
           <div>
@@ -1461,7 +1467,7 @@ function AlreadyGotPicker({ department, item, onPick }) {
   );
 }
 
-function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {} }) {
+function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}, proxy = false }) {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [doneInfo, setDoneInfo] = useState(null);
@@ -1512,6 +1518,9 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
     }), item.unit || '');
   };
 
+  // คลังพิมพ์แทนหน่วยงาน → เก็บชื่อ+หน่วยงานคนพิมพ์ในหัวใบ (ป้าย "เบิกแทน")
+  const createdBy = proxy ? { created_by_name: resolveAuditUserName(auth), created_by_department: auth.department || 'คลังยา' } : {};
+
   const submit = async () => {
     if (!cart.length || submittingRef.current) return;
     const missingGot = missingAlreadyGotDetail(cart);
@@ -1550,7 +1559,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
         // หัวใบ+รายการในธุรกรรมเดียว (ADR-0028) — เลขใบสุ่ม 4 หลักชนได้ db.js ลองเลขใหม่ให้
         // เบิกระดับยา: ไม่ระบุ lot/exp/ราคา — คลังจัดสรร lot (FEFO) ตอน picking (ADR-0004)
         const req = await submitRequisition(
-          { department: info.department, requester_name: info.name, req_type: reqType || null },
+          { department: info.department, requester_name: info.name, req_type: reqType || null, ...createdBy },
           cart.map(item => ({
             drug_code:     item.code,
             drug_name:     item.name,
@@ -1623,6 +1632,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
       <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-sm p-6 text-center space-y-4">
         <div className="flex justify-center"><CheckCircle size={56} className="text-emerald-500" strokeWidth={2} /></div>
         <h2 className="text-xl font-black text-slate-800 dark:text-slate-100">ส่งใบเบิกสำเร็จ</h2>
+        {proxy && <p className="text-sm font-semibold text-violet-700 dark:text-violet-300">{onBehalfText({ ...createdBy, department: doneInfo.department })}</p>}
         <div className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl p-4 text-left space-y-2 text-sm">
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">เลขที่ใบเบิก</span><span className="font-bold text-[#1E90FF]">{doneInfo.reqNumber}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">วันที่</span><span className="font-semibold text-slate-800 dark:text-slate-100">{doneInfo.date} {doneInfo.time}</span></div>
@@ -1835,8 +1845,8 @@ async function buildReqSheetRows(reqs, sort = SORT_BY_REQ) {
       return {
         date: fmtDateCE(created), dateObj: isNaN(created) ? null : created,
         mainLog: r.mainLog, detailLog: r.detailLog, code: r.code, drugType: r.drugType, name: r.name, unit: r.unit,
-        price: r.price, lot: r.lot, exp: r.exp ? fmtExp(r.exp) : '', expObj, nearExp: !!(r.exp && isNearExpiry(r.exp)),
-        itemType: r.itemType, before: r.before, out: r.out, after: r.after, dept: req.department || '', note: r.note,
+        price: r.price, lot: r.lot, exp: r.exp ? fmtExp(r.exp) : '', expObj,
+        itemType: r.itemType, before: r.before, out: r.out, after: r.after, dept: printDept(req.department), note: r.note,
       };
     });
     return sort === SORT_BY_LOG ? sortRowsByLog(rows) : rows;
@@ -1846,10 +1856,10 @@ async function buildReqSheetRows(reqs, sort = SORT_BY_REQ) {
 const reqSheetTitle = (req) => sheetTitle(req.department, req.req_type ? reqTypeLabel(req.req_type) : '');
 const reqSheetNo = (req) => req.receipt_no || req.req_number || '';
 const reqFileBase = (req, sort) => safeFileName(`${reqSheetTitle(req)}${sort === SORT_BY_LOG ? ' (ตามที่เก็บ)' : ''}_${reqSheetNo(req)}`);
-// บรรทัดใต้หัวใบ — ยกมาจากใบ lot คุม (รวมเข้าใบนี้ 24/11/2569) · ยังไม่จัดยา = lot ในใบเป็นแค่ประมาณการ FEFO
+// บรรทัดใต้หัวใบ — มีเฉพาะใบที่คลังเบิกแทน หรือใบที่ lot ยังเป็นประมาณการ (ยังไม่จัด + ยังไม่ลงชีท) นอกนั้นเหมือน PDF จาก Excel
 const reqSheetMeta = (req) => ({
-  meta: [`ผู้เบิก: ${req.requester_name || '-'}`, req.picker_name ? `ผู้จัดยา: ${req.picker_name}` : '', `สถานะ: ${STATUS_CONFIG[req.status]?.label || req.status}`].filter(Boolean).join(' · '),
-  metaWarn: ['pending', 'approved', 'partial', 'rejected'].includes(req.status) ? 'ประมาณการ FEFO — ยังไม่จัดยา' : '',
+  meta: onBehalfLine(req),
+  metaWarn: !req.sheet_entered_at && ['pending', 'approved', 'partial', 'rejected'].includes(req.status) ? 'ประมาณการ FEFO — ยังไม่จัดยา' : '',
 });
 
 // พิมพ์ — preopenedWin = หน้าต่างที่เปิดตอนคลิก (กัน popup blocker); ไม่มี/โดนบล็อก → openPrintUrl มี <a> fallback สำหรับ LINE WebView
@@ -1931,7 +1941,7 @@ const lotBeforeAfter = (req, code, lot, out, snap, onHandByLot, lastImportAt) =>
 // แถวราย lot ของใบ (คงเหลือก่อน/หลัง + หมายเหตุอัตโนมัติ) — ใช้ร่วม ใบพิมพ์แบบชีทเบิก / PDF / Excel
 // เลขทุกเอกสารต้องตรงกัน (Rule #6) · ctx = ผล computeReqAllocations + lastImportAt · คืนตามลำดับในใบ (ยังไม่เรียง)
 function buildLotRowObjs(req, ctx) {
-  const { allocByItem, onHandByLot, onHandByCode, logMap, unitByCode = {}, pendingCodes, discontinuedCodes, supplierChangedLots, okLotsByCode, lastImportAt } = ctx;
+  const { allocByItem, onHandByLot, onHandByCode, logMap, unitByCode = {}, pendingCodes, pendingBaseByCode = {}, discontinuedCodes, supplierChangedLots, okLotsByCode, lastImportAt } = ctx;
   const allItems = req.requisition_items || [];
   const items = req.status === 'partial'
     ? allItems.filter(item => item.approved_qty != null && item.approved_qty > 0)
@@ -1981,10 +1991,15 @@ function buildLotRowObjs(req, ctx) {
     } else if (out > want) {
       itemNotes.push(`ขอ ${nq(want)} จ่าย ${nq(out)} — จ่ายเต็มกล่อง`);
     }
+    // ของมาแล้วรอตรวจรับ — บอกจำนวนแบบหมายเหตุในชีทเบิก (ยอดสด จึงใส่เฉพาะใบที่ยังไม่จ่าย)
+    const pendingBase = out >= want && !['dispensed', 'received'].includes(req.status)
+      ? pendingBaseByCode[code] || 0 : 0;
+    if (pendingBase > 0 && !String(item.staff_note || '').includes('รอตรวจรับ')) itemNotes.push(`รอตรวจรับอีก ${nq(pendingBase)}`);
     entries.forEach((e, ei) => {
       const key = `${code}|${String(e.lot || '').trim()}`;
       const ref = logMap[key] || {};
       const { before, after } = lotBeforeAfter(req, code, e.lot, e.out, e.snap, onHandByLot, lastImportAt);
+      // ลงชีทแล้ว = หมายเหตุเดียวกับในชีท ไม่ต่อข้อความอัตโนมัติ (user สั่ง 21/12/2569 ให้เหมือน Excel)
       const notes = [];
       if (entries.length > 1) notes.push(`มี${entries.length}lot`);
       if (e.exp && isNearExpiry(e.exp)) {
@@ -2002,7 +2017,7 @@ function buildLotRowObjs(req, ctx) {
         code: code || '-', drugType: item.drug_type || '-', name: item.drug_name || '-',
         unit: packUnit || item.drug_unit || '-', price: e.price, lot: e.lot || '-', exp: e.exp,
         itemType: ref.item_type || '-', before: toPackQty(before, ps), out: toPackQty(e.out, ps), after: toPackQty(after, ps),
-        note: notes.join(' '),
+        note: req.sheet_entered_at ? (ei === 0 ? sheetNote(item.staff_note, item.item_note) : '') : notes.join(' · '),
       });
     });
   });
@@ -2232,6 +2247,7 @@ async function buildRequestHtml(req, autoPrint = true) {
       <span>วันที่ส่งใบเบิก <b>${dt(req.created_at)}</b></span>
       <span>หน่วยงาน <b>${escHtml(req.department || '-')}</b></span>
       <span>ผู้ขอเบิก <b>${escHtml(req.requester_name || '-')}</b></span>
+      ${isOnBehalf(req) ? `<span><b>${escHtml(onBehalfLine(req))}</b></span>` : ''}
       ${edited ? `<span>แก้ไขล่าสุด <b>${dt(req.updated_at)}</b></span>` : ''}
     </div>`;
   const contHead = `<div class="cont"><b>ใบขอเบิกยาและเวชภัณฑ์ (ต่อ)</b><span>เลขที่เบิก <b>${escHtml(req.req_number)}</b> · ${escHtml(req.department || '-')}</span></div>`;
@@ -2679,6 +2695,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                     {new Date(req.created_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})}
                     &nbsp;· {req.requisition_items?.length||0} รายการ
                     {req.requester_name && <>&nbsp;· ผู้เบิก <span className={isMine ? '' : 'font-medium text-slate-700 dark:text-slate-200'}>{req.requester_name}</span></>}
+                    {isOnBehalf(req) && <>&nbsp;· <span className="font-medium text-violet-700 dark:text-violet-300">{onBehalfText(req)}</span></>}
                     {hasPickup(req) && <>&nbsp;· ผู้มารับยา <span className="font-medium text-slate-700 dark:text-slate-200">{formatPickup(req)}</span></>}
                   </p>
                   {req.updated_at && req.updated_at !== req.created_at && (
@@ -3188,7 +3205,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); return; }
     const { data } = await supabase.from('requisitions').select('*, requisition_items(*)')
-      .order('created_at', { ascending: false }).limit(STAFF_LIST_LIMIT);
+      .order('created_at', { ascending: false }).order('id', { referencedTable: 'requisition_items' }).limit(STAFF_LIST_LIMIT);
     setList(data||[]); setLoading(false);
   }, []);
 
@@ -3203,7 +3220,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
     const next = new Date(`${needDay}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1);
     supabase.from('requisitions').select('*, requisition_items(*)')
       .gte('created_at', `${needDay}T00:00:00Z`).lt('created_at', next.toISOString())
-      .order('created_at', { ascending: false })
+      .order('created_at', { ascending: false }).order('id', { referencedTable: 'requisition_items' })
       .then(({ data }) => { if (alive) setDayRows({ day: needDay, rows: data || [] }); });
     return () => { alive = false; };
   }, [needDay]);
@@ -3376,6 +3393,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
         <span className="font-mono">{r.req_number}</span>
         {r.req_type && <span>ใบเบิก{reqTypeLabel(r.req_type)}</span>}
         {r.requester_name && <span className="truncate max-w-40">ผู้เบิก {r.requester_name}</span>}
+        {isOnBehalf(r) && <Pill tone="violet">{onBehalfText(r)}</Pill>}
         {r.receipt_no && <Pill tone="green">ลงชีทแล้ว {r.receipt_no}</Pill>}
       </div>
     </div>
@@ -3724,7 +3742,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
 
   const refresh = useCallback(async () => {
     if (!supabase) return;
-    const { data } = await supabase.from('requisitions').select('*, requisition_items(*)').eq('id', req.id).single();
+    const { data } = await supabase.from('requisitions').select('*, requisition_items(*)').eq('id', req.id).order('id', { referencedTable: 'requisition_items' }).single();
     if (data) { setCurrentReq(data); setItems(toItemState(data.requisition_items)); }
   }, [req.id]);
 
@@ -4122,6 +4140,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 <span>{items.length} รายการ</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
+                {isOnBehalf(currentReq) && <Pill tone="violet">{onBehalfLine(currentReq)}</Pill>}
                 {currentReq.receipt_no && <Pill tone="green">ลงชีทแล้ว {currentReq.receipt_no}</Pill>}
                 {awaitsSheet && <Pill tone="amber">รอลงชีทเบิก</Pill>}
                 {!awaitsSheet && <Pill tone={ns.tone}>{ns.label}</Pill>}

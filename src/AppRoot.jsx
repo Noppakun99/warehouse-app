@@ -57,6 +57,7 @@ import DeadStockApp       from './DeadStockApp';
 import { printReturnForm } from './lib/returnForm';
 import { printExchangePair } from './lib/vendorExchangeCycle';
 import { printDestroyForm } from './lib/expiryDispositionForm';
+import { onBehalfText } from './lib/reqOnBehalf';
 import { printAfterHoursForm } from './lib/afterHoursForm';
 import { printSalineReqForm, printDrugReqForm, printSupplyReqForm } from './lib/printedReqForm';
 
@@ -520,7 +521,7 @@ function ReqToast({ toast, onDismiss, onNavigate }) {
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-slate-800 dark:text-slate-100 text-sm leading-tight">ใบเบิกยาใหม่เข้า</p>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-          {req.department} · {req.requester_name || 'ไม่ระบุ'}
+          {onBehalfText(req) || `${req.department} · ${req.requester_name || 'ไม่ระบุ'}`}
         </p>
         {req.req_number && (
           <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono mt-0.5">{req.req_number}</p>

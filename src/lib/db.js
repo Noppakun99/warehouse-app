@@ -1964,7 +1964,7 @@ export async function bulkDeleteAuditLogs(ids) {
 // ใบเบิก + รายการ ตาม id — ปุ่มเลื่อนขั้นหลายใบดึงแถวสดก่อนเขียน · คืน { data, error } แบบ supabase
 export async function fetchRequisitionsWithItems(ids) {
   if (!supabase) return { data: [], error: new Error('ไม่ได้เชื่อมต่อฐานข้อมูล') }
-  return supabase.from('requisitions').select('*, requisition_items(*)').in('id', ids)
+  return supabase.from('requisitions').select('*, requisition_items(*)').in('id', ids).order('id', { referencedTable: 'requisition_items' })
 }
 
 // การ์ด "ใบเบิกของหน่วยงาน" บนหน้าหลักผู้เบิก — ทุกใบของหน่วยงาน (ไม่กรองผู้ส่ง) ที่ยังไม่รับยา/ไม่ถูกปฏิเสธ
@@ -1972,7 +1972,7 @@ export async function fetchRequisitionsWithItems(ids) {
 export async function fetchDeptOpenRequisitions(department) {
   if (!supabase || !department) return []
   const { data, error } = await supabase.from('requisitions')
-    .select('id, req_number, req_type, department, requester_name, status, created_at, sheet_entered_at, dispensed_at, picker_name, pickup_name, pickup_department, pickup_recorded_by, pickup_at, pickup_user_id, pickup_confirmed_at, requisition_items(count)')
+    .select('*, requisition_items(count)')
     .eq('department', department)
     .not('status', 'in', '(received,rejected)')
     .order('created_at', { ascending: true })
@@ -1988,7 +1988,7 @@ export async function fetchDepartmentRequisitions({ department, dateFrom = '', d
   if (!supabase || !department) return { rows: [], capped: false }
   const base = () => {
     let q = supabase.from('requisitions').select('*, requisition_items(*)')
-      .eq('department', department).order('created_at', { ascending: false }).order('id')
+      .eq('department', department).order('created_at', { ascending: false }).order('id').order('id', { referencedTable: 'requisition_items' })
     if (dateFrom) q = q.gte('created_at', `${dateFrom}T00:00:00+07:00`)
     if (dateTo)   q = q.lte('created_at', `${dateTo}T23:59:59.999+07:00`)
     return q
@@ -2071,12 +2071,13 @@ export async function deleteRequesterRequisitionItems(id, itemIds) {
 // เลขใบสุ่มฝั่งแอป (makeReqNumber) · ชน unique (23505) ทั้งธุรกรรม rollback แล้วลองเลขใหม่
 // ไม่เขียน audit — ผู้เรียกเขียนหลังตรวจยอดจองซ้ำผ่านแล้ว (กระดิ่งไม่มีใบที่ถูกถอน)
 // migration: requisition_submit_rpc_migration.sql
+// created_by_* = เจ้าหน้าที่ที่พิมพ์เบิกแทนหน่วยงาน (requisition_on_behalf_migration.sql)
 // req_type = ประเภทใบ saline/supply/drug (src/lib/reqType.js) · ไม่ส่ง = NULL (requisition_req_type_migration.sql)
-export async function submitRequisition({ department, requester_name, req_type = null }, items, makeReqNumber) {
+export async function submitRequisition({ department, requester_name, req_type = null, created_by_name = null, created_by_department = null }, items, makeReqNumber) {
   if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
   for (let attempt = 0; ; attempt++) {
     const { data, error } = await supabase.rpc('submit_requisition', {
-      p_header: { req_number: makeReqNumber(), department, requester_name, req_type },
+      p_header: { req_number: makeReqNumber(), department, requester_name, req_type, created_by_name, created_by_department },
       p_items: items,
     })
     if (!error) return data

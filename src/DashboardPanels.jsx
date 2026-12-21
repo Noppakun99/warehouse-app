@@ -12,6 +12,7 @@ import {
   BookOpenCheck, Pencil, Trash2, Plus, Package, ShoppingBag, FileSpreadsheet, Loader2, Pin, ChevronUp, ClipboardList,
 } from 'lucide-react';
 import { fmtReportNum } from './lib/purchaseReportSheet';
+import { isOnBehalf, onBehalfText } from './lib/reqOnBehalf';
 import { SWAP_ACTION_STATUS, insertFormularyChange, updateFormularyChange, deleteFormularyChange, fetchCartDraft, deleteCartDraft, fetchPurchaseArrivals, fetchNewDrugDispense, fetchDeptOpenRequisitions, subscribeRequisitionChanges, confirmReceivedRequisition, ALREADY_RECEIVED_MSG } from './lib/db';
 import { REQUESTER_STEPS, requesterStepIndex, requesterHeadline, needsReceiveConfirm, sortOpenRequisitions } from './lib/requesterReqStatus';
 import { reqTypeLabel, clearLocalCart } from './lib/reqType';
@@ -1411,7 +1412,7 @@ export function DeptRequisitionStatusCard({ auth, onOpenHistory, onLoaded }) {
               <p className={`text-sm font-semibold ${headCls}`}>{(due && pickupHeadline(req)) || requesterHeadline(req)}</p>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 break-words">
                 <span className="font-mono">{req.req_number}</span>
-                {typeLabel ? ` · ใบเบิก${typeLabel}` : ''} · <span className="tabular-nums">{fmtNum(req.item_count)}</span> รายการ · ส่ง {fmtDraftAt(req.created_at)}{req.requester_name ? ` · ${req.requester_name}` : ''}
+                {typeLabel ? ` · ใบเบิก${typeLabel}` : ''} · <span className="tabular-nums">{fmtNum(req.item_count)}</span> รายการ · ส่ง {fmtDraftAt(req.created_at)}{req.requester_name ? ` · ${req.requester_name}` : ''}{isOnBehalf(req) ? ` · ${onBehalfText(req)}` : ''}
               </p>
               <ol className="mt-2 grid grid-cols-5 gap-1" aria-label={`ขั้นของใบ ${req.req_number}`}>
                 {REQUESTER_STEPS.map((s, i) => (

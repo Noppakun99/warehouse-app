@@ -302,6 +302,7 @@ function formatDetails(action, details, recordCount) {
     case 'submit_requisition':
       return [
         d.req_number && `เลขที่ใบเบิก: ${d.req_number}`,
+        d.on_behalf_of && `เบิกแทนหน่วยงาน (ผู้เบิก ${d.on_behalf_of})`,
         recordCount != null && `${recordCount} รายการยา`,
       ].filter(Boolean).join(' · ') || '-';
 

@@ -55,8 +55,8 @@ export async function buildSheetXlsxBlob(rows = [], { title = '', centerNo = '',
 
   const head = ws.addRow(SHEET_COLS.map(c => c.header));
   head.height = 81; // = ชีท 'เบิก ' แถว 6 (Calibri 19 ตัวหนา)
-  head.eachCell(cell => {
-    cell.font = { name: 'Calibri', size: 19, bold: true };
+  head.eachCell((cell, n) => {
+    cell.font = { name: 'Calibri', size: 19, bold: !SHEET_COLS[n - 1].plainHead };
     cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     cell.border = border;
   });
@@ -78,7 +78,6 @@ export async function buildSheetXlsxBlob(rows = [], { title = '', centerNo = '',
       cell.border = border;
       if (c.num) cell.numFmt = c.num === '#,##0' && isFraction(r[c.key]) ? '#,##0.00' : c.num;
       if ((c.key === 'date' && r.dateObj) || (c.key === 'exp' && r.expObj)) cell.numFmt = 'dd/mm/yyyy';
-      if (c.key === 'exp' && r.nearExp) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFECACA' } };
     });
   });
   const buf = await wb.xlsx.writeBuffer();
@@ -111,6 +110,9 @@ export async function htmlToPdfBlob(html) {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
   // 285 มม. (A4 แนวนอน − ขอบ 6 มม. สองข้าง) ที่ 96dpi → 1px = 0.75pt บนกระดาษพอดี ตัวอักษร pt ใน CSS จึงได้ขนาดจริงแบบ PDF คลัง
   const WIDTH_PX = 1077;
+  // html2canvas (foreignObjectRendering) ส่งค่า scale เป็น x/y ของภาพ → ภาพเลื่อนลงขวา = SCALE px เสมอ
+  // ภาพกว้างเท่าตารางพอดีเส้นขอบขวาจึงหลุดทุกใบ (user แจ้ง 21/12/2569) → เผื่อความกว้างไว้
+  const SCALE = 2, DRAW_PX = WIDTH_PX + SCALE;
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
   Object.assign(iframe.style, { position: 'fixed', left: '-20000px', top: '0', width: `${WIDTH_PX}px`, height: '1000px', border: '0' });
@@ -132,8 +134,8 @@ export async function htmlToPdfBlob(html) {
     // ข้อความตัดบรรทัดเพิ่ม แถวสูงขึ้น แถวท้ายหายจาก PDF เงียบๆ (REQ-20261217-7958 Speeda · 17/12/2569) → ใส่ความกว้างเดิมคืน
     const colWidths = [...doc.querySelectorAll('col')].map(c => c.style.width);
     const onclone = (d) => d.querySelectorAll('col').forEach((c, i) => { c.style.width = colWidths[i]; });
-    const canvas = await html2canvas(body, { scale: 2, backgroundColor: '#ffffff', windowWidth: WIDTH_PX, width: WIDTH_PX, height: fullH, logging: false, foreignObjectRendering: true, onclone });
-    const k = canvas.width / WIDTH_PX;
+    const canvas = await html2canvas(body, { scale: SCALE, backgroundColor: '#ffffff', windowWidth: WIDTH_PX, width: DRAW_PX, height: fullH, logging: false, foreignObjectRendering: true, onclone });
+    const k = canvas.width / DRAW_PX;
     const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top * k, bottom: r.bottom * k }; };
     // ตัดหน้าตามเส้นตารางในภาพที่วาดจริง ไม่ใช่ตำแหน่งที่วัดใน iframe — สองทางนี้สูงไม่เท่ากันบน Safari ใบยาวแถวโดนผ่ากลาง/แถวท้ายขาด
     const trs = [...doc.querySelectorAll('tbody tr')];
@@ -143,7 +145,7 @@ export async function htmlToPdfBlob(html) {
     const rowBottoms = drawn ? lines.slice(2) : trs.map(tr => box(tr).bottom);
 
     const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const M = 6, pageW = 297 - M * 2, pageH = 210 - M * 2 - 6;
+    const M = 6, MY = 14, pageW = 297 - M * 2, pageH = 210 - MY * 2; // บน-ล่าง 14 มม. = ตำแหน่งหัวตาราง/แถวต่อหน้าของ PDF จาก Excel
     const pxPerMm = canvas.width / pageW;
     const bodyAvail = pageH * pxPerMm - headBottom;
     let start = headBottom, page = 0;
@@ -162,7 +164,7 @@ export async function htmlToPdfBlob(html) {
       ctx.drawImage(canvas, 0, 0, canvas.width, headBottom, 0, 0, canvas.width, headBottom);
       if (stop > start) ctx.drawImage(canvas, 0, start, canvas.width, stop - start, 0, headBottom, canvas.width, stop - start);
       if (page > 0) pdf.addPage();
-      pdf.addImage(pc.toDataURL('image/jpeg', 0.92), 'JPEG', M, M, pageW, h / pxPerMm);
+      pdf.addImage(pc.toDataURL('image/jpeg', 0.92), 'JPEG', M, MY, pageW, h / pxPerMm);
       page++;
       pdf.setFontSize(10);
       pdf.text(String(page), 297 / 2, 210 - M, { align: 'center' });

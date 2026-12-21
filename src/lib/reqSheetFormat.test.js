@@ -1,7 +1,8 @@
 // reqSheetFormat.test.js — Golden tests สำหรับ src/lib/reqSheetFormat.js
 // รัน: node src/lib/reqSheetFormat.test.js
 
-import { SHEET_COLS, logSortKey, sortRowsByLog, sheetTitle, fmtDateCE, buildSheetHtml, toPackQty, isFraction, fmtPackNote } from './reqSheetFormat.js';
+import { onBehalfText, onBehalfLine } from './reqOnBehalf.js';
+import { printDept, sheetNote, SHEET_COLS, logSortKey, sortRowsByLog, sheetTitle, fmtDateCE, buildSheetHtml, toPackQty, isFraction, fmtPackNote } from './reqSheetFormat.js';
 
 let pass = 0, fail = 0;
 const fails = [];
@@ -34,7 +35,17 @@ ok(html.includes('เลขที่ บย.70/0069') && html.includes('11/11/20
 ok(html.includes('321.00') && html.includes('>108<'), 'ราคา 2 ตำแหน่ง · ตัวเลขคั่นหลัก');
 ok(html.includes('Amox &lt;b&gt;'), 'escape HTML');
 ok(!html.includes('<th>MainLog</th>') && !html.includes('<th>ชนิด</th>'), 'ไม่แสดงคอลัมน์ที่ซ่อน');
-ok(html.includes('class="c near"'), 'exp ใกล้หมดระบายสี');
+ok(!html.includes('near'), 'ช่อง Exp ไม่ระบายสี เหมือน PDF จาก Excel');
+ok(!html.includes('class="pm"'), 'ไม่มี meta = ไม่มีบรรทัดใต้หัวกระดาษ');
+ok(sheetTitle('IPD (ผู้ป่วยใน)', 'น้ำเกลือ') === 'IPD น้ำเกลือ', 'หน่วยงานตัดวงเล็บแบบชีท');
+ok(printDept('ศูนย์บริการสาธารณสุข 3 (เทพธัญญะอุปถัมภ์)') === 'ศูนย์บริการสาธารณสุข 3 (เทพธัญญะอุปถัมภ์)', 'ศูนย์ฯ เก็บชื่อเต็ม');
+ok(sheetNote('lot นี้หมด · สติกเกอร์ฟ้า 2028 · สติกเกอร์ฟ้า 2028', 'ฝาก 2') === 'lot นี้หมด · สติกเกอร์ฟ้า 2028', 'หมายเหตุชีทตัดซ้ำ');
+ok(sheetNote(null, 'ได้ยาไปแล้ว') === 'ได้ยาไปแล้ว', 'ไม่มีหมายเหตุชีท ใช้ของผู้เบิก');
+
+console.log('\n=== คลังเบิกแทน ===');
+const ob = { department: 'IPD (ผู้ป่วยใน)', requester_name: 'K', created_by_name: 'สมชาย', created_by_department: 'คลังยา' };
+ok(onBehalfText(ob) === 'คลังยา เบิกแทน IPD (ผู้ป่วยใน)' && onBehalfLine(ob) === 'คลังยา เบิกแทน IPD (ผู้ป่วยใน) · ผู้พิมพ์ สมชาย', 'ใบเบิกแทน');
+ok(onBehalfText({ department: 'IPD', requester_name: 'K' }) === '' && onBehalfLine(null) === '', 'หน่วยงานส่งเอง = ว่าง');
 ok(!html.includes('window.print') && buildSheetHtml([], { autoPrint: true }).includes('window.print'), 'autoPrint เฉพาะเมื่อขอ');
 
 console.log('\n=== หน่วยย่อย → หน่วยซื้อแบบชีท ===');
