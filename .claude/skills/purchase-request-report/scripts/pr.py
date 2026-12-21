@@ -108,6 +108,10 @@ PO_ALIAS = {
     '1590012': ('Enoxa0.4', 'Enoxaparin 40mg/0.4ml'),   # PO 127.05/2570 — ภิญโญฟาร์มาซีเจ้าเดิม (05/11/2569)
     '1460159': ('Ferrous fumarate 45 mg-0.6 mL', 'FerrousFumarate (Fe15mg/0.6ml) ,15ml'),   # PO 092 = บิล 1612233140 ของรหัสนี้ (05/11/2569)
     '1460055': ('AmiodaroneINJ', 'Amiodarone 150mg/3ml'),   # PO 147.05/2570 ภิญโญฟาร์มาซี — user ยืนยัน 11/11/2569
+    '1000223': ('Triferdine_Omeprazole', 'Triferdine_Omeprazole 20mg'),   # PO 210.05/2570 GPO ไม่พิมพ์ความแรง — ใบเสนอราคา 20 mg capsule 400 x 100 (21/12/2569)
+    '1000139': ('FurosemideTab', 'Furosemide 40mg'),   # PO 221.05/2570 GPO — ใบเสนอราคา 40 mg tablet 10 x 500 (21/12/2569)
+    '1660131': ('พญายอครีม', 'พญายอครีม'),   # PO 213.05/2570 แก้วมังกร — ใบ PO 10 กรัม 100 หลอด (Master 5g · บิลมาเช็คขนาด) (21/12/2569)
+    '1460291': ('ยาอมมะแว้ง', 'ยาอมมะแว้ง'),   # PO 213.05/2570 แก้วมังกร 20 กล่อง (21/12/2569)
     '1000158': ('_ISMO', 'Ismo 20mg'),   # PO 143.05/2570 GPO "…_IBUPROFENsusp_ISMO" — คำย่อ 4 ตัวอักษร ตัวจับคู่ 6 ตัวไม่เจอ (30/11/2569)
 }
 
@@ -119,13 +123,14 @@ def be_date(s):
 
 def load_po():
     """PO ที่ของยังไม่ครบ จาก PO_CSV: รอจัดทำ (ยังไม่ออก PO · issued = None) + รอยามาส่ง (รวมส่งบางส่วน) — ไม่มีไฟล์ = None
-    เดิมอ่านแค่รอยามาส่ง ไลน์จึงเขียน "ยังไม่พบ PO" ทั้งที่จัดซื้อทำเรื่องแล้ว (05/11/2569 Enoxaparin PO 127)"""
+    เดิมอ่านแค่รอยามาส่ง ไลน์จึงเขียน "ยังไม่พบ PO" ทั้งที่จัดซื้อทำเรื่องแล้ว (05/11/2569 Enoxaparin PO 127)
+    'รับของบางส่วน (ค้างส่ง)' = PO โหมด GPO (po_match.WAIT_PARTIAL) — เดิมตกหล่น ไลน์ 18/12/2569 เขียน Omeprazole "ยังไม่พบ PO" ทั้งที่ค้างใน PO 210.05"""
     if not os.path.exists(PO_CSV):
         return None
     rows = []
     with open(PO_CSV, encoding='utf-8-sig', newline='') as f:
         for r in csv.DictReader(f):
-            if not r['เลขที่PO'].startswith('PO ') or r['สถานะในระบบ'] not in ('รอยามาส่ง', 'รอจัดทำ PO eGP'):
+            if not r['เลขที่PO'].startswith('PO ') or r['สถานะในระบบ'] not in ('รอยามาส่ง', 'รับของบางส่วน (ค้างส่ง)', 'รอจัดทำ PO eGP'):
                 continue
             r['issued'] = be_date(r['วันที่ออกPO']) if r['วันที่ออกPO'] else None
             r['requested'] = be_date(r['วันที่สั่งทำPO']) if r['วันที่สั่งทำPO'] else None
