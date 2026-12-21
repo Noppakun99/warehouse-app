@@ -2443,7 +2443,7 @@ export async function fetchUserActivityStats() {
   const nameOf = (id, r) => {
     if (id === UNKNOWN) return 'ไม่ระบุตัวตน'
     const u = userMap[id]
-    return u ? (u.full_name || u.username) : (r.user_name || '(ผู้ใช้ที่ถูกลบ)')
+    return u ? resolveAuditUserName(u) : (r.user_name || '(ผู้ใช้ที่ถูกลบ)')
   }
   const roleOf = (id) => (id === UNKNOWN ? '-' : (userMap[id]?.role || '-'))
 
@@ -2753,7 +2753,7 @@ function toAuthUser(data) {
   return {
     id: data.id,
     username: data.username,
-    name: data.full_name,
+    name: resolveAuditUserName(data), // full_name ว่าง/'-' เกือบทุกบัญชี → ชื่อที่ใช้ล็อกอิน
     department: data.department || '',
     role: data.role,
     permissions: data.permissions || [],
@@ -3950,7 +3950,7 @@ export async function fetchPickupCandidates() {
     .order('full_name')
   if (error) throw error
   return (data || []).filter(u => !accountBlockedReason(u))
-    .map(u => ({ id: u.id, name: (u.full_name || '').trim() || u.username, department: u.department || '' }))
+    .map(u => ({ id: u.id, name: resolveAuditUserName(u), department: u.department || '' }))
 }
 
 export const PICKUP_STALE_MSG = 'ใบนี้ถูกเปลี่ยนคนรับ รับของไปแล้ว หรือเปลี่ยนสถานะไปแล้ว — โหลดหน้าใหม่'
