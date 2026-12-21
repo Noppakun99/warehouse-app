@@ -8,7 +8,7 @@ import {
 import {
   fetchLedgerPeriod, fetchLatestLedgerPeriod, bulkInsertLedgerRows,
   closeLedgerPeriod, reopenLedgerPeriod, addLedgerAdjustment,
-  insertAuditLog, resolveAuditUserName,
+  insertAuditLog, resolveAuditUserName, fetchReportSignInfo, saveReportSignInfo,
 } from './lib/db';
 import { exportToExcel } from './lib/exportExcel';
 import { seedFromMasterCsv } from './lib/ledgerSeed';
@@ -326,12 +326,6 @@ function AdjustModal({ open, period, onClose, onAdded, auth }) {
 // ────────────────────────────────────────────────────────────
 // StockLedgerApp
 // ────────────────────────────────────────────────────────────
-// ผู้ลงนามแบบรายงานส่งบัญชี — จำต่อเครื่อง (ดู ReportSignersModal)
-const SIGN_INFO_KEY = 'ledger_report_sign_info';
-function loadSignInfo() {
-  try { return JSON.parse(localStorage.getItem(SIGN_INFO_KEY)); } catch { return null; }
-}
-
 export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialView = null }) {
   const [period, setPeriod] = useState(null);
   const [status, setStatus] = useState(null);      // 'open' | 'closed' | null
@@ -347,7 +341,8 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   const [dmsicOpen, setDmsicOpen] = useState(initialView === 'dmsic'); // ออกไฟล์ 5 แฟ้ม DMSIC — staff + admin
   const [tab, setTab] = useState(initialView === 'lot' ? 'lot' : 'report'); // 'report' = แบบรายงานส่งบัญชี (คิวข้อ 86) | 'lot' = ตาราง ledger ราย lot เดิม
   const [exporting, setExporting] = useState(false);
-  const [signersModal, setSignersModal] = useState(null); // { report } = ส่งออกต่อหลังบันทึก · {} = แก้อย่างเดียว
+  const [signersModal, setSignersModal] = useState(null); // { info, report } = ส่งออกต่อหลังบันทึก · { info } = แก้อย่างเดียว
+  const [savingSigners, setSavingSigners] = useState(false);
 
   const isAdmin = auth?.role === 'admin';
 
@@ -466,11 +461,12 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
   };
 
   // แบบรายงานผลการตรวจสอบพัสดุ 2 ชีท (หน้าตาไฟล์ส่งบัญชี) — admin เท่านั้น
-  const handleReportExport = async (report, signInfo = loadSignInfo()) => {
+  const handleReportExport = async (report, savedInfo) => {
     if (!period || !isAdmin || exporting) return;
-    if (!signInfo) { setSignersModal({ report }); return; } // ครั้งแรกบนเครื่องนี้
     setExporting(true);
     try {
+      const signInfo = savedInfo || await fetchReportSignInfo();
+      if (!signInfo) { setSignersModal({ info: null, report }); return; } // ยังไม่เคยกรอก
       const { blob, fileName } = await buildLedgerReportXlsxBlob(report, period, signInfo);
       const how = await shareOrDownload(blob, fileName);
       if (how === 'cancelled') return;
@@ -488,15 +484,27 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
     }
   };
 
-  const handleSaveSigners = (info) => {
+  const handleEditSigners = async () => {
+    try {
+      setSignersModal({ info: await fetchReportSignInfo() });
+    } catch (e) {
+      setMsg({ text: 'โหลดรายชื่อผู้ลงนามไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
+    }
+  };
+
+  const handleSaveSigners = async (info) => {
     const { report } = signersModal;
-    let saved = true;
-    try { localStorage.setItem(SIGN_INFO_KEY, JSON.stringify(info)); } catch { saved = false; }
-    setSignersModal(null);
-    if (report) handleReportExport(report, info);
-    else setMsg(saved
-      ? { text: 'บันทึกผู้ลงนามในเครื่องนี้แล้ว', tone: 'success' }
-      : { text: 'เบราว์เซอร์นี้ไม่ยอมให้จำข้อมูล — ต้องกรอกตอนส่งออกทุกครั้ง', tone: 'error' });
+    setSavingSigners(true);
+    try {
+      await saveReportSignInfo(info, auth);
+      setSignersModal(null);
+      if (report) handleReportExport(report, info);
+      else setMsg({ text: 'บันทึกผู้ลงนามแล้ว ใช้ได้ทุกเครื่อง', tone: 'success' });
+    } catch (e) {
+      setMsg({ text: 'บันทึกผู้ลงนามไม่สำเร็จ: ' + (e.message || e), tone: 'error' });
+    } finally {
+      setSavingSigners(false);
+    }
   };
 
   return (
@@ -619,7 +627,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
 
             {tab === 'report' && (
               <LedgerReportView rows={rows} period={period} loading={loading}
-                canExport={isAdmin} exporting={exporting} onExport={handleReportExport} onEditSigners={() => setSignersModal({})} />
+                canExport={isAdmin} exporting={exporting} onExport={handleReportExport} onEditSigners={handleEditSigners} />
             )}
 
             {/* ตาราง ledger */}
@@ -712,7 +720,7 @@ export default function StockLedgerApp({ onRefresh, auth = {}, onGoBack, canGoBa
         onClose={() => setSuccessPopup(null)}
       />
       {signersModal && (
-        <ReportSignersModal info={loadSignInfo()} exportAfter={!!signersModal.report}
+        <ReportSignersModal info={signersModal.info} exportAfter={!!signersModal.report} saving={savingSigners}
           onClose={() => setSignersModal(null)} onSave={handleSaveSigners} />
       )}
       <SeedModal open={seedOpen} onClose={() => setSeedOpen(false)} onSeeded={onSeeded} auth={auth} />

@@ -260,6 +260,7 @@ const ACTION_LABELS = {
   close_ledger_period:          { label: 'ปิดงวดคงคลัง',            color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   reopen_ledger_period:         { label: 'เปิดงวดคงคลังใหม่',        color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'   },
   add_ledger_adjustment:        { label: 'เพิ่มแถวปรับยอดคงคลัง',     color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
+  update_report_signers:        { label: 'แก้ผู้ลงนามแบบรายงาน',      color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   // ── รายงาน 5 แฟ้ม DMSIC (ADR-0031) ──
   import_drug_tpu_map:          { label: 'นำเข้า TPU ของยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   import_drug_images:           { label: 'นำเข้ารูปยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },

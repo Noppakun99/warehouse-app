@@ -64,6 +64,8 @@ function fillSheet(ws, sheetKey, part, h, signers) {
     });
   });
   ws.getCell('E8').value = h.carryDate;
+  // exceljs ใช้เส้นของช่องแรกกับทุกช่องที่รวม → ช่องที่ยาวถึงแถว 8 ต้องมีเส้นล่างที่ช่องแรก ไม่งั้นเส้นใต้หัวตารางหาย
+  'BCD'.split('').forEach(c => { ws.getCell(`${c}6`).border = { left: THIN, right: THIN, top: THIN, bottom: THIN }; });
   ['B6:B8', 'C6:C8', 'D6:D8', 'F6:F7'].forEach(m => ws.mergeCells(m));
 
   const body = { left: THIN, right: THIN, bottom: THIN };
@@ -128,8 +130,8 @@ function fillSheet(ws, sheetKey, part, h, signers) {
   put(T + REPORT_META.committeeRow, 'C', REPORT_META.committeeText, false);
   for (const s of REPORT_META.signers) {
     put(T + s.row, s.col, `${REPORT_META.signLine}   ${s.role}`);
-    put(T + s.row + 1, s.col, `(${orDots(signers[s.role].name)})`);
-    put(T + s.row + 2, s.col, orDots(signers[s.role].title));
+    put(T + s.row + 1, s.col, `(${orDots(signers[s.role].name)})${' '.repeat(s.pad)}`);
+    put(T + s.row + 2, s.col, orDots(signers[s.role].title) + ' '.repeat(s.pad));
   }
 
   ws.pageSetup.printArea = `B1:O${END}`;

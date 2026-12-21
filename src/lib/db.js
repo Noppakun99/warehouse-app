@@ -2528,6 +2528,30 @@ export async function saveUploadMeta(type, fileName) {
   )
 }
 
+// --- ผู้ลงนามแบบรายงานส่งบัญชี (app_setting) — ค่าเดียวใช้ทุกเครื่อง ---
+const REPORT_SIGN_KEY = 'ledger_report_sign_info'
+
+export async function fetchReportSignInfo() {
+  if (!supabase) return null
+  const { data, error } = await supabase.from('app_setting').select('value').eq('key', REPORT_SIGN_KEY).maybeSingle()
+  if (error) throw error
+  return data?.value || null
+}
+
+export async function saveReportSignInfo(info, auth) {
+  if (!supabase) throw new Error('ไม่ได้เชื่อมฐานข้อมูล')
+  const user = resolveAuditUserName(auth)
+  const { error } = await supabase.from('app_setting').upsert(
+    { key: REPORT_SIGN_KEY, value: info, updated_by: user, updated_at: new Date().toISOString() },
+    { onConflict: 'key' }
+  )
+  if (error) throw error
+  await insertAuditLog({
+    action: 'update_report_signers', table_name: 'app_setting',
+    user_name: user, department: auth?.department || '-', record_count: 1, details: info,
+  })
+}
+
 // --- นำเข้าจาก Excel (ปุ่มในแอป — ADR-0027) ---
 // ตรรกะเทียบ/ด่านตรวจอยู่ใน excelSync.js (pure); ที่นี่แค่ดึงของเดิม + เขียนผ่านฟังก์ชันเดียวกับ CLI
 
