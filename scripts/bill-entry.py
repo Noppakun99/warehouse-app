@@ -34,7 +34,8 @@ input.json: {"date": "14/12/2569",                    ← วันรับข�
     แลกเปลี่ยน + photos = หยุด (รูป VX เก็บ เปลี่ยนคืนบริษัท\\ ชื่อขึ้นต้นเลข VX — ทำมือ)
 หยุด (ทำมือ): รหัสไม่มีใน Master (ยาใหม่) · บริษัทบนบิลไม่เคยส่งรหัสนี้ในชีท รับยา (เปลี่ยนบริษัท)
   · บริษัท ≠ Master Q แถวต้นแบบ และหน่วยครั้งก่อนของบริษัทนั้น ≠ หน่วยแถวต้นแบบ
-  (เทียบชื่อบริษัทแบบล้างช่องว่าง/\\xa0 + CO_SAME สะกดต่าง · เคยส่ง+หน่วยเท่ากัน = ลงต่อ + ⚠ สลับบริษัท)
+  (เทียบชื่อบริษัทแบบล้างช่องว่าง/\\xa0 + CO_SAME สะกดต่าง · เคยส่ง+หน่วยเท่ากัน = ลงต่อ + ⚠ สลับบริษัท
+   + รับยา S = บริษัทเดิม → X "เปลี่ยนบริษัท" แอปขึ้นธง)
   · บิล+lot ซ้ำ · ผลรวมรายการ ≠ ยอดบิล · PO ผิดรูปแบบ · ชนิดอื่นนอกจาก ซื้อ/แลกเปลี่ยน · หาวันที่แจ้งสั่งไม่ได้
 เตือน: PO ไม่อยู่ใน _POจัดซื้อ_จับคู่บิล.csv · exp < 1 ปี · ราคาต่างครั้งก่อน > 10% · จำนวน×ราคา ≠ ยอดรายการ
   · VX บริษัทเดียวกันส่งคืนแล้วยังไม่รับกลับ
@@ -218,6 +219,7 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             tpl = by_code[code][-1]
             t = master[tpl]
             name, unit, form, tco = k(t[7]), k(t[8]), k(t[6]), k(t[16])
+            prev = co
             if co_key(co) != co_key(tco):
                 # รหัสที่หลายบริษัทส่งสลับกัน: บริษัทบนบิลเคยส่งรหัสนี้ หน่วยเท่าแถวต้นแบบ = ใช้ได้ (/bill-entry ข้อ 2b แหล่งข้อมูลที่ใช้ได้)
                 same = [r for r in recv.values() if k(r[1]) == code and co_key(r[17]) == co_key(co)]
@@ -226,8 +228,11 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 if k(same[-1][10]) != unit:
                     stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} และหน่วยครั้งก่อนของ {co} {k(same[-1][10])} ≠ {unit}'
                          f' — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
+                # แจ้งในระบบว่าเปลี่ยนบริษัท (user สั่ง 22/12/2569): S = บริษัทเดิม → สูตร X ขึ้น "เปลี่ยนบริษัท" → แอปติดธง receive_logs.supplier_changed
+                prev = co_key(tco)
                 warn.append(f'{code} {name}: สลับบริษัท Master!Q{tpl} {tco} → {co} (เคยส่งรหัสนี้ หน่วย {unit} เท่ากัน)'
-                            f' — บอก user · ตอนเบิกแจ้ง V+Q ถ้าแบบบรรจุต่าง (memory supplier-change-notify)')
+                            f' · รับยา S = {prev} (แอปขึ้นธงเปลี่ยนบริษัท) — บอก user · ตอนเบิก lot แรกใส่ V+Q'
+                            f' "เปลี่ยนบริษัท → {co}" · รายการรอตรวจรับต่อท้าย "เปลี่ยนบริษัท (เดิม {prev})" (memory supplier-change-notify)')
             if (code, co) not in supplied:
                 stop(f'{code} {name}: ไม่เคยมีแถว {co} + รหัสนี้ในชีท รับยา — ตรวจบริษัทก่อน ทำมือ')
             if x.get('unit') and str(x['unit']).strip() != unit:
@@ -266,7 +271,7 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 elif (recv_day - d).days > 90:
                     warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) เก่ากว่า 90 วัน — ตรวจแล้วใส่ "req"')
             lines.append({'idx': len(lines) + 1, 'code': code, 'lot': lot, 'exp': exp if exp == '-' else exp.isoformat(), 'qty': qty, 'price': price,
-                          'total': total, 'y': 0 if typ in Y_ZERO else total, 'bill': bill, 'po': po, 'co': co, 'prev': co, 'req': req, 'req_src': req_src,
+                          'total': total, 'y': 0 if typ in Y_ZERO else total, 'bill': bill, 'po': po, 'co': co, 'prev': prev, 'req': req, 'req_src': req_src,
                           'tpl': tpl, 'form': form, 'name': name, 'unit': unit, 'tplA': k(t[0]), 'tplD': k(t[3]), 'tplE': k(t[4]),
                           'rr': rr, 'label': str(x.get('label') or '').strip(), 'lnote': str(x.get('note') or '').strip(),
                           **TYPES[typ]})

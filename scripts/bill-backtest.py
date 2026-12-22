@@ -29,6 +29,7 @@ HISTORY = arg('--history') or os.path.join(RSI, 'ลงบิล_backtest.csv')
 REPORT = os.path.join(RSI, 'ลงบิล_backtest_ล่าสุด.txt')
 TRIED = os.path.join(RSI, 'ลงบิล_ลองแล้ว.md')   # ลองอะไรแล้วได้/ไม่ได้ — อ่านก่อนแก้ จดหลังรัน
 COLS = ['วันที่รับ', 'เลขที่บิล', 'บริษัท', 'รหัส', 'รายการยา', 'Lot', 'Exp', 'จำนวน', 'หน่วย', 'ประเภท', 'เอกสาร']
+POLICY_S = datetime.date(2026, 12, 22)   # วันเริ่มกติกา สลับบริษัท = S บริษัทเดิม
 NEW_STOP, CHANGE_STOP = ('ไม่มีใน Master',), ('≠ Master!Q', 'ไม่เคยมีแถว')
 
 
@@ -73,7 +74,7 @@ def blocks(recv, start_day):
 def replay_bill(day, bill, co, trows, st, ctx, tmp):
     """เล่นบิลเดียว → dict ผล"""
     res = {'day': day, 'bill': bill, 'co': co, 'manual': 0, 'mk': Counter(), 'rows': len(trows), 'rows_ok': 0, 'cols': Counter(),
-           'skipped': 0, 'alias': 0, 'spell': 0, 'nolabel': 0, 'why': []}
+           'skipped': 0, 'alias': 0, 'spell': 0, 'nolabel': 0, 'policy_s': 0, 'why': []}
     std, alias = ctx['table']
     lines = []
     for _, r in trows:
@@ -222,6 +223,10 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
                   'D ชื่อยา': (ln['name'], k(r[3])), 'K หน่วย': (ln['unit'], k(r[10])), 'S บริษัทก่อนหน้า': (ln['prev'], k(r[18])),
                   'ต้นแบบ Master': (ln['tpl'], ttpl)}
         bad = [c for c, (g, w) in checks.items() if w is not None and g != w]
+        # กติกาใหม่ 22/12/2569 (user สั่งแจ้งในระบบว่าเปลี่ยนบริษัท): สลับบริษัท → S = บริษัทเดิม · เฉลยก่อนหน้านั้นลง S = R ไว้
+        if 'S บริษัทก่อนหน้า' in bad and ln['prev'] != ln['co'] and k(r[18]) == ln['co'] and day < POLICY_S:
+            bad.remove('S บริษัทก่อนหน้า')
+            res['policy_s'] += 1
         for c in bad:
             res['cols'][c] += 1
             res['why'].append(f'{ln["code"]} {c}: {checks[c][0]!r}→เฉลย {checks[c][1]!r}')
@@ -357,9 +362,9 @@ def main():
              + (f' · เฉลยใช้ไม่ได้ {st_n["เฉลยใช้ไม่ได้"]}' if st_n['เฉลยใช้ไม่ได้'] else '')
              + (f' · นอกขอบเขต (ไม่ใช่บิลซื้อ) {out_scope} บิล' if out_scope else ''),
              'นับตรงแบบเปิดเผย: ประเภทดัชนี การซื้อ→ซื้อ {} แถว · ชื่อย่อเฉลยนับตามตาราง {} รูป · รูปชื่อแบบเก่าข้าม {} รูป'
-             ' · รูปหลายยาเฉลยไม่มี label (เทียบไม่นับ label) {} รูป'.format(
+             ' · รูปหลายยาเฉลยไม่มี label (เทียบไม่นับ label) {} รูป · สลับบริษัทเฉลยเก่า S=R (กติกา 22/12 ใส่ S บริษัทเดิม) {} แถว'.format(
                  sum(r['spell'] for r in results), sum(r['alias'] for r in results), sum(r['skipped'] for r in results),
-                 sum(r['nolabel'] for r in results)),
+                 sum(r['nolabel'] for r in results), sum(r['policy_s'] for r in results)),
              'ช่องกรอกเองแยกชนิด: ' + (' · '.join(f'{c} {n}' for c, n in sum((r['mk'] for r in usable), Counter()).most_common()) or '-'),
              'ไม่ตรงรายช่อง: ' +(' · '.join(f'{c} {n}' for c, n in cols.most_common()) or '-'),
              'หยุดผิดแยกสาเหตุ: ' + (' · '.join(f'{c} {n}' for c, n in stops.most_common()) or '-'), '']
