@@ -41,6 +41,8 @@ SENT_FILES = [  # (ไฟล์, ป้าย) — เก่า → ใหม่
     (os.path.join(BOW, 'Inventory_13.8.69.xlsx'), 'ส่ง 13.8.69'),
 ]
 SELF_FILE = os.path.join(BOW, 'รายงาน5แฟ้ม', 'ทำเอง_4.xlsx')
+# รหัสยาที่คลังเปลี่ยนตาม HOSxP (21/12/2569) — ไฟล์ส่งแล้ว/ทำเองยังเป็นรหัสเดิม และรหัสเดิมบางเลขถูกใช้กับยาอื่นแล้ว
+CODE_CHANGES = os.path.join(DESK, 'HosXP', '_ทะเบียนเปลี่ยนรหัสยา.csv')
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
 PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
 TAX_EVIDENCE = os.path.join(OUT_DIR, '_เลขภาษี_หลักฐาน.csv')  # บริษัท,เลขภาษี,หลักฐาน — อ่านจากหัวบิล/ใบเสนอราคา
@@ -310,6 +312,8 @@ def collect():
                 cand[(code, company_of(r[8]))].append((t, 'เอกสาร', f'TPU_GPUID.xlsx เอกสาร: {ev}') if ev else (t, 'user', 'TPU_GPUID.xlsx'))
                 break
 
+    with open(CODE_CHANGES, encoding='utf-8-sig', newline='') as f:
+        old2new = {r['รหัสเดิม']: r['รหัสใหม่'] for r in csv.DictReader(f)}
     for path, label in SENT_FILES:
         if not os.path.exists(path):
             print(f'  ⚠ ไม่พบไฟล์ {path}')
@@ -320,7 +324,7 @@ def collect():
             if not hdr or 'TPUID' not in hdr:
                 continue
             for r in it:
-                code = code_of(r[hdr['WORKING_CODE']])
+                code = old2new.get(code_of(r[hdr['WORKING_CODE']]), code_of(r[hdr['WORKING_CODE']]))
                 if not code:
                     continue
                 comp = company_of(r[hdr['VENDOR_NAME']]) if 'VENDOR_NAME' in hdr else '-'
@@ -336,6 +340,7 @@ def collect():
     hdr, it = rows_with_header(wb['TPUID'])
     for r in it:
         code, t = code_of(r[hdr['WORKING_CODE']]), tpu_of(r[hdr['TPUID']])
+        code = old2new.get(code, code)
         if code and t and t != '99':
             cand[(code, company_of(r[hdr['VENDOR_NAME']]))].append((t, 'ทำเอง', 'ทำเอง_4.xlsx'))
     return cand, taxes

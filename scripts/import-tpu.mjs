@@ -63,7 +63,7 @@ const tpuRows = []
 const seen = new Set()
 // BASE_UNIT ยาสมุนไพร TTMT (user ตัดสิน 14/12/2569): คำไทยสั้นตามไฟล์ที่หัวหน้าเคยส่ง —
 // DispUnit แบบ "30 กรัม/หลอด" · "100 มิลลิลิตร/ขวด" เอาเฉพาะภาชนะหลัง "/" · TTMT ไม่มี DispUnit ใช้ค่าในตารางนี้
-const HERB_BASE_UNIT_FALLBACK = { '1590015': 'ขวด' } // ยาแก้ไอมะขามป้อม 120ml TTMT 9405056
+const HERB_BASE_UNIT_FALLBACK = { '1660072': 'ขวด' } // ยาแก้ไอมะขามป้อม 120ml TTMT 9405056
 const herbBaseUnit = (disp, code) => {
   const d = clean(disp)
   if (/[^\x20-\x7E]/.test(d) && d.includes('/')) return d.split('/').pop().trim()
