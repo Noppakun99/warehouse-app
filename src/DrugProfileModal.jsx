@@ -162,13 +162,14 @@ function LotBills({ l }) {
     );
   }
   const pendingBills = bills.filter(b => b.pendingQty > 0).length;
+  const suppliers = [...new Map(bills.filter(b => b.supplier).map(b => [String(b.supplier).replace(/\s+/g, ''), b.supplier])).values()];
   const pr = l.priceRange;
   const rangeText = pr ? (pr.min === pr.max ? `${fmtMoney(pr.min)} บาท/${packUnitLabel(pr.unit)}` : `${fmtMoney(pr.min)}–${fmtMoney(pr.max)} บาท/${packUnitLabel(pr.unit)}`) : 'คนละหน่วย กางดูรายบิล';
   return (
     <div className="mt-1.5">
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
-        className="text-xs text-sky-700 dark:text-sky-300 font-semibold inline-flex items-center gap-1 hover:underline">
-        <Receipt size={12} className="shrink-0" /> {bills.length} บิล · {rangeText}
+        className="text-xs text-sky-700 dark:text-sky-300 font-semibold inline-flex flex-wrap items-center gap-1 text-left hover:underline">
+        <Receipt size={12} className="shrink-0" /> {bills.length} บิล{suppliers.length > 0 && ` · ${suppliers.join(', ')}`} · {rangeText}
         {pendingBills > 0 && <span className="text-amber-700 dark:text-amber-300">· รอตรวจรับ {pendingBills} บิล</span>}
         <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
