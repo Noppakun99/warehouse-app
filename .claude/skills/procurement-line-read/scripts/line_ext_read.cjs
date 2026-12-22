@@ -2,16 +2,16 @@
 // อ่านอย่างเดียว: ใช้แค่ Runtime.evaluate — เปลี่ยนห้องด้วย location.hash + เลื่อนจอ · ห้ามเพิ่ม Input.* / click / พิมพ์
 // เปิดห้อง = ข้อความขึ้น "อ่านแล้ว" ในบัญชี user
 //
-//   node .claude/skills/procurement-line-read/scripts/line_ext_read.cjs [--group จัดซื้อยา,หัวหน้า,neohos] [--list]
+//   node .claude/skills/procurement-line-read/scripts/line_ext_read.cjs [--group จัดซื้อยา,หัวหน้า,neohos,เบิก] [--list] [--since YYYY-MM-DD]
 // ห้องยา + invs อ่านทางนี้ไม่ได้ — ไม่ขึ้นในรายการแชทของส่วนขยาย (ตรวจครบ 59 ห้อง 15/12/2569 · น่าจะเป็น OpenChat) ต้องส่งออกเอง
 //
 // ผล: Downloads\[LINE]<ชื่อห้อง>_chrome.txt = ไฟล์ส่งออกล่าสุดเดิม + ข้อความที่ใหม่กว่า (รูปแบบเดียวกัน read_line.py อ่านต่อได้)
 const fs = require('fs'), os = require('os'), path = require('path')
 const EXT = 'chrome-extension://ophjlpahpchlmihnnnihgmmeilfjmjjc/index.html'
 const DL = path.join(os.homedir(), 'Downloads')
-const GROUPS = { 'จัดซื้อยา': 'จัดซื้อยา', 'หัวหน้า': 'Papassara', 'neohos': 'NeoHos' }
+const GROUPS = { 'จัดซื้อยา': 'จัดซื้อยา', 'หัวหน้า': 'Papassara', 'neohos': 'NeoHos', 'เบิก': 'กลุ่มเบิกยา' } // เบิก = กลุ่มเบิกยา/น้ำเกลือ/ถุงซองซิบ รพ. (user เพิ่ม 22/12/2569)
 // ห้องเพื่อนร่วมงาน/กลุ่มงาน: แค่บอกว่ามีข้อความค้างอ่าน + พรีวิวข้อความล่าสุดจากรายการแชท — ไม่เปิดห้อง จึงไม่ขึ้นอ่านแล้ว (15/12/2569)
-const WATCH = /^(~Ko~|Chom$|รัตน์|มาร์ค|Jomjam|พี่ปิ๋วER|เจ้าหน้าที่รพ|กลุ่มเบิกยา)|ศ\.1/
+const WATCH = /^(~Ko~|Chom$|รัตน์|มาร์ค|Jomjam|พี่ปิ๋วER|เจ้าหน้าที่รพ)|ศ\.1/
 const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const pad = n => String(n).padStart(2, '0')
@@ -124,9 +124,11 @@ async function readRoom(ev, mid, until) {
       try {
         const hit = list.filter(c => c.name.includes(GROUPS[key]))
         if (hit.length !== 1) throw new Error(`พบห้องชื่อ "${GROUPS[key]}" ${hit.length} ห้อง`)
-        const ex = lastExport(key)
-        if (!ex?.msgs.length) throw new Error('ไม่มีไฟล์ส่งออกเดิมให้ต่อ — ให้ user ส่งออกแชทครั้งแรก')
-        const until = ex.msgs[ex.msgs.length - 1].m
+        // ห้องใหม่ที่ยังไม่มีไฟล์ส่งออก: --since YYYY-MM-DD = เริ่มอ่านจากวันนั้น (สร้างไฟล์ _chrome.txt ใหม่)
+        const si = process.argv.indexOf('--since')
+        const ex = lastExport(key) || (si > 0 ? { msgs: [], since: process.argv[si + 1].replace(/-/g, '.') + ' 00:00' } : null)
+        if (!ex || (!ex.msgs.length && !ex.since)) throw new Error('ไม่มีไฟล์ส่งออกเดิมให้ต่อ — ให้ user ส่งออกแชทครั้งแรก หรือใช้ --since YYYY-MM-DD')
+        const until = ex.since || ex.msgs[ex.msgs.length - 1].m
         const { msgs, reached } = await readRoom(ev, hit[0].mid, until)
         if (!reached) throw new Error(`เลื่อนไม่ถึงข้อความเดิม ${until} (ได้ ${msgs.length} ข้อความ) — ไม่เขียนไฟล์ กันข้อความขาดช่วง`)
         const cutOff = msgs.filter(m => m.text.startsWith('\u0000') && minute(m.ts) >= until)
