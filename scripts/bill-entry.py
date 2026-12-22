@@ -23,15 +23,18 @@ input.json: {"date": "14/12/2569",                    ← วันรับข�
                         "label": "Acyclovir400", "note": "Covir 400 mg 100 box @40 · TPU 297508 GPU 230916"}],
              "photos": [{"file": "S__1.jpg", "doc": "บิล"}, {"file": "S__2.jpg", "doc": "PO"},
                         {"file": "S__3.jpg", "doc": "COA", "lot": "26P125", "note": "COA lot 26P125 ตรงบิล"}]}]}
-  company = ชื่อเต็มตามชีท รับยา R · exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
-  req = วันที่แจ้งสั่ง ไม่ใส่ = หาจากรายงานการซื้อยา (แจ้งล่าสุดที่ ≤ วันรับ) · "-" = ไม่มีวันแจ้ง
+  company = ชื่อเต็มตามชีท รับยา R · exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) หรือ "-" (เวชภัณฑ์ไม่มีวันหมดอายุ) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
+  req = วันที่แจ้งสั่ง ไม่ใส่ = หาจากรายงานการซื้อยา (แจ้งล่าสุดที่ < วันรับ · ไม่มีค่อยใช้วันรับ) · "-" = ไม่มีวันแจ้ง
   photos: file = ชื่อไฟล์ในโฟลเดอร์พัก บิลยา\\ (คืน = ใบคืนยา\\) หรือ path เต็ม · doc = เอกสารในดัชนี (บิล/COA/PO/ใบเสนอราคา/ใบนำส่ง/ใบคืน/รูปยา…)
     รูปครอบทุกรายการของบิล เว้นแต่ใส่ "codes": [...] หรือ "lot" · 1 รูป × 1 รายการที่ครอบ = 1 แถวดัชนี
     ชื่อ <ปปปป-ดด-วว>_<บิล>_<ชื่อย่อบริษัท>[_<label>]_<ท้าย>.<นามสกุลเดิม> (คืน: <วันที่>_ทะเบียน<ลำดับ>_<รพ.>[_<label>]_<ท้าย>)
-    label (จาก lines) ใส่เมื่อรูปครอบยาตัวเดียว · ท้าย = "name" ถ้าใส่ ไม่งั้น PO → PO226.05 · COA+lot → COA-<lot> · อื่น = doc
+    label = "label" ของรูป ถ้าใส่ · ไม่งั้นรูปยาเดียว = label ของรายการ · 2–4 ยา = label รายการต่อด้วย - (NSS500-SWI1000)
+      · 5 ยาขึ้นไป = <n>รายการ · ท้าย = "name" ถ้าใส่ ไม่งั้น PO → PO226.05 · COA+lot → COA-<lot> (/ → -) · อื่น = doc
     ชื่อย่อ = _ชื่อย่อบริษัท.csv (ไม่มี = ชื่อรูปเก่าในดัชนี + ⚠ เพิ่มลงตาราง · ใส่ "short" ในบิลได้) · ปลายทาง บิลยา_<ด.ค.ปป> / ใบยืม-คืนยา_<ด.ค.ปป>
     แลกเปลี่ยน + photos = หยุด (รูป VX เก็บ เปลี่ยนคืนบริษัท\\ ชื่อขึ้นต้นเลข VX — ทำมือ)
-หยุด (ทำมือ): รหัสไม่มีใน Master (ยาใหม่) · บริษัท ≠ Master Q แถวต้นแบบ หรือไม่เคยส่งรหัสนี้ (เปลี่ยนบริษัท)
+หยุด (ทำมือ): รหัสไม่มีใน Master (ยาใหม่) · บริษัทบนบิลไม่เคยส่งรหัสนี้ในชีท รับยา (เปลี่ยนบริษัท)
+  · บริษัท ≠ Master Q แถวต้นแบบ และหน่วยครั้งก่อนของบริษัทนั้น ≠ หน่วยแถวต้นแบบ
+  (เทียบชื่อบริษัทแบบล้างช่องว่าง/\\xa0 + CO_SAME สะกดต่าง · เคยส่ง+หน่วยเท่ากัน = ลงต่อ + ⚠ สลับบริษัท)
   · บิล+lot ซ้ำ · ผลรวมรายการ ≠ ยอดบิล · PO ผิดรูปแบบ · ชนิดอื่นนอกจาก ซื้อ/แลกเปลี่ยน · หาวันที่แจ้งสั่งไม่ได้
 เตือน: PO ไม่อยู่ใน _POจัดซื้อ_จับคู่บิล.csv · exp < 1 ปี · ราคาต่างครั้งก่อน > 10% · จำนวน×ราคา ≠ ยอดรายการ
   · VX บริษัทเดียวกันส่งคืนแล้วยังไม่รับกลับ
@@ -57,6 +60,13 @@ warnings.filterwarnings('ignore')
 
 REPO = os.path.dirname(HERE)
 RECV, STOCK = ie.RECV, ie.STOCK
+# บริษัทเดียวกันที่ Master Q สะกดต่างจากชีท รับยา R (นับ 22/12/2569 — Master 12 แถว · ชื่อตามบิล/รับยา R เป็นหลัก)
+CO_SAME = {'บริษัท เบอร์ลี่ ยุคเกอร์ จำกัด(มหาชน)': 'บริษัท เบอรี่ ยุคเกอร์ จำกัด(มหาชน)'}
+
+
+def co_key(s):
+    s = re.sub(r'\s+', ' ', str(s or '')).strip()   # \s ครอบ \xa0 (อังกฤษตรางู ใน Master)
+    return CO_SAME.get(s, s)
 REPORT = r'C:\Users\PRH0000484\OneDrive\รายงานการซื้อยา_69.xlsx'
 PO_CSV = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\ส่งบิลให้พี่โก้\_POจัดซื้อ_จับคู่บิล.csv'
 VX_CSV = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\เปลี่ยนคืนบริษัท\_ทะเบียนเลขรอบVX.csv'
@@ -83,6 +93,14 @@ def parse_day(s):
     if re.match(r'^\d{4}-\d{2}-\d{2}$', s):
         return datetime.date.fromisoformat(s)
     return parse_th(s)
+
+
+def exp_short(e):
+    return '-' if e == '-' else short(datetime.date.fromisoformat(e))
+
+
+def exp_cell(e):
+    return ['text', '-'] if e == '-' else ['date', e]
 
 
 def table_last_row(path, name):
@@ -200,8 +218,16 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             tpl = by_code[code][-1]
             t = master[tpl]
             name, unit, form, tco = k(t[7]), k(t[8]), k(t[6]), k(t[16])
-            if co != tco:
-                stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
+            if co_key(co) != co_key(tco):
+                # รหัสที่หลายบริษัทส่งสลับกัน: บริษัทบนบิลเคยส่งรหัสนี้ หน่วยเท่าแถวต้นแบบ = ใช้ได้ (/bill-entry ข้อ 2b แหล่งข้อมูลที่ใช้ได้)
+                same = [r for r in recv.values() if k(r[1]) == code and co_key(r[17]) == co_key(co)]
+                if not same:
+                    stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
+                if k(same[-1][10]) != unit:
+                    stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} และหน่วยครั้งก่อนของ {co} {k(same[-1][10])} ≠ {unit}'
+                         f' — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
+                warn.append(f'{code} {name}: สลับบริษัท Master!Q{tpl} {tco} → {co} (เคยส่งรหัสนี้ หน่วย {unit} เท่ากัน)'
+                            f' — บอก user · ตอนเบิกแจ้ง V+Q ถ้าแบบบรรจุต่าง (memory supplier-change-notify)')
             if (code, co) not in supplied:
                 stop(f'{code} {name}: ไม่เคยมีแถว {co} + รหัสนี้ในชีท รับยา — ตรวจบริษัทก่อน ทำมือ')
             if x.get('unit') and str(x['unit']).strip() != unit:
@@ -211,13 +237,13 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             if (code, lot, bill) in master_keys:
                 stop(f'{code}: Master มี lot {lot} บิล {bill} แล้ว')
             seen.add((bill, lot))
-            exp = parse_day(x['exp'])
+            exp = '-' if str(x['exp']).strip() == '-' else parse_day(x['exp'])   # "-" = เวชภัณฑ์ไม่มีวันหมดอายุ (ถุงซิป · ตลับ) ชีทเก็บเป็นข้อความ
             qty, price, total = float(x['qty']), float(x['price']), float(x['total'])
             if qty <= 0 or price < 0:
                 stop(f'{code}: จำนวน/ราคา ผิด ({qty}, {price})')
             if abs(qty * price - total) > 0.05:
                 warn.append(f'{code} {name}: จำนวน×ราคา {money(qty * price)} ≠ ยอดรายการ {money(total)} — ตรวจบิล')
-            if exp < recv_day + datetime.timedelta(days=365):
+            if exp != '-' and exp < recv_day + datetime.timedelta(days=365):
                 warn.append(f'{code} {name}: exp {short(exp)} เหลือไม่ถึง 1 ปีจากวันรับ — ตามนโยบายรับยา')
             last_price = t[9]
             if isinstance(last_price, (int, float)) and last_price and abs(price - last_price) / last_price > 0.10:
@@ -231,15 +257,16 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 cand = [d for d in reqs.get(code, []) if d[0] <= recv_day]
                 if not cand:
                     stop(f'{code} {name}: ไม่พบวันที่แจ้งสั่งในรายงานการซื้อยา (≤ วันรับ) — ใส่ "req" ในรายการ ("-" = ไม่มี)')
-                d, req_src, closed = max(cand)
+                # รอบล่าสุดที่แจ้ง "ก่อน" วันรับ — รอบที่แจ้งวันเดียวกับของมาคือรอบใหม่ (backtest 22/12/2569: ไม่ตรง 23→5 แถว)
+                d, req_src, closed = max([c for c in cand if c[0] < recv_day] or cand)
                 req = d.isoformat()
                 if closed and closed < recv_day:
                     warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) ปิดรอบไปแล้วด้วยของที่มา {short(closed)}'
                                 f' — บิลนี้อาจไม่มีรอบแจ้ง ตรวจแล้วใส่ "req"')
                 elif (recv_day - d).days > 90:
                     warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) เก่ากว่า 90 วัน — ตรวจแล้วใส่ "req"')
-            lines.append({'idx': len(lines) + 1, 'code': code, 'lot': lot, 'exp': exp.isoformat(), 'qty': qty, 'price': price,
-                          'total': total, 'y': 0 if typ in Y_ZERO else total, 'bill': bill, 'po': po, 'co': co, 'prev': tco, 'req': req, 'req_src': req_src,
+            lines.append({'idx': len(lines) + 1, 'code': code, 'lot': lot, 'exp': exp if exp == '-' else exp.isoformat(), 'qty': qty, 'price': price,
+                          'total': total, 'y': 0 if typ in Y_ZERO else total, 'bill': bill, 'po': po, 'co': co, 'prev': co, 'req': req, 'req_src': req_src,
                           'tpl': tpl, 'form': form, 'name': name, 'unit': unit, 'tplA': k(t[0]), 'tplD': k(t[3]), 'tplE': k(t[4]),
                           'rr': rr, 'label': str(x.get('label') or '').strip(), 'lnote': str(x.get('note') or '').strip(),
                           **TYPES[typ]})
@@ -257,7 +284,7 @@ def allow_recv(lines, recv_iso):
     for ln in lines:
         r = ln['rr']
         c = {'O': ['date', recv_iso], 'B': ['key', ln['code']], 'C': ['key', ln['form']], 'D': ['key', ln['name']], 'E': ['text', ln['etype']],
-             'F': ['key', ln['lot']], 'G': ['date', ln['exp']], 'H': ['key', ln['bill']], 'I': ['key', ln['po']],
+             'F': ['key', ln['lot']], 'G': exp_cell(ln['exp']), 'H': ['key', ln['bill']], 'I': ['key', ln['po']],
              'J': ['num', ln['qty']], 'K': ['key', ln['unit']], 'L': ['num', ln['price']], 'M': ['num', ln['total']],
              'P': ['text', ln['pstat']], 'Q': ['text', '-'], 'R': ['text', ln['co']], 'S': ['text', ln['prev']],
              'A': ['text', '-'] if ln['req'] == '-' else ['date', ln['req']]}
@@ -327,14 +354,23 @@ def plan_photos(inp, lines, recv_day, index_path, dest_root, shorts=None):
                 sel = [x for x in sel if x['lot'] == str(p['lot']).strip()]
             if not sel:
                 stop(f'{file}: codes/lot ไม่ตรงรายการใดในบิล {bill}')
-            codes = {x['code'] for x in sel}
-            label = sel[0]['label'] if len(codes) == 1 else ''
-            if len(codes) == 1 and not label:
-                stop(f'{sel[0]["code"]} {sel[0]["name"]}: ใส่ "label" ในรายการ (ยา+ความแรง ไม่เว้นวรรค เช่น Losartan50) — ใช้ตั้งชื่อรูป {file}')
+            codes = list(dict.fromkeys(x['code'] for x in sel))   # ตามลำดับรายการบนบิล
+            # label: รูปยาเดียว = label ของรายการ · 2–4 ยา = ต่อด้วย - (NSS500-SWI1000) · 5 ขึ้นไป = <n>รายการ (แบบที่ลงมือ ต.ค.–พ.ย.)
+            label = str(p.get('label') or '').strip()
+            if not label and len(codes) >= 5:
+                label = f'{len(codes)}รายการ'
+            elif not label:
+                lab = {c: next((x['label'] for x in sel if x['code'] == c and x['label']), '') for c in codes}
+                miss = [c for c in codes if not lab[c]]
+                if miss:
+                    nm = next(x['name'] for x in sel if x['code'] == miss[0])
+                    stop(f'{miss[0]} {nm}: ใส่ "label" ในรายการ (ยา+ความแรง ไม่เว้นวรรค เช่น Losartan50) — ใช้ตั้งชื่อรูป {file}'
+                         + (f' (รูปนี้ครอบ {len(codes)} ยา ต่อ label ด้วย - · หรือใส่ "label" ในรูปแทน)' if len(codes) > 1 else ''))
+                label = '-'.join(lab[c] for c in codes)
             name = str(p.get('name') or '').strip()
             if not name:
                 pm = re.match(r'(\d+\.\d+)/', sel[0]['po'])
-                name = f'PO{pm.group(1)}' if doc == 'PO' and pm else f'COA-{p["lot"]}' if doc == 'COA' and p.get('lot') else doc
+                name = f'PO{pm.group(1)}' if doc == 'PO' and pm else f'COA-{ie.BAD_NAME.sub("-", str(p["lot"]))}' if doc == 'COA' and p.get('lot') else doc   # lot 0726/277 → COA-0726-277 (แบบที่ลงมือ 01/12)
             if ie.BAD_NAME.search(name) or ie.BAD_NAME.search(label):
                 stop(f'{file}: label/name มีอักขระต้องห้าม (\\ / : * ? " < > | _) — label={label!r} name={name!r}')
             fn = '_'.join(s for s in (head, label, name) if s) + (os.path.splitext(file)[1].lower() or '.jpg')
@@ -343,11 +379,11 @@ def plan_photos(inp, lines, recv_day, index_path, dest_root, shorts=None):
                 stop(f'{file}: ชื่อปลายทางซ้ำ {fn} — ใส่ "name" ให้รูปนี้ (เช่น COA-2)')
             photos.append({'src': src, 'dst': dst, 'bill': bill, 'doc': doc})
             if doc == 'COA':
-                has_coa |= codes
+                has_coa |= set(codes)
             for x in sel:
                 q = int(x['qty']) if float(x['qty']).is_integer() else x['qty']
                 note = ' · '.join(s for s in (str(p.get('note') or '').strip(), x['lnote'], bill_note) if s)
-                rows.append([short(recv_day), bill, co, x['code'], x['name'], x['lot'], short(datetime.date.fromisoformat(x['exp'])),
+                rows.append([short(recv_day), bill, co, x['code'], x['name'], x['lot'], exp_short(x['exp']),
                              q, x['unit'], INDEX_TYPE[typ], doc, dst, note])
         if typ == 'ซื้อ':
             if not any(str(p.get('doc')).strip() == 'บิล' for p in ph):
@@ -421,7 +457,7 @@ def plan(input_path):
     for x in lines:
         req = short(datetime.date.fromisoformat(x['req'])) if x['req'] != '-' else '-'
         print(f'  รับยา!{x["rr"]} Master!{x["tpl"]}→{x["mr"]} · {x["code"]} {x["name"][:30]} [{x["unit"]}] · lot {x["lot"]}'
-              f' exp {short(datetime.date.fromisoformat(x["exp"]))} · {x["qty"]:g} × {x["price"]:g} = {money(x["total"])}'
+              f' exp {exp_short(x["exp"])} · {x["qty"]:g} × {x["price"]:g} = {money(x["total"])}'
               f' · {x["bill"]} PO {x["po"]} · {x["mtype"]} · แจ้งสั่ง {req} ({x["req_src"]})')
     for p in photos:
         n = sum(1 for r in index_rows if r[11] == p['dst'])
@@ -448,7 +484,7 @@ def allow_stock(pl):
         r = ln['mr']
         c = {'A': ['key', ln['tplA']], 'B': ['text', ln['mB']], 'C': ['text', ln['mC']], 'D': ['key', ln['tplD']],
              'E': ['key', ln['tplE']], 'F': ['key', ln['code']], 'G': ['key', ln['form']], 'H': ['key', ln['name']],
-             'I': ['key', ln['unit']], 'J': ['num', ln['price']], 'K': ['key', ln['lot']], 'L': ['date', ln['exp']],
+             'I': ['key', ln['unit']], 'J': ['num', ln['price']], 'K': ['key', ln['lot']], 'L': exp_cell(ln['exp']),
              'M': ['text', ln['mtype']], 'N': ['num', ln['qty']], 'O': ['date', pl['recv_date_iso']], 'P': ['num', ln['qty']],
              'Q': ['key', ln['co']], 'R': ['key', ln['bill']], 'V': ['num', 0], 'W': ['num', 0], 'AC': ['num', 0]}
         master.update({f'{col}{r}': v for col, v in c.items() if v[1] != ''})

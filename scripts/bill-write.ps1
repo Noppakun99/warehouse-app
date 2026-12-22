@@ -102,7 +102,7 @@ try {
     Set-CellV ($wsR.Range("E$rr")) ([string]$ln.etype)
     Set-Fmt ($wsR.Range("F$rr")) '@'
     Set-CellV ($wsR.Range("F$rr")) ([string]$ln.lot)
-    Set-CellV ($wsR.Range("G$rr")) (ConvertTo-Serial $ln.exp)
+    Set-CellV ($wsR.Range("G$rr")) (ConvertTo-CellV $ln.exp)
     Set-Fmt ($wsR.Range("H$rr")) '@'
     Set-CellV ($wsR.Range("H$rr")) ([string]$ln.bill)
     Set-CellV ($wsR.Range("I$rr")) ([string]$ln.po)
@@ -192,7 +192,7 @@ try {
       A = $ws.Range("A$tplRow").Value2; B = [string]$ln.mB; C = [string]$ln.mC
       D = $ws.Range("D$tplRow").Value2; E = $ws.Range("E$tplRow").Value2; F = $codeV
       G = [string]$ln.form; H = [string]$ln.name; I = [string]$ln.unit
-      J = [double]$ln.price; K = [string]$ln.lot; L = (ConvertTo-Serial $ln.exp); M = [string]$ln.mtype; N = [double]$ln.qty
+      J = [double]$ln.price; K = [string]$ln.lot; L = (ConvertTo-CellV $ln.exp); M = [string]$ln.mtype; N = [double]$ln.qty
       O = $RECV_DATE; P = [double]$ln.qty; Q = [string]$ln.co; R = [string]$ln.bill
       V = [double]0; W = [double]0; AC = [double]0
     }

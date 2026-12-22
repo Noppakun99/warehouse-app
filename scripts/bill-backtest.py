@@ -73,7 +73,7 @@ def blocks(recv, start_day):
 def replay_bill(day, bill, co, trows, st, ctx, tmp):
     """เล่นบิลเดียว → dict ผล"""
     res = {'day': day, 'bill': bill, 'co': co, 'manual': 0, 'mk': Counter(), 'rows': len(trows), 'rows_ok': 0, 'cols': Counter(),
-           'skipped': 0, 'alias': 0, 'spell': 0, 'why': []}
+           'skipped': 0, 'alias': 0, 'spell': 0, 'nolabel': 0, 'why': []}
     std, alias = ctx['table']
     lines = []
     for _, r in trows:
@@ -95,7 +95,7 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
     bdir = os.path.join(tmp, f'b{ctx["n"]}')
     inbox, dest = os.path.join(bdir, 'inbox'), os.path.join(bdir, 'dest')
     os.makedirs(inbox)
-    photos, want_names, kept, labels, need_label = [], [], [], {}, set()
+    photos, want_names, kept, labels, need_label, multi, single = [], [], [], {}, set(), [], []
     codes_b = {x['code'] for x in lines}
     pm = re.match(r'(\d+\.\d+)/', b['po'])
     for bn, rs in by_photo.items():
@@ -129,14 +129,41 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
         if len(cp) == 1:
             c = next(iter(cp))
             need_label.add(c)
-            if pp['label'] and c not in labels:
-                labels[c] = pp['label']
+            single.append((p, c, pp['label']))
+        else:
+            multi.append((p, [x['code'] for x in lines if x['code'] in cp], pp))
         photos.append(p)
         s = pp['short']
         if co in std and s != std[co] and s in alias.get(co, ()):
             pp['stem'][2] = std[co]
             res['alias'] += 1
         want_names.append('_'.join(pp['stem']) + os.path.splitext(bn)[1])
+    # label รายการ = label ที่รูปยาเดียวของรหัสนั้นใช้บ่อยสุด · รูปที่ใช้ label อื่น = ใส่ "label" ที่รูป (กรอกเอง +1)
+    for c in dict.fromkeys(c for _, c, _ in single):
+        got = Counter(lb for _, c2, lb in single if c2 == c and lb)
+        if got:
+            labels[c] = got.most_common(1)[0][0]
+    for p, c, lb in single:
+        if lb and lb != labels.get(c):
+            p['label'] = lb
+            res['manual'] += 1
+            res['mk']['label'] += 1
+    # รูปหลายยา (user ตัดสิน 22/12/2569 = ใส่ label รวมแบบเดิม): สคริปต์ต่อ label รายการด้วย - (≤4 ยา) / <n>รายการ (≥5)
+    # ต่อแล้วได้เฉลย = ไม่ต้องกรอก · ไม่ได้ = ใส่ "label" ที่รูป (กรอกเอง +1) · เฉลยไม่มี label (สคริปต์รุ่นก่อนตั้ง ธ.ค.) = ใส่ label รวมตามกติกา
+    #   แล้วนับตรงแบบเปิดเผย (nolabel) ไม่ปรับเฉลย
+    for p, cs, pp in multi:
+        cs = list(dict.fromkeys(cs))
+        auto = f'{len(cs)}รายการ' if len(cs) >= 5 else '-'.join(labels[c] for c in cs) if all(c in labels for c in cs) else None
+        if not pp['label']:
+            res['nolabel'] += 1
+            want_names[photos.index(p)] = ('ไม่มี label', '_'.join(pp['stem']) + os.path.splitext(p['file'])[1])
+            if auto is None:
+                for c in cs:
+                    need_label.add(c)
+        elif auto != pp['label']:
+            p['label'] = pp['label']
+            res['manual'] += 1
+            res['mk']['label'] += 1
     for x in lines:
         if x['code'] in need_label:
             x['label'] = labels.get(x['code']) or x['code']
@@ -201,6 +228,11 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
         res['rows_ok'] += not bad
     # เทียบรูป + ดัชนี
     got_names = [os.path.basename(p['dst']) for p in ph_out]
+    for i, w in enumerate(want_names):   # เฉลยไม่มี label: เทียบส่วนอื่นของชื่อ (ตัด label ที่สคริปต์ใส่ออก)
+        if isinstance(w, tuple) and i < len(got_names):
+            g = os.path.splitext(got_names[i])
+            gp = g[0].split('_')
+            want_names[i] = got_names[i] if len(gp) == 5 and '_'.join(gp[:3] + gp[4:]) + g[1] == w[1] else w[1]
     if got_names != want_names:
         res['cols']['ชื่อรูป'] += sum(1 for a, w in zip(got_names, want_names) if a != w) + abs(len(got_names) - len(want_names))
         res['why'] += [f'รูป {a}→เฉลย {w}' for a, w in zip(got_names, want_names) if a != w][:2]
@@ -324,8 +356,10 @@ def main():
              f' · ช่องกรอกเอง {manual} · ไม่ตรง {st_n["ไม่ตรง"]} · หยุดผิด {st_n["หยุดผิด"]}'
              + (f' · เฉลยใช้ไม่ได้ {st_n["เฉลยใช้ไม่ได้"]}' if st_n['เฉลยใช้ไม่ได้'] else '')
              + (f' · นอกขอบเขต (ไม่ใช่บิลซื้อ) {out_scope} บิล' if out_scope else ''),
-             'นับตรงแบบเปิดเผย: ประเภทดัชนี การซื้อ→ซื้อ {} แถว · ชื่อย่อเฉลยนับตามตาราง {} รูป · รูปชื่อแบบเก่าข้าม {} รูป'.format(
-                 sum(r['spell'] for r in results), sum(r['alias'] for r in results), sum(r['skipped'] for r in results)),
+             'นับตรงแบบเปิดเผย: ประเภทดัชนี การซื้อ→ซื้อ {} แถว · ชื่อย่อเฉลยนับตามตาราง {} รูป · รูปชื่อแบบเก่าข้าม {} รูป'
+             ' · รูปหลายยาเฉลยไม่มี label (เทียบไม่นับ label) {} รูป'.format(
+                 sum(r['spell'] for r in results), sum(r['alias'] for r in results), sum(r['skipped'] for r in results),
+                 sum(r['nolabel'] for r in results)),
              'ช่องกรอกเองแยกชนิด: ' + (' · '.join(f'{c} {n}' for c, n in sum((r['mk'] for r in usable), Counter()).most_common()) or '-'),
              'ไม่ตรงรายช่อง: ' +(' · '.join(f'{c} {n}' for c, n in cols.most_common()) or '-'),
              'หยุดผิดแยกสาเหตุ: ' + (' · '.join(f'{c} {n}' for c, n in stops.most_common()) or '-'), '']
