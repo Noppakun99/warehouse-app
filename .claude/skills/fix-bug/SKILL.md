@@ -61,7 +61,7 @@ reproduce ให้ได้ก่อน (เปิดหน้าจริง�
 1. รันซ้ำเคสใน report บนหน้าจริง (localhost 1280 + 375) — เห็นถูกแล้วจริง ไม่ใช่แค่ test ผ่าน
 2. `npx eslint <ไฟล์ที่แก้>` เทียบ baseline · `npm run build` · `npm run test:<โมดูล>` · E2E อ่านอย่างเดียวที่เกี่ยว (ห้ามรัน 03/04/05/06)
 3. `/scrutinize` diff (memory `scrutinize-before-after-app-edit`)
-4. root cause ซับซ้อน → เพิ่มข้อ "Do Not" ใน `src/CLAUDE.md` หรือ `docs/patterns.md` (ไม่เขียน postmortem)
+4. root cause ซับซ้อน → เพิ่มข้อ "Do Not" ตัวเต็มใน `docs/architecture/code-rules-full.md` + บรรทัดย่อใน `src/CLAUDE.md` หรือ `docs/patterns.md` (ไม่เขียน postmortem)
 5. **บันทึกลองแล้ว** — มีสมมติฐานที่ตัดทิ้ง วิธีแก้ที่ย้อน หรือรอบแก้ที่ไม่ครบ → เพิ่ม 1 ข้อใน `docs/fix-bug-tried-log.md` ตามรูปแบบในไฟล์ (repo public ห้ามชื่อคน/ราคาทุน/ยอดจริง) · แก้ได้ในครั้งแรกไม่ต้องจด
 6. `_บันทึกเพิ่ม.csv` หัวข้อ `แก้ไขแอป: แก้บั๊ก …` · ข้อมูลผิดในไฟล์คลัง → `_บันทึกผิดพลาด.csv` ทันทีที่พบ
 7. ร่าง commit message `แก้บั๊ก: <อาการ> — <ต้นเหตุ>` ให้ user · **ห้าม commit/push เอง** · Netlify โควตา ~20 deploy/เดือน

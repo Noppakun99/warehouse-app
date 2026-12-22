@@ -172,13 +172,13 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 
 ## Critical Rules (ต้องอ่าน)
 
-**ตัวเต็มย้ายไป [src/CLAUDE.md](src/CLAUDE.md) §Critical Rules — ไม่โหลดเอง ต้อง Read ก่อนแก้โค้ด (ดู §Architecture)** — เลขกฎเดิม (โค้ด/เอกสารอ้าง "CLAUDE.md rule #N") · ดัชนี:
+**ดัชนีอยู่ [src/CLAUDE.md](src/CLAUDE.md) §Critical Rules (ต้อง Read ก่อนแก้โค้ด ดู §Architecture) · ตัวเต็มคำต่อคำ [docs/architecture/code-rules-full.md](docs/architecture/code-rules-full.md) (ย่อ 22/12/2569 ลด token)** — เลขกฎเดิม (โค้ด/เอกสารอ้าง "CLAUDE.md rule #N") · ดัชนี:
 
 #1 Audit Log Auth · #2 Supabase 1000-row limit · #3 Date Input · #4 Print view · #5 Mobile layout · #6 Stat consistency · #7 Department list 2 ระบบ · #8 ReceiveLog scan · #9 Debugging data issues · #10 Edge Function email UTF-8 · #11 drug_swap_policy เป็น merged column · #12 Notification & AuditLog sync · #13 Reorder single source of truth · #22 Import master CSV "วิเคราะห์สั่งซื้อ" = header detect + strip emoji · #14 Date input อ่าน [docs/patterns.md](docs/patterns.md) ก่อนเสมอ · #15 Summary chart lookup ต้องใช้ map เต็ม ไม่ใช่ sliced top-N · #16 NON_DEPARTMENTS ใน DispenseLogApp · #17 AP Workflow search ค้นชื่อยาได้ · #18 dataRange state ใน summary modal · #19 AP bill identity = composite key ไม่ใช่ bill_number · #20 ยืนยันตรวจรับ = บังคับ checklist + รูป · #21 บิลสแกน AI ต้อง map drug_code ผ่าน `drug_name_alias` · #22 Stock Ledger identity = cost-layer key, ปิดงวด freeze · #23 Permission = role baseline + per-user grant (key ต้องตรง 3 ที่)
 
 ## Do Not (Hard Rules)
 
-กฎเฉพาะงานโค้ดอีก 11 ข้ออยู่ [src/CLAUDE.md](src/CLAUDE.md) §Do Not งานโค้ด
+กฎเฉพาะงานโค้ดอีก 12 ข้ออยู่ [src/CLAUDE.md](src/CLAUDE.md) §Do Not งานโค้ด (ตัวเต็ม code-rules-full.md)
 
 - **🛑 อย่าพิมพ์ tool call เป็นข้อความ (กันหยุดกลางคัน)** — ทุกครั้งที่จะเรียก tool **ต้องเป็น proper tool invocation ผ่านระบบจริง** ห้าม emit `<invoke …>` / `<parameter …>` เป็น text ใน response เด็ดขาด เพราะมันจะกลายเป็นข้อความธรรมดา → turn จบโดย tool ไม่ทำงาน → "หยุดเอง". **เตือนตัวเองทุก turn:** (1) ก่อนปิด turn ถ้ายังมีงานค้าง ต้องมี tool call จริง ไม่ใช่ text ที่หน้าตาเหมือน tool call; (2) หลังเรียก tool ต้อง **เห็น tool result กลับมาก่อน** จึงเขียนข้อความสรุป — ถ้าไม่เห็น result แปลว่า call ไม่ได้ส่ง ให้เรียกใหม่ทันที **ห้ามจบ turn**. กับดักนี้มักเกิดหลัง `ToolSearch` โหลด schema ใหม่ (เช่น MCP) — ระวังเป็นพิเศษ
 - **อย่าเรียก `supabase` โดยตรงในไฟล์ component** — ต้องผ่าน `src/lib/db.js` เสมอ
