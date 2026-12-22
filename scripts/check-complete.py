@@ -1,7 +1,7 @@
 # เช็คครบ — งานเอกสารคลังที่ทำค้างไว้ครบหรือยัง (อ่านอย่างเดียว ไม่เขียนไฟล์ใด)
 # ใช้: python scripts/check-complete.py          (ย่อ: ตัดบรรทัด >160 ตัวอักษร · ข้อที่ผ่านหมดรวมบรรทัดเดียว)
 #      python scripts/check-complete.py --full   (เต็มแบบเดิม — ใช้ตอนจะลงมือแก้เรื่องที่ถูกตัด เช่น นัดเตือน)
-# ตรวจ 16 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
+# ตรวจ 17 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
 #            · รูปบิลมีแถวดัชนี / แถวดัชนีมีไฟล์จริง · รูปตรวจรับรอถ่ายซ้ำ · แถวรับยามีแถว Master · บิลซื้อยังไม่ส่งจัดซื้อ
 #            · รายการตรวจรับที่มีรูปอยู่ในเอกสารสรุปตรวจรับ (ตร.) + ผู้ตรวจรับเซ็นภายใน 7 วัน
 #            · บิลซื้อลง "ยามาส่ง" ในระบบติดตามการสั่งซื้อของจัดซื้อแล้ว (อ่านระบบผ่านเน็ต — scripts/po_match.py)
@@ -13,6 +13,7 @@
 #            · ใบเบิกที่หน่วยงานส่งในแอปยังไม่ลงชีทเบิก (online-req.mjs --pending)
 #            · ใบที่ลงชีท+พิมพ์แล้วแต่ในแอปยังไม่ติ๊กจัด/จ่าย → ถาม user (online-req.mjs --undispensed)
 #            · ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้วมีใบประเมินความพึงพอใจ (online-req.mjs --dispensed)
+#            · น้ำเกลือ IPD/ER: วันทำการสุดท้ายของสัปดาห์ยังไม่เบิก = คลังจัดแทน (saline-weekly.mjs)
 import csv, datetime, glob, os, re, sys, warnings
 
 import openpyxl
@@ -745,5 +746,33 @@ else:
         print(f'  … รอใบประเมินคืนจากหน่วยงาน {len(waiting)} ใบ')
     if not missing:
         ok(f'ใบเบิกที่จ่ายแล้ว {len(disp)} ใบ มีใบประเมินครบ')
+
+# 17) น้ำเกลือ IPD/ER รายสัปดาห์ (user สั่ง 22/12/2569 — หน่วยงานลืมเบิกแล้วมาเอาของนอกเวลา)
+#     วันทำการสุดท้ายของสัปดาห์ (ปกติศุกร์) ยังไม่มีใบเบิกน้ำเกลือเลย = ✗ → คลังทำใบเบิกแทนตามเรท + พิมพ์รอ + user ส่งไลน์
+#     วันอื่น/เบิกแล้วแต่ตัวหลักยังไม่มา = … ให้ user ตัดสิน · ร่างเต็ม: node scripts/saline-weekly.mjs
+head('น้ำเกลือ IPD/ER รายสัปดาห์ ↔ ใบเบิก (วันทำการสุดท้ายของสัปดาห์ยังไม่เบิก = คลังจัดแทน)')
+try:
+    out = subprocess.run(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saline-weekly.mjs'), '--json'],
+                         capture_output=True, text=True, encoding='utf-8', timeout=120)
+    sal = json.loads(out.stdout.strip().splitlines()[-1]) if out.returncode == 0 and out.stdout.strip() else None
+except Exception:
+    sal = None
+if sal is None:
+    bad('อ่านยอดเบิกน้ำเกลือจากแอปไม่ได้ (เน็ต/Supabase) — ตรวจข้อนี้ไม่ได้')
+else:
+    last = sal['lastWorkday']
+    for d in sal['depts']:
+        miss = ' '.join(c['code'] for c in d['missing'])
+        if not d['requisitioned'] and sal['isLastWorkday']:
+            bad(f"{d['dept']} สัปดาห์นี้ยังไม่มีใบเบิกน้ำเกลือ วันนี้วันทำการสุดท้าย → ทำใบเบิกแทน {len(d['core'])} รายการตามเรท"
+                ' + พิมพ์รอ + ส่งไลน์กลุ่มเบิก · ร่าง: node scripts/saline-weekly.mjs')
+        elif not d['requisitioned']:
+            print(f"  … {d['dept']} สัปดาห์นี้ยังไม่มีใบเบิกน้ำเกลือ — ถึง {be(datetime.date.fromisoformat(last)) if last else '-'} ยังไม่มา = คลังจัดแทน")
+        elif d['missing']:
+            print(f"  … {d['dept']} เบิกแล้ว แต่ตัวหลักยังไม่มา {len(d['missing'])} ตัว ({miss}) — ไม่จัดแทนเอง บอก user")
+        else:
+            ok(f"{d['dept']} เบิกน้ำเกลือแล้ว ตัวหลักครบ {len(d['core'])} ตัว")
+    if sal['inboxFiles'] and any(not d['requisitioned'] for d in sal['depts']):
+        print(f"  … โฟลเดอร์พัก ใบเบิกยา\\ มี {sal['inboxFiles']} ไฟล์ — อาจเป็นใบ IPD/ER ที่ยังไม่ลง ดูก่อนจัดแทน")
 
 print(f'\n{"ครบทุกข้อ" if problems == 0 else f"ไม่ครบ {problems} จุด"}')
