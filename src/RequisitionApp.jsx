@@ -3176,8 +3176,9 @@ const TONE = {
   slate:  { pill: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600', bar: 'bg-slate-400', num: 'text-slate-700 dark:text-slate-200' },
 };
 const TAB_TONE = { pending: 'amber', pick: 'blue', check: 'violet', hist: 'slate' };
-const Pill = ({ tone = 'slate', className = '', children }) => (
-  <span className={`inline-flex items-center gap-1 text-xs font-semibold border rounded-full px-2 leading-5 whitespace-nowrap ${TONE[tone].pill} ${className}`}>{children}</span>
+// wrap = ข้อความยาวตัดบรรทัดได้ (ป้ายเบิกแทน + ชื่อผู้พิมพ์ ล้นขอบการ์ดที่จอ 390px)
+const Pill = ({ tone = 'slate', className = '', wrap = false, children }) => (
+  <span className={`inline-flex items-center gap-1 text-xs font-semibold border px-2 leading-5 ${wrap ? 'rounded-xl max-w-full' : 'rounded-full whitespace-nowrap'} ${TONE[tone].pill} ${className}`}>{children}</span>
 );
 
 // ตาราง/การ์ดเลือกด้วยความกว้างจอ — render ชุดเดียว ไม่ซ่อนด้วย CSS (pattern FilterSheet)
@@ -4158,7 +4159,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 <span>{items.length} รายการ</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {isOnBehalf(currentReq) && <Pill tone="violet">{onBehalfLine(currentReq)}</Pill>}
+                {isOnBehalf(currentReq) && <Pill tone="violet" wrap>{onBehalfLine(currentReq)}</Pill>}
                 {currentReq.receipt_no && <Pill tone="green">ลงชีทแล้ว {currentReq.receipt_no}</Pill>}
                 {awaitsSheet && <Pill tone="amber">รอลงชีทเบิก</Pill>}
                 {!awaitsSheet && <Pill tone={ns.tone}>{ns.label}</Pill>}
