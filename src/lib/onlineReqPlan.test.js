@@ -31,6 +31,16 @@ console.log('=== ลำดับ lot ===');
   eq('allocation onhand = หน่วยย่อย', p.items[0].allocation.map(a => [a.lot, a.base, a.onhand]), [['OLD', 300, 300], ['NEW', 200, 1000]]);
 }
 {
+  // ชีทเบิกแถว 9274–9275 (1460051 ห้องยาG 18/11/2569): ใบเดียวจ่ายหมด 2 lot แล้วหมายเหตุยังชี้ไป lot ที่หมดอีกตัว
+  const p = planRequisition(req([{ requested_qty: 700 }]), [
+    M({ lot: 'A', expDate: d(2027, 8, 1), exp: '01/08/2027', u: 3 }),
+    M({ lot: 'B', expDate: d(2027, 9, 1), exp: '01/09/2027', u: 3 }),
+    M({ lot: 'C', expDate: d(2028, 6, 1), exp: '01/06/2028', u: 10 }),
+  ], { today });
+  eq('จ่ายหมด 2 lot ในใบเดียว', short(p), ['A/ยกยอด×3', 'B/ยกยอด×3', 'C/ยกยอด×1']);
+  eq('lot หมด ไม่ชี้ lot ที่ใบนี้จ่ายหมดด้วย', p.lines.slice(0, 2).map(l => l.note), ['lot A หมด · คงคลังรวม 9 (lot C)', 'lot B หมด · คงคลังรวม 9 (lot C)']);
+}
+{
   const p = planRequisition(req([{ requested_qty: 200 }]), [
     M({ lot: 'BUY', expDate: d(2027, 6, 1), exp: '01/06/2027', u: 10 }),
     M({ lot: 'SUP', expDate: d(2028, 6, 1), exp: '01/06/2028', u: 10, itemType: 'สนับสนุน' }),
@@ -90,6 +100,16 @@ console.log('=== รายการซ้ำรหัสในใบเดีย
 {
   const p = planRequisition(req([{ requested_qty: 100 }, { requested_qty: 100 }]), [M({ lot: 'A', u: 1 }), M({ lot: 'B', u: 5 })], { today });
   eq('แถว Master ไม่ถูกใช้ซ้ำ', short(p), ['A/ยกยอด×1', 'B/ยกยอด×1']);
+}
+{
+  // รายการแรกตัดแถว A ไปบางส่วน — รายการที่ 2 ต้องจ่ายเศษของ A ก่อน (FEFO) ไม่ใช่ข้ามไป B
+  const p = planRequisition(req([{ requested_qty: 100 }, { requested_qty: 300 }]), [
+    M({ lot: 'A', expDate: d(2027, 8, 1), exp: '01/08/2027', u: 3 }),
+    M({ lot: 'B', expDate: d(2028, 6, 1), exp: '01/06/2028', u: 5 }),
+  ], { today });
+  eq('เศษแถวที่รายการแรกตัดบางส่วน', short(p), ['A/ยกยอด×1', 'A/ยกยอด×2', 'B/ยกยอด×1']);
+  eq('U ของรายการที่ 2 = ยอดหลังรายการแรก', p.lines.map(l => l.u), [3, 2, 5]);
+  eq('หมายเหตุรายการที่ 2', p.lines[1].note, 'lot A หมด · คงคลังรวม 4 (lot B)');
 }
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);

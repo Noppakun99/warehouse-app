@@ -47,14 +47,16 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
   const dept = sheetDept(req.department)
   const lines = []
   const items = []
-  const usedRows = new Set()
+  // ยอดที่รายการก่อนหน้าในใบเดียวกันตัดไปต่อแถว Master — รหัสซ้ำในใบต้องจ่ายเศษแถวเดิมก่อน (FEFO) ไม่ใช่ข้ามทั้งแถว
+  const cutRows = new Map()
 
   const byCode = {}
   for (const m of master) (byCode[txt(m.code)] ||= []).push(m)
 
   for (const it of req.items || []) {
     const code = txt(it.drug_code)
-    const rows = (byCode[code] || []).slice().sort((a, b) => num(a.receiveDate) - num(b.receiveDate))
+    const rows = (byCode[code] || []).map(m => cutRows.has(m.row) ? { ...m, u: num(m.u) - cutRows.get(m.row) } : m)
+      .sort((a, b) => num(a.receiveDate) - num(b.receiveDate))
     const flags = []
     const want = Math.max(0, Math.floor(num(it.approved_qty ?? it.requested_qty)))
     if (!rows.length) {
@@ -66,7 +68,7 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
     const pending = rows.filter(isPending)
     const pendingQty = pending.reduce((s, m) => s + num(m.u), 0)
     const pendingBills = [...new Set(pending.map(m => txt(m.invoice)).filter(Boolean))]
-    const avail = rows.filter(m => !isPending(m) && !isExpired(m) && num(m.u) > 0 && !usedRows.has(m.row))
+    const avail = rows.filter(m => !isPending(m) && !isExpired(m) && num(m.u) > 0)
     if (rows.some(m => txt(m.result).includes('ตัดออก'))) flags.push('ยาตัดออกจากบัญชี')
     if (code === '1000135') flags.push('Folic: ตรวจกฎ lot เซ็นทรัล/GPO (memory folic-central-lot-first)')
 
@@ -102,14 +104,15 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
     const codeTotalAfter = avail.reduce((s, m) => s + num(m.u), 0) - taken.reduce((s, x) => s + x.packs, 0)
 
     const itemLines = taken.map(({ l, packs, base }) => {
-      usedRows.add(l.row)
+      cutRows.set(l.row, (cutRows.get(l.row) || 0) + packs)
       const m = l.src
       const notes = []
       const after = num(m.u) - packs
       const lotLeft = lotTotalAfter(l.lot)
       if (lotLeft !== after) notes.push(`lot ${l.lot} ยังเหลือ ${lotLeft} · คงคลังรวม ${codeTotalAfter}`)
       else if (after === 0 && codeTotalAfter > 0) {
-        const others = [...new Set(avail.filter(x => txt(x.lot) !== l.lot).map(x => txt(x.lot)))]
+        // lot ที่ยังเหลือหลังใบนี้จ่าย — ไม่ใช่ avail ก่อนจ่าย (ใบเดียวจ่ายหมดหลาย lot จะชี้ไป lot ที่หมดแล้ว)
+        const others = [...new Set(avail.map(x => txt(x.lot)))].filter(lot => lot !== l.lot && lotTotalAfter(lot) > 0)
         notes.push(`lot ${l.lot} หมด · คงคลังรวม ${codeTotalAfter}${others.length ? ` (lot ${others.join(', ')})` : ''}`)
       }
       if (m.expDate && m.expDate < expSoon) notes.push(`exp ${fmtExp(m.expDate)} ใกล้หมดอายุ`)
