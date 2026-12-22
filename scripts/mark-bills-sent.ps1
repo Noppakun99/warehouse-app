@@ -14,7 +14,11 @@ try {
   foreach ($it in $items) {
     $r = [int]$it.row
     $code = [string]$ws.Cells.Item($r,6).Value2; $lot = [string]$ws.Cells.Item($r,11).Value2; $bill = [string]$ws.Cells.Item($r,18).Value2; $b = [string]$ws.Cells.Item($r,2).Value2
-    if ($code -ne $it.code -or $lot -ne $it.lot -or $bill -ne $it.bill -or $b -ne 'ยังไม่ได้ส่ง') { throw "แถว $r ไม่ตรงแผน: $code|$lot|$bill|$b" }
+    # แถวซื้อยา B ติด "ไม่มีการดำเนินการ" (ธ.ค.69 แถว 730 น่าจะจากย้าย lot ข้ามงวด) — บิลอยู่ในทะเบียนแล้ว ติ๊กได้ แต่จด log
+    $kind = [string]$ws.Cells.Item($r,13).Value2
+    $okB = ($b -eq 'ยังไม่ได้ส่ง') -or ($b -eq 'ไม่มีการดำเนินการ' -and $kind.StartsWith('ซื้อยา'))
+    if ($code -ne $it.code -or $lot -ne $it.lot -or $bill -ne $it.bill -or -not $okB) { throw "แถว $r ไม่ตรงแผน: $code|$lot|$bill|$b" }
+    if ($b -ne 'ยังไม่ได้ส่ง') { Write-LogLine "FIXB แถว $r $code $bill B เดิม=$b" }
     Set-CellV $ws.Cells.Item($r,2) 'ส่งแล้ว'
     $n++
   }

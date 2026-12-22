@@ -221,11 +221,17 @@ for x in M:
     if isinstance(x['AA'], (int, float)):
         cur[cat_of(x['G'])] += x['AA']
 print('\n■ tie-out AA (Master) กับทะเบียน')
+# AA แยกหมวดตาม Master G ไม่ใช่หัวหมวดในทะเบียน — ทะเบียนลงผิดหมวด (ธ.ค.69 ถุงซิบใต้ "เวชภัณฑ์ยา") ต้องขึ้น ⚠
 for c in ('ยา', 'มิใช่ยา'):
-    add = sum(b['amt'] for b in to_mark if b['cat'] == c)
+    add = sum(b['amt'] for b in to_mark if b['m']['cat'] == c)
     after = cur[c] + add
     ok = '✅' if abs(after - reg_tot[c]) < 1 else '⚠ ไม่ตรง'
     print(f'  {c}: ตอนนี้ {money(cur[c])} + ติ๊ก {money(add)} = {money(after)} · ทะเบียน {money(reg_tot[c])} {ok}')
+if catx:
+    after_all = cur['ยา'] + cur['มิใช่ยา'] + sum(b['amt'] for b in to_mark)
+    reg_all = reg_tot['ยา'] + reg_tot['มิใช่ยา']
+    ok = '✅' if abs(after_all - reg_all) < 1 else '⚠ ไม่ตรง'
+    print(f'  รวม 2 หมวด: {money(after_all)} · ทะเบียน {money(reg_all)} {ok} (ต่างหมวดเพราะ "หมวดไม่ตรง" ข้างบน)')
 
 if A.plan:
     keys = {bill_key(b['bill']) for b in to_mark}
