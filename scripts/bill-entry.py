@@ -220,17 +220,30 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             t = master[tpl]
             name, unit, form, tco = k(t[7]), k(t[8]), k(t[6]), k(t[16])
             prev = co
+            last_buy = [r for r in recv.values() if k(r[1]) == code and k(r[4]) == 'การซื้อ' and r[17] not in (None, '')]
+            if co_key(co) == co_key(tco) and last_buy and co_key(last_buy[-1][17]) != co_key(co):
+                # แถว Master ท้ายรหัสเป็นบริษัทบนบิล แต่รับครั้งก่อนเป็นอีกบริษัท (Metoclopramide GPO→LBS 02/11) = สลับบริษัท
+                prev = co_key(last_buy[-1][17])
+                warn.append(f'{code} {name}: รับครั้งก่อนจาก {prev} → บิลนี้ {co} · รับยา S = {prev} (แอปขึ้นธงเปลี่ยนบริษัท)'
+                            f' — บอก user · ตอนเบิก lot แรกใส่ V+Q "เปลี่ยนบริษัท → {co}"')
             if co_key(co) != co_key(tco):
                 # รหัสที่หลายบริษัทส่งสลับกัน: บริษัทบนบิลเคยส่งรหัสนี้ หน่วยเท่าแถวต้นแบบ = ใช้ได้ (/bill-entry ข้อ 2b แหล่งข้อมูลที่ใช้ได้)
                 same = [r for r in recv.values() if k(r[1]) == code and co_key(r[17]) == co_key(co)]
                 if not same:
                     stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
-                if k(same[-1][10]) != unit:
+                if last_buy and co_key(last_buy[-1][17]) == co_key(co):
+                    # รับครั้งก่อนก็บริษัทนี้ — แถว Master ท้ายรหัสเป็น lot ค้างของบริษัทเก่า (Simethicone พรอส 22/10)
+                    #   หน่วยต่างได้: ใช้หน่วยรับครั้งก่อนของบริษัทนี้ · ธงเปลี่ยนบริษัทยังติดตามกติกา 22/12 (รอ user ตัดสินว่าควรติดไหม)
+                    if k(last_buy[-1][10]) != unit:
+                        warn.append(f'{code} {name}: แถว Master ท้ายรหัส Q{tpl} {tco} หน่วย {unit} แต่รับครั้งก่อน {co} หน่วย'
+                                    f' {k(last_buy[-1][10])} → ใช้ {k(last_buy[-1][10])} — ตรวจหน่วยบนบิล')
+                        unit = k(last_buy[-1][10])
+                elif k(same[-1][10]) != unit:
                     stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} และหน่วยครั้งก่อนของ {co} {k(same[-1][10])} ≠ {unit}'
                          f' — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
                 # แจ้งในระบบว่าเปลี่ยนบริษัท (user สั่ง 22/12/2569): S = บริษัทเดิม → สูตร X ขึ้น "เปลี่ยนบริษัท" → แอปติดธง receive_logs.supplier_changed
                 prev = co_key(tco)
-                warn.append(f'{code} {name}: สลับบริษัท Master!Q{tpl} {tco} → {co} (เคยส่งรหัสนี้ หน่วย {unit} เท่ากัน)'
+                warn.append(f'{code} {name}: สลับบริษัท Master!Q{tpl} {tco} → {co} (เคยส่งรหัสนี้ หน่วย {unit})'
                             f' · รับยา S = {prev} (แอปขึ้นธงเปลี่ยนบริษัท) — บอก user · ตอนเบิก lot แรกใส่ V+Q'
                             f' "เปลี่ยนบริษัท → {co}" · รายการรอตรวจรับต่อท้าย "เปลี่ยนบริษัท (เดิม {prev})" (memory supplier-change-notify)')
             if (code, co) not in supplied:
@@ -266,8 +279,9 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 d, req_src, closed = max([c for c in cand if c[0] < recv_day] or cand)
                 req = d.isoformat()
                 if closed and closed < recv_day:
-                    warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) ปิดรอบไปแล้วด้วยของที่มา {short(closed)}'
-                                f' — บิลนี้อาจไม่มีรอบแจ้ง ตรวจแล้วใส่ "req"')
+                    # เดาแล้วผิด 4/4 แถว (backtest 22/12/2569 เฉลย "-" 3 · วันแจ้งด่วนนอกรายงาน 1) → ถาม ไม่เดา
+                    stop(f'{code} {name}: ไม่พบวันที่แจ้งสั่งในรายงานการซื้อยา — รอบล่าสุด {short(d)} ({req_src}) ปิดไปแล้วด้วยของที่มา'
+                         f' {short(closed)} · ใส่ "req" ในรายการ ("-" = ไม่มีรอบแจ้ง)')
                 elif (recv_day - d).days > 90:
                     warn.append(f'{code} {name}: วันแจ้งสั่ง {short(d)} ({req_src}) เก่ากว่า 90 วัน — ตรวจแล้วใส่ "req"')
             lines.append({'idx': len(lines) + 1, 'code': code, 'lot': lot, 'exp': exp if exp == '-' else exp.isoformat(), 'qty': qty, 'price': price,
@@ -375,7 +389,9 @@ def plan_photos(inp, lines, recv_day, index_path, dest_root, shorts=None):
             name = str(p.get('name') or '').strip()
             if not name:
                 pm = re.match(r'(\d+\.\d+)/', sel[0]['po'])
-                name = f'PO{pm.group(1)}' if doc == 'PO' and pm else f'COA-{ie.BAD_NAME.sub("-", str(p["lot"]))}' if doc == 'COA' and p.get('lot') else doc   # lot 0726/277 → COA-0726-277 (แบบที่ลงมือ 01/12)
+                lot_s = ie.BAD_NAME.sub('-', str(p.get('lot') or ''))
+                # label มี lot อยู่แล้ว (Clopidogrel-D693012) → ท้ายแค่ COA (ลงมือ พ.ย. 9/9 รูป · backtest 22/12/2569)
+                name = f'PO{pm.group(1)}' if doc == 'PO' and pm else f'COA-{lot_s}' if doc == 'COA' and lot_s and lot_s not in label else doc   # lot 0726/277 → COA-0726-277 (แบบที่ลงมือ 01/12)
             if ie.BAD_NAME.search(name) or ie.BAD_NAME.search(label):
                 stop(f'{file}: label/name มีอักขระต้องห้าม (\\ / : * ? " < > | _) — label={label!r} name={name!r}')
             fn = '_'.join(s for s in (head, label, name) if s) + (os.path.splitext(file)[1].lower() or '.jpg')

@@ -74,7 +74,7 @@ def blocks(recv, start_day):
 def replay_bill(day, bill, co, trows, st, ctx, tmp):
     """เล่นบิลเดียว → dict ผล"""
     res = {'day': day, 'bill': bill, 'co': co, 'manual': 0, 'mk': Counter(), 'rows': len(trows), 'rows_ok': 0, 'cols': Counter(),
-           'skipped': 0, 'alias': 0, 'spell': 0, 'nolabel': 0, 'policy_s': 0, 'why': []}
+           'skipped': 0, 'alias': 0, 'spell': 0, 'nolabel': 0, 'policy_s': 0, 'free': 0, 'switch_old': 0, 'why': []}
     std, alias = ctx['table']
     lines = []
     for _, r in trows:
@@ -90,6 +90,9 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
     keys = {(x['code'], x['lot']) for x in lines}
     truth = [r for r in ctx['index'] if r['เลขที่บิล'].strip() == bill and r['วันที่รับ'].strip() == short(day)
              and r['เอกสาร'].strip() != 'รูปตรวจรับ' and (r['รหัส'].strip(), r['Lot'].strip()) in keys]
+    # แถวของแถมในบิลซื้อ (รหัส+lot เดียวกับแถวซื้อ เช่น ยูนีซัน 80+16) ไม่ใช่ขอบเขตสคริปต์ลงบิล (ทำใบของแถม) → ไม่นับ แจ้งจำนวน
+    res['free'] = sum(1 for r in truth if r['ประเภท'].strip() not in ('ซื้อ', 'การซื้อ'))
+    truth = [r for r in truth if r['ประเภท'].strip() in ('ซื้อ', 'การซื้อ')]
     by_photo = {}
     for r in truth:
         by_photo.setdefault(os.path.basename(r['ไฟล์รูป'].strip()), []).append(r)
@@ -198,6 +201,11 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
                     continue
                 new = any(s in msg for s in NEW_STOP) and c not in st['codes']
                 chg = any(s in msg for s in CHANGE_STOP) and any(k(r[1]) == c and k(r[18]) != k(r[17]) for _, r in trows)
+                # เฉลยก่อนกติกา 22/12 ไม่ติดธง (S=R) แต่บริษัทบนบิลไม่เคยส่งรหัสนี้มาก่อน = สลับบริษัทจริง หยุดถูก (นับแบบเปิดเผย)
+                if not chg and day < POLICY_S and 'เปลี่ยนบริษัท ทำมือ' in msg and 'หน่วยครั้งก่อน' not in msg \
+                        and not any(k(r[1]) == c and be.co_key(r[17]) == be.co_key(co) for r in st['recv'].values()):
+                    chg = True
+                    res['switch_old'] += 1
                 res.update(status='หยุดถูก' if new or chg else 'หยุดผิด', why=[msg[:160]])
                 return res
         else:
@@ -260,6 +268,7 @@ def replay_bill(day, bill, co, trows, st, ctx, tmp):
         for key in wk.keys() | gk.keys():
             if key not in gk or key not in wk:
                 res['cols']['ดัชนีแถวขาด/เกิน'] += 1
+                res['why'].append(f'ดัชนี {key[0]} lot {key[1]} {"เกิน" if key in gk else "ขาด"} · {os.path.basename(key[2])[:70]}')
                 continue
             for j in range(11):
                 if wk[key][j] != gk[key][j]:
@@ -365,6 +374,8 @@ def main():
              ' · รูปหลายยาเฉลยไม่มี label (เทียบไม่นับ label) {} รูป · สลับบริษัทเฉลยเก่า S=R (กติกา 22/12 ใส่ S บริษัทเดิม) {} แถว'.format(
                  sum(r['spell'] for r in results), sum(r['alias'] for r in results), sum(r['skipped'] for r in results),
                  sum(r['nolabel'] for r in results), sum(r['policy_s'] for r in results)),
+             'ไม่นับแบบเปิดเผย: แถวดัชนีของแถมในบิลซื้อ {} แถว · สลับบริษัทจริงที่เฉลยเก่าไม่ติดธง นับหยุดถูก {} บิล'.format(
+                 sum(r['free'] for r in results), sum(r['switch_old'] for r in results)),
              'ช่องกรอกเองแยกชนิด: ' + (' · '.join(f'{c} {n}' for c, n in sum((r['mk'] for r in usable), Counter()).most_common()) or '-'),
              'ไม่ตรงรายช่อง: ' +(' · '.join(f'{c} {n}' for c, n in cols.most_common()) or '-'),
              'หยุดผิดแยกสาเหตุ: ' + (' · '.join(f'{c} {n}' for c, n in stops.most_common()) or '-'), '']
