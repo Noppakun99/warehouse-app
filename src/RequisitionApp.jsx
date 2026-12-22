@@ -452,7 +452,7 @@ function RequesterRoot({ onBack, prefilledUser, initialStep = null, auth = {} })
   if (step === 'login')   return <RequesterLogin proxyFrom={proxy ? (auth.department || 'คลังยา') : ''} onLogin={v => { setInfo(v); setStep('search'); }} onBack={onBack} />;
   if (step === 'search' && !reqType) return <ReqTypePicker info={info} onPick={setReqType} onHistory={() => setStep('history')} onBack={onBack} />;
   if (step === 'search')  return <DrugSearch info={info} reqType={reqType} onChangeType={() => setReqType(null)} cart={cart} setCart={setCart} onCart={() => setStep('cart')} onHistory={() => setStep('history')} onBack={onBack} />;
-  if (step === 'cart')    return <CartView info={info} reqType={reqType} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} proxy={proxy} />;
+  if (step === 'cart')    return <CartView info={info} reqType={reqType} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSent={clearCart} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} proxy={proxy} />;
   if (step === 'history') return <RequisitionHistory info={info} onBack={() => setStep('search')} auth={auth} />;
   return null;
 }
@@ -1483,7 +1483,7 @@ function AlreadyGotPicker({ department, item, onPick }) {
   );
 }
 
-function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}, proxy = false }) {
+function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, auth = {}, proxy = false }) {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [doneInfo, setDoneInfo] = useState(null);
@@ -1637,6 +1637,8 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, auth = {}
           date:       d.toLocaleDateString('th-TH', { day:'numeric', month:'long', year:'numeric' }),
           time:       d.toLocaleTimeString('th-TH', { hour:'2-digit', minute:'2-digit' }),
         });
+        // ล้างตะกร้าทันทีที่ส่งสำเร็จ — รอกด "ตกลง" แล้วผู้เบิกโหลดหน้าใหม่/ปิดแอปก่อน = การ์ดตะกร้าค้างโชว์รายการที่ส่งไปแล้ว (เสี่ยงส่งซ้ำ · 22/12/2569)
+        onSent();
       } else {
         onSubmitted();
       }
