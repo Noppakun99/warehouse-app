@@ -12,8 +12,9 @@ user สั่ง 21/12/2569: รัน check-complete.py แล้วเช็�
 
 1. `python scripts/check-complete.py` — เขียนผลลงไฟล์ใน scratchpad แล้วอ่านทุกข้อที่ ✗
 2. `/procurement-line-read` → `read_line.py --all` (ต้องมี Chrome 9223 · หน้าคิวอาร์ = user สแกน) · ไฟล์ห้องยา/INVS ไม่ใช่ของวันนี้ = ขอ user ส่งออกใหม่
-3. LINE OA 2 คำสั่ง (กฎเปิดห้อง → memory `line-oa-company-rep-group`):
+3. LINE OA 3 คำสั่ง (กฎ → memory `line-oa-company-rep-group`):
    - `node .claude/skills/daily-check/scripts/oa_preview.cjs` — ห้องที่ยังไม่อ่าน + ข้อความล่าสุด ไม่เปิดห้อง · ได้ห้องน้อยผิดปกติ (ปกติ 60+) = อ่านไม่ครบ ห้ามสรุปว่าไม่มีข้อความ
+   - `node .claude/skills/daily-check/scripts/oa_open.cjs "<ชื่อห้องบางส่วน>" ...` — **เปิดอ่านทุกห้องที่ขึ้น ● ได้เลย** (user สั่ง 22/12/2569 "ต้องรับรู้ให้ไวที่สุด") แล้วสรุปว่าคลังต้องทำอะไร
    - `NODE_PATH=<repo>/node_modules node "Desktop/ยอดคงคลัง/รายงาน5แฟ้ม_DMSIC/_สคริปต์/oa_watch.cjs"` — คำตอบเรื่อง TPU/เลขภาษีที่คลังถามไว้ · เปิดเฉพาะห้องในรายการที่อนุญาต
 4. `python -B scripts/po_match.py` — สถานะ PO ล่าสุด · **ไม่ใส่ `--commit` ก็ยังโหลดใบ PO ใหม่และอัปเดต PO ในแอป** · `--commit` = ลงยามาส่งในระบบจัดซื้อ ใช้ตาม `/bill-entry`
 5. `python -B .claude/skills/daily-check/scripts/near_exp.py` — ยาที่คาดว่าใช้ไม่ทันใน 200 วัน แยกกลุ่ม (หัวข้อล่าง)
