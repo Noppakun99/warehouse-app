@@ -33,7 +33,9 @@ const items = rows.map(r => {
     row: {
       drug_code: code, brand: r['ยี่ห้อในรูป'], company: r['บริษัท'] || null, sort: perCode[code],
       path: `${code}/${crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)}.jpg`,
-      source: `LINE OA ${r['วันที่บริษัทส่งใน LINE OA']}`, created_by: args.user,
+      // ช่องวันที่ขึ้นต้นด้วยข้อความ (เช่น "คลังถ่ายเอง 22/12/2569") = รูปไม่ได้มาจาก LINE OA ใช้ข้อความนั้นเป็นที่มา
+      source: /^\d/.test(r['วันที่บริษัทส่งใน LINE OA']) ? `LINE OA ${r['วันที่บริษัทส่งใน LINE OA']}` : r['วันที่บริษัทส่งใน LINE OA'],
+      created_by: args.user,
     },
   }
 })
