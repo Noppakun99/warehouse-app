@@ -50,11 +50,11 @@ const FORMS = {
   // รวมรายการจากใบ "ยา" 2 รุ่นที่หมุนเวียนอยู่ (19 + 22 รายการ) ตัดที่ไม่มีใครเบิก · จัดกลุ่มตามชนิด เรียงตัวอักษรในกลุ่ม
   // ยาตู้เย็น ER (Speeda/Td/ERIG) ไม่อยู่ในใบ — ใช้การ์ด Store ER
   // 22/12/2569 (user สั่ง): แทน 4 ตัวที่แทบไม่มีใครเบิก (H2O2 · Unison · Terramycin · Vaseline) ด้วยตัวที่เบิกบ่อยนอกใบ
-  //   + ต่อท้ายยาตัดออกจากบัญชีที่ยังมีของ (เบิกได้จนหมด — Master A "ตัดออก" U>0) · หมดแล้วเอาออกจากใบ
+  //   ไม่ใส่ยาตัดออกจากบัญชี — ใบนี้มีแต่ตัวที่หน่วยงานเบิกบ่อย
   drug: {
     title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา',
-    rowH: 16,
-    blank: 2,
+    rowH: 20,
+    blank: 5,
     items: [
       ['1460108', 'Chloramphenical1% ,5gm ,eyeoinment', 'หลอด', 'Apply'],
       ['89', 'ChlorhexidineGluconate 0.12g/100ml ,250ml', 'bott', 'Apply'],
@@ -81,17 +81,6 @@ const FORMS = {
       ['1000131', 'Ferrous Fumarate 200mg', '1000เม็ด', 'Tablet'],
       ['1000135', 'Folicacid 5mg', '1000เม็ด', 'Tablet'],
       ['S1460512', 'LubricantgelKyjell 5gm', 'ซอง', 'มิใช่ยา'],
-      ['1450009', 'Hydralazine 20mg (ยาตัดออกบัญชี)', '5amp', 'Injection'],
-      ['1000090', 'Dex-oph 4ml ,Eyedrop (ยาตัดออกบัญชี)', '12หลอด', 'Apply'],
-      ['1660111', 'Cefdinir 125mg/5ml ,30ml (ยาตัดออกบัญชี)', 'ขวด', 'Syrup'],
-      ['1660075', 'XUBIL ,90ml (ยาตัดออกบัญชี)', 'ขวด', 'Syrup'],
-      ['1000065', 'Chloroquinephosphate 250mg (ยาตัดออกบัญชี)', '1000เม็ด', 'Tablet'],
-      ['1460144', 'Diltiazem 30mg (ยาตัดออกบัญชี)', '100เม็ด', 'Tablet'],
-      ['1000146', 'Haloperidol 5mg ,Hadol5 (ยาตัดออกบัญชี)', '1000เม็ด', 'Tablet'],
-      ['1000164', 'Ketoconazole 200mg (ยาตัดออกบัญชี)', '250เม็ด', 'Tablet'],
-      ['1670077', 'Lamotrigine 50mg (ยาตัดออกบัญชี)', '30เม็ด', 'Tablet'],
-      ['1460058', 'Levonorgestrel 1.5mg ,postinor (ยาตัดออกบัญชี)', 'เม็ด', 'Tablet'],
-      ['1670081', 'Quetiapine 200mg (ยาตัดออกบัญชี)', '30เม็ด', 'Tablet'],
     ],
   },
   supply: {
@@ -144,7 +133,8 @@ const css = (rowH) => `
   /* หัวกระดาษตามแบบใบเบิกเดิม (แบบฟอร์มขอเบิกยา น้ำเกลือ เวชภัณฑ์มิใช่ยา.pdf — user เลือก 16/10/2569):
      ชื่อใบ + หน่วยงานกลาง · วันที่/เวลาบรรทัดเดียวชิดซ้าย · หัวข้อ 1./2./3. · ช่องเว้นกว้างคงที่ ไม่ห่อบรรทัด (ห่อ = วันที่เลื่อน) */
   h1 { font-size: 18px; font-weight: 700; text-align: center; }
-  .unit { text-align: center; font-size: 15px; font-weight: 700; margin: 2px 0 6px; }
+  .unit { text-align: center; font-size: 15px; font-weight: 700; margin: 14px 0 10px; }
+  .unit .fl { height: 24px; }
   .row { display: flex; justify-content: space-between; align-items: center; white-space: nowrap; margin-bottom: 4px; }
   .sec { font-weight: 700; font-size: 14px; margin: 4px 0 2px; }
   .ref { border: 2px solid #000; padding: 3px 8px; font-size: 12.5px; font-weight: 700; }
