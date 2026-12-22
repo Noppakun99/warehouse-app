@@ -8,7 +8,7 @@
 //   → คลังจัดแบบแย่ที่สุดไว้ให้: ทำใบเบิกแทนในแอป (ปุ่ม "สร้างใบเบิกแทนหน่วยงาน") ตามเรท + พิมพ์ใบรอ + user ส่งไลน์แจ้งให้มาเซ็นรับ
 //   ยังไม่ตัดยอดในชีทเบิกจนกว่าเจ้าหน้าที่จะมาเซ็นรับ · หน่วยงานส่งใบเองทีหลัง = ยกเลิกใบที่คลังทำแทน
 // "เบิกแล้ว" = แถวชีทเบิกที่นำเข้าแอปแล้ว (dispense_logs) + ใบออนไลน์ที่ยังไม่ลงชีท · รูปใบเบิกในโฟลเดอร์พักนับไม่ได้ (บอกจำนวนไฟล์แทน)
-// ตัวหลัก = เบิก ≥ CORE_MIN_WEEKS ใน RATE_WEEKS สัปดาห์ก่อนหน้า · จำนวนร่าง = มัธยฐานยอดต่อสัปดาห์ (สัปดาห์ที่เบิก) ปัดขึ้นเต็มลัง
+// ตัวหลัก = เบิก ≥ CORE_MIN_WEEKS ใน RATE_WEEKS สัปดาห์ก่อนหน้า · จำนวนร่าง = ยอดเฉลี่ยต่อสัปดาห์ (รวม RATE_WEEKS สัปดาห์ ÷ RATE_WEEKS) ปัดขึ้นเป็นจำนวนเต็ม ไม่ปัดเต็มลัง ยกเว้นเศษ ≥ ครึ่งลัง ปัดขึ้นเต็มลัง (user สั่ง 22/12/2569)
 import fs from 'fs'
 import path from 'path'
 import { loadEnv, log, die, parseArgs } from './_shared.mjs'
@@ -92,9 +92,14 @@ for (const dept of DEPTS) {
   const core = [...byCode.values()].filter(c => c.weeks.size >= CORE_MIN_WEEKS).map(c => {
     const typical = median([...c.weeks.values()])
     const s = stock.get(c.code) || { avail: 0, caseSize: 0 }
-    const draft = s.caseSize > 1 ? Math.ceil(typical / s.caseSize) * s.caseSize : Math.ceil(typical)
     const total = [...c.weeks.values()].reduce((a, b) => a + b, 0)
-    return { code: c.code, name: c.name, unit: c.unit, weeksWith: c.weeks.size, perWeek: Math.round(total / RATE_WEEKS * 10) / 10,
+    const perWeek = Math.round(total / RATE_WEEKS * 10) / 10
+    // user สั่ง 22/12/2569: จ่ายตามเรทที่เบิก (เฉลี่ยต่อสัปดาห์) ไม่ปัดเต็มลัง — ยกเว้นเศษเกินครึ่งลัง ปัดขึ้นเต็มลังได้
+    // (เช่น D-5-S 1000ml เรท 6 ขวด → 1 ลัง 10 ขวด) · ตัวที่ไม่ค่อยเบิกไม่เข้าเกณฑ์ตัวหลักอยู่แล้ว
+    const rate = Math.ceil(perWeek)
+    const cs = s.caseSize
+    const draft = cs > 1 && rate % cs >= cs / 2 ? Math.ceil(rate / cs) * cs : rate
+    return { code: c.code, name: c.name, unit: c.unit, weeksWith: c.weeks.size, perWeek,
       typical, draft, caseSize: s.caseSize, avail: s.avail, enough: s.avail >= draft, covered: covered.has(c.code) }
   }).sort((a, b) => b.weeksWith - a.weeksWith || b.perWeek - a.perWeek)
 
@@ -122,7 +127,7 @@ if (A.has('--json')) {
   console.log(JSON.stringify(result))
 } else {
   log(`น้ำเกลือ IPD/ER สัปดาห์ ${be(weekFrom)}–${be(weekTo)} · วันนี้ ${be(today)} · วันทำการสุดท้าย ${lastWorkday ? be(lastWorkday) : '-'}${isLastWorkday ? ' (วันนี้)' : ''}`)
-  log(`เรทจาก ${RATE_WEEKS} สัปดาห์ก่อน (ตั้งแต่ ${be(rateFrom)}) · ตัวหลัก = เบิก ≥ ${CORE_MIN_WEEKS} สัปดาห์ · ร่าง = มัธยฐานยอดต่อสัปดาห์ ปัดขึ้นเต็มลัง`)
+  log(`เรทจาก ${RATE_WEEKS} สัปดาห์ก่อน (ตั้งแต่ ${be(rateFrom)}) · ตัวหลัก = เบิก ≥ ${CORE_MIN_WEEKS} สัปดาห์ · ร่าง = เฉลี่ยต่อสัปดาห์ ปัดเป็นจำนวนเต็ม (เศษ ≥ ครึ่งลัง ปัดเต็มลัง)`)
   if (inboxFiles) log(`⚠ โฟลเดอร์พัก ใบเบิกยา\\ มี ${inboxFiles} ไฟล์ยังไม่ลง — ดูก่อนว่าเป็นใบ IPD/ER ไหม (สคริปต์นับไม่ได้)`)
   for (const d of result.depts) {
     log('')

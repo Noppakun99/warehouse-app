@@ -54,7 +54,7 @@ tpu_by_code = collections.defaultdict(list)
 for (c, comp), t in tpu.items():
     tpu_by_code[c].append(t)
 
-# ---- GPU: TPU_GPUID.xlsx (รหัส+บริษัท) → DrugList ที่ส่ง DMSIC (รหัส) ----
+# ---- GPU: ฐานข้อมูลส่วนกลางคลังยา.xlsx (รหัส+บริษัท) → DrugList ที่ส่ง DMSIC (รหัส) ----
 gpu_cc, gpu_c = {}, {}
 ws = openpyxl.load_workbook(S + 'tpu_ro.xlsx', read_only=True, data_only=True)['GPU_TPU']
 hdr = None
@@ -146,7 +146,7 @@ lines = [
     ('• รายการ = รหัสยาใน Master ที่ผลการพิจารณา "คงไว้" (ไม่รวมยาตัดออกจากบัญชี และเวชภัณฑ์มิใช่ยา)', False),
     ('• hospcode = รหัสยาของโรงพยาบาล (รหัส HosXP)', False),
     ('• หน่วยบรรจุ · ราคาต่อหน่วย · บริษัท = จากการซื้อครั้งล่าสุดของรหัสนั้น (ราคาต่อ 1 หน่วยบรรจุ รวม VAT ตามบิล)', False),
-    ('• TPUID = ตาราง TPU ในแอป (รหัสยา + บริษัท) · GPUID = ไฟล์ TPU_GPUID.xlsx หรือแฟ้ม DrugList ที่ส่ง DMSIC งวด ต.ค.69', False),
+    ('• TPUID = ตาราง TPU ในแอป (รหัสยา + บริษัท) · GPUID = ไฟล์ ฐานข้อมูลส่วนกลางคลังยา.xlsx หรือแฟ้ม DrugList ที่ส่ง DMSIC งวด ต.ค.69', False),
     ('• คอลัมน์พื้นเทา (H เป็นต้นไป) เป็นข้อมูลเสริม ตัดออกได้ก่อนส่ง', False),
     ('• ยาที่มีหลายบริษัทยังมีของ ระบุบริษัทอื่นในหมายเหตุ', False),
     ('• รหัส 1–3 หลัก = รหัสชั่วคราวของคลัง (ยาสนับสนุน/นอกบัญชี) ยังไม่มีรหัส HosXP', False),

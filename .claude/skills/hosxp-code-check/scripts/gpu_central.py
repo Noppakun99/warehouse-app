@@ -1,11 +1,11 @@
-"""GPUID จาก HosXP → ไฟล์ส่วนกลาง TPU_GPUID.xlsx — อ่านอย่างเดียว เขียนแค่ CSV แผนในโฟลเดอร์งาน
+"""GPUID จาก HosXP → ไฟล์ส่วนกลาง ฐานข้อมูลส่วนกลางคลังยา.xlsx — อ่านอย่างเดียว เขียนแค่ CSV แผนในโฟลเดอร์งาน
 
     python -X utf8 gpu_central.py --work <โฟลเดอร์งาน> [--hx hx_เก่า.csv,hx_ใหม่.csv]
 
 ไฟล์ที่ต้องมีใน --work (เตรียมตาม SKILL.md §ดึง GPU):
   gpu.csv · gpu2tpu.csv   — TMT Concept GPU + Relationship GPUtoTPU (แปลงจาก .xls ด้วย xls2csv.mjs)
   hx_*.csv                — บัญชีเวชภัณฑ์ HosXP (แปลงจาก .xls) · --hx เรียงเก่า→ใหม่ ตัวหลังทับตัวหน้า
-  tpu_ro.xlsx             — สำเนา Desktop\\ยอดคงคลัง\\TPU_GPUID.xlsx
+  tpu_ro.xlsx             — สำเนา Desktop\\ยอดคงคลัง\\ฐานข้อมูลส่วนกลางคลังยา.xlsx
   stock_ro.xlsm           — สำเนา OneDrive\\ยอดคลังยา_69.xlsm
 อ่านตรง: รายงาน5แฟ้ม_DMSIC\\_TPU_ตรวจ.csv (ผล seed-tpu — TPU ที่ชนะต่อ รหัส+บริษัท)
 

@@ -1,4 +1,4 @@
-# gpu_write.ps1 - write GPUID plan (gpu_write.csv from gpu_central.py) into a COPY of TPU_GPUID.xlsx
+# gpu_write.ps1 - write GPUID plan (gpu_write.csv from gpu_central.py) into a COPY of the central drug file (Desktop\yod-kongkhlang\<central>.xlsx, renamed from TPU_GPUID.xlsx 22/12/2569)
 #   powershell -NoProfile -ExecutionPolicy Bypass -File gpu_write.ps1 -In <orig copy.xlsx> -Csv <gpu_write.csv> -Out <work.xlsx>
 # ASCII-only on purpose (PowerShell 5.1 + Thai). Paths should be ASCII (scratchpad).
 # op=set : row/code/company -> write J (GPUID) + evidence column

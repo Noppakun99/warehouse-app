@@ -6,7 +6,7 @@
 แหล่ง (เรียงความน่าเชื่อจากมากไปน้อย — ขัดกันเลือกตัวบนแต่ติดธง):
   0 เอกสาร  — _ทะเบียนหลักฐานTPU_รายบิล.csv คอลัมน์ "TPU ที่ยืนยันจากรูป" (ตาดูรูปบิล 11/12/2569) — ชนะเหมือนคอลัมน์ N ข้างล่าง
   1 บิล     — หมายเหตุ "TPU <เลข>" ใน Desktop\\บิลยา_ตรวจรับ\\_ดัชนีบิล.csv (เริ่มจด 16/11/2569)
-  2 user    — Desktop\\ยอดคงคลัง\\TPU_GPUID.xlsx (user ลงเอง)
+  2 user    — Desktop\\ยอดคงคลัง\\ฐานข้อมูลส่วนกลางคลังยา.xlsx (user ลงเอง)
              แถวที่มีคอลัมน์ N "หลักฐาน TPU" = ยืนยันจากเอกสารจริง (บิล/COA/ใบเสนอราคา/รูปตรวจรับ — 04/12/2569)
              → ชนะทุกแหล่งแม้ check() ติดธงชื่อ (ชื่อยา Master เป็นชื่อการค้าเช่น Hista-oph) · ไม่ติดธงแหล่งขัดกัน
   3 ส่งแล้ว — ไฟล์ INVENTORY ที่เคยส่ง (8.4 · 23.4 · 30.4 · 15.6 · 13.8.69)
@@ -31,7 +31,7 @@ DESK = os.path.join(HOME, 'Desktop', 'ยอดคงคลัง')
 BOW = os.path.join(DESK, 'พี่โบว์')
 LIVE = os.path.join(HOME, 'OneDrive', 'ยอดคลังยา_69.xlsm')
 BILL_INDEX = os.path.join(HOME, 'Desktop', 'บิลยา_ตรวจรับ', '_ดัชนีบิล.csv')
-USER_FILE = os.path.join(DESK, 'TPU_GPUID.xlsx')
+USER_FILE = os.path.join(DESK, 'ฐานข้อมูลส่วนกลางคลังยา.xlsx')
 TMT_FILE = os.path.join(DESK, 'ใช้', 'ใช้69', 'รายงาน5แฟ้ม', 'Inventory_5แฟ้ม.xlsx')
 SENT_FILES = [  # (ไฟล์, ป้าย) — เก่า → ใหม่ (ใหม่ทับเก่าในแหล่งเดียวกัน)
     (os.path.join(BOW, 'Inventory_8.4.69.xlsx'), 'ส่ง 8.4.69'),
@@ -46,7 +46,7 @@ CODE_CHANGES = os.path.join(DESK, 'HosXP', '_ทะเบียนเปลี�
 OUT_DIR = os.path.join(DESK, 'รายงาน5แฟ้ม_DMSIC')
 PUR_FILE = os.path.join(OUT_DIR, 'Drug purchase report FY2569-2570.xlsx')
 TAX_EVIDENCE = os.path.join(OUT_DIR, '_เลขภาษี_หลักฐาน.csv')  # บริษัท,เลขภาษี,หลักฐาน — อ่านจากหัวบิล/ใบเสนอราคา
-# ตาดูรูปบิลทีละใบ (11/12/2569) — คอลัมน์ 'TPU ที่ยืนยันจากรูป' = เลขที่บิลพิมพ์ ถือเป็นเอกสารจริงเหมือนคอลัมน์ N ของ TPU_GPUID.xlsx
+# ตาดูรูปบิลทีละใบ (11/12/2569) — คอลัมน์ 'TPU ที่ยืนยันจากรูป' = เลขที่บิลพิมพ์ ถือเป็นเอกสารจริงเหมือนคอลัมน์ N ของ ฐานข้อมูลส่วนกลางคลังยา.xlsx
 BILL_REGISTER = os.path.join(OUT_DIR, '_ทะเบียนหลักฐานTPU_รายบิล.csv')
 HCODE = re.compile(r'[A-Z]{2}\d{7}')  # รหัสหน่วยบริการ 9 หลักใหม่ = VENDOR_TAX_ID ของ รพ./สสจ. (แม่แบบ DMSIC)
 MASTER_SHEETS = ['Master', 'Master_พ.ย.69', 'Master_ต.ค.69', 'Master_ก.ย.69']
@@ -309,7 +309,7 @@ def collect():
             t = tpu_of(r[idx]) if len(r) > idx else ''
             if t:
                 ev = txt(r[13]) if len(r) > 13 else ''
-                cand[(code, company_of(r[8]))].append((t, 'เอกสาร', f'TPU_GPUID.xlsx เอกสาร: {ev}') if ev else (t, 'user', 'TPU_GPUID.xlsx'))
+                cand[(code, company_of(r[8]))].append((t, 'เอกสาร', f'ฐานข้อมูลส่วนกลางคลังยา.xlsx เอกสาร: {ev}') if ev else (t, 'user', 'ฐานข้อมูลส่วนกลางคลังยา.xlsx'))
                 break
 
     with open(CODE_CHANGES, encoding='utf-8-sig', newline='') as f:
