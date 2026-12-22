@@ -765,7 +765,8 @@ else:
         miss = ' '.join(c['code'] for c in d['missing'])
         if not d['requisitioned'] and sal['isLastWorkday']:
             bad(f"{d['dept']} สัปดาห์นี้ยังไม่มีใบเบิกน้ำเกลือ วันนี้วันทำการสุดท้าย → ทำใบเบิกแทน {len(d['core'])} รายการตามเรท"
-                ' + พิมพ์รอ + ส่งไลน์กลุ่มเบิก · ร่าง: node scripts/saline-weekly.mjs')
+                ' + พิมพ์รอ + ส่งไลน์กลุ่มเบิก · ก่อนรันร่าง เช็คไลน์กลุ่มเบิก (read_line.py --group เบิก)'
+                ' + ใบเบิกที่จัดเบิกไว้แล้วแต่ยังไม่เข้าแอป · ร่าง: node scripts/saline-weekly.mjs')
         elif not d['requisitioned']:
             print(f"  … {d['dept']} สัปดาห์นี้ยังไม่มีใบเบิกน้ำเกลือ — ถึง {be(datetime.date.fromisoformat(last)) if last else '-'} ยังไม่มา = คลังจัดแทน")
         elif d['missing']:
