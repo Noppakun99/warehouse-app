@@ -20,6 +20,7 @@ from bill_handover import arg  # noqa: E402
 
 HISTORY = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\RSI\ตรวจรับ_backtest.csv'
 REPORT = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\RSI\ตรวจรับ_backtest_ล่าสุด.txt'
+TRIED = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\RSI\ตรวจรับ_ลองแล้ว.md'   # เหตุผลว่าลองอะไรแล้วได้/ไม่ได้ — อ่านก่อนแก้ จดหลังรัน (22/12/2569)
 NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_[^_]+_([^_]+)_([^_]+)_รูปตรวจรับ(\d*)$')   # แบบปัจจุบัน 5 ส่วน (label ห้ามมี _)
 COLS = ['วันที่รับ', 'เลขที่บิล', 'บริษัท', 'รหัส', 'รายการยา', 'Lot', 'Exp', 'จำนวน', 'หน่วย', 'ประเภท', 'เอกสาร']
 
@@ -208,10 +209,11 @@ def main():
     if best is None:
         print('\nบันทึกคะแนนแรก →', HISTORY)
     elif score < best:
-        print(f'\n⛔ แย่กว่าครั้งที่ดีที่สุด {best} → ทิ้งการแก้ครั้งนี้')
+        print(f'\n⛔ แย่กว่าครั้งที่ดีที่สุด {best} → ทิ้งการแก้ครั้งนี้ แล้วจดลงหมวด ❌ ใน {TRIED}')
         return 1
     else:
         print(f'\n{"ดีขึ้น" if score > best else "เท่าเดิม"} (ดีสุดเดิม รอบผ่าน {best[0]} · แถวตรง {best[1]} · กรอกเอง {-best[2]})')
+        print(f'รอบนี้แก้โค้ด หรือมีรอบไม่ผ่านใหม่ → จดเหตุผลลง {TRIED}')
     return 0
 
 
