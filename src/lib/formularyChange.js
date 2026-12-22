@@ -7,7 +7,7 @@
 //   (ข) ทะเบียน PTC — มติเข้าบัญชีที่ยังไม่มีของ/ยังไม่มีรหัส แสดงเสมอจนของมา
 // ยาตัดออก: ธงจริงอยู่ที่ Master คอลัมน์ A (inventory.receive_status มี 'ตัดออก') — ทะเบียนบอกแค่ว่ามีมติรองรับไหม
 
-import { stockTotalInMainUnit } from './drugProfile.js'
+import { stockTotalInMainUnit, unitLabel } from './drugProfile.js'
 import { addDaysYmd, fmtYmdBE } from './workQueue.js'
 
 export const NEW_DRUG_DAYS = [30, 90]
@@ -255,5 +255,48 @@ export function normalizeFormularyEntry(f = {}) {
   return {
     change_type: f.change_type, drug_code: normCode(f.drug_code) || null, drug_name: String(f.drug_name || '').trim(),
     ptc_date: f.ptc_date, ptc_ref: t(f.ptc_ref), note: t(f.note),
+  }
+}
+
+// ── ส่งออก Excel/PDF ของโมดอลยาเข้าใหม่/ตัดออก/ทะเบียน (formularyExport.js) — ป้ายสถานะชุดเดียวกับจอ (DashboardPanels rowHead)
+export const NEW_DRUG_STATUS_LABEL = { inspected: 'ตรวจรับแล้ว', pending: 'รอตรวจรับ', noStock: 'มติแล้ว รอของ', noCode: 'มติแล้ว ยังไม่มีรหัส' }
+export const formularyOutStatus = (r) => (r.notFlagged ? 'Master ยังไม่ตั้งธง' : r.total > 0 ? 'ยังมีของ' : 'หมดแล้ว')
+
+const blank = (v) => (v == null || String(v).trim() === '' ? '' : v)
+const ptcText = (e) => (e ? [`${CHANGE_TYPE_LABEL[e.change_type] || ''} · ประชุม ${fmtYmdBE(e.ptc_date)}`, e.ptc_ref].filter(Boolean).join(' · ') : 'ไม่มีมติ')
+const lastRecv = (r) => (r.lastReceive && r.lastReceive !== r.firstReceive ? fmtYmdBE(r.lastReceive) : '')
+const priceUnitOf = (r) => (r.price == null ? '' : unitLabel(r.priceUnit || r.unit))
+
+// [หัว, ความกว้าง Excel, ชนิด (num = ตัวเลขชิดขวา · money = ทศนิยม 2), ค่า]
+const EXPORT_COLS = {
+  newDrug: [
+    ['รหัสยา', 10, '', r => blank(r.code)], ['ชื่อยา', 40, '', r => r.name], ['ที่มา', 16, '', r => (r.types || []).join(' · ')],
+    ['รับครั้งแรก', 12, '', r => blank(r.firstReceive && fmtYmdBE(r.firstReceive))], ['รับล่าสุด', 12, '', lastRecv],
+    ['ตรวจรับแล้ว', 11, 'num', r => r.inspectedQty || ''], ['รอตรวจรับ', 10, 'num', r => r.pendingQty || ''],
+    ['คงเหลือ', 10, 'num', r => blank(r.total)], ['หน่วย', 16, '', r => unitLabel(r.unit)], ['บริษัท', 32, '', r => blank(r.supplier)],
+    ['ราคา/หน่วย', 11, 'money', r => blank(r.price)], ['สถานะ', 18, '', r => NEW_DRUG_STATUS_LABEL[r.status] || ''], ['มติ PTC', 36, '', r => ptcText(r.ptc)],
+  ],
+  formularyOut: [
+    ['รหัสยา', 10, '', r => blank(r.code)], ['ชื่อยา', 40, '', r => r.name],
+    ['รับครั้งแรก', 12, '', r => blank(r.firstReceive && fmtYmdBE(r.firstReceive))], ['รับล่าสุด', 12, '', lastRecv],
+    ['คงเหลือ', 10, 'num', r => blank(r.total)], ['หน่วย', 16, '', r => unitLabel(r.unit)], ['Lot ที่มีของ', 10, 'num', r => r.lots || ''],
+    ['บริษัท', 32, '', r => blank(r.supplier)], ['ราคา/หน่วย', 11, 'money', r => blank(r.price)], ['ราคาต่อ', 12, '', priceUnitOf],
+    ['สถานะ', 18, '', formularyOutStatus], ['มติ PTC', 36, '', r => ptcText(r.ptc)],
+  ],
+  ptcRegister: [
+    ['วันที่ประชุม', 12, '', r => fmtYmdBE(r.ptc_date)], ['ประเภทมติ', 10, '', r => CHANGE_TYPE_LABEL[r.change_type] || ''],
+    ['รหัสยา', 10, '', r => blank(r.drug_code)], ['ชื่อยาตามเอกสาร', 40, '', r => r.drug_name], ['อ้างอิง', 20, '', r => blank(r.ptc_ref)],
+    ['หมายเหตุ', 48, '', r => blank(r.note)],
+  ],
+}
+
+/** แถวที่แสดงในแท็บ → ตารางส่งออก { headers, rows (ค่าดิบ ตัวเลขเป็นตัวเลข), cols (ความกว้าง Excel), kinds } — ลำดับนำหน้าทุกแถว */
+export function formularyExportTable(tab, list = []) {
+  const defs = EXPORT_COLS[tab] || []
+  return {
+    headers: ['ลำดับ', ...defs.map(d => d[0])],
+    cols: [6, ...defs.map(d => d[1])],
+    kinds: ['num', ...defs.map(d => d[2])],
+    rows: list.map((r, i) => [i + 1, ...defs.map(d => d[3](r))]),
   }
 }

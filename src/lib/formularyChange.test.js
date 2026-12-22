@@ -7,6 +7,7 @@ import {
   buildNewDrugs, countReceivedNew, buildNewDrugLine, buildFormularyOut, sortRegistry,
   validateFormularyEntry, normalizeFormularyEntry, windowFromYmd, ptcByCode, receiveSummary,
   countNewDrugFilters, summarizeNewDrugDispense,
+  formularyExportTable, formularyOutStatus, NEW_DRUG_STATUS_LABEL,
 } from './formularyChange.js'
 
 let pass = 0, fail = 0
@@ -207,6 +208,43 @@ section('ตัวกรองยาเข้าใหม่ + สรุปเ�
   assertDeep(s.rows.map(r => r.id), [1, 2, 3, 4], 'เรียงตามวันเบิก')
   assertDeep([s.count, s.total], [2, 100], 'ไม่นับ บันทึกเท่านั้น และ qty 0')
   assertDeep(s.byDept, [{ dept: 'ศบส.1', qty: 100, times: 2 }], 'รวมต่อหน่วยงาน')
+}
+
+section('ส่งออก Excel/PDF (ตารางชุดเดียวกับจอ)')
+{
+  const nd = [
+    { code: '1580013', name: 'Vancomycin 500mg', unit: 'vial', firstReceive: '2026-12-18', lastReceive: '2026-12-18', supplier: 'ภิญโญ', price: 39,
+      total: 60, types: ['การซื้อ'], inspectedQty: 0, pendingQty: 60, ptc: null, status: 'pending' },
+    { code: '108', name: 'Tenecteplase', unit: 'vial', firstReceive: '2026-12-03', lastReceive: '2026-12-10', supplier: 'รพ.ปทุมธานี', price: 29211,
+      total: 0, types: ['การสนับสนุน'], inspectedQty: 2, pendingQty: 0, ptc: { change_type: 'in', ptc_date: '2026-10-09', ptc_ref: 'PTC 1/2570' }, status: 'inspected' },
+    { code: '', name: 'ยามติรอรหัส', unit: '', firstReceive: null, lastReceive: null, supplier: '', price: null, total: null, types: [],
+      inspectedQty: 0, pendingQty: 0, ptc: { change_type: 'in', ptc_date: '2026-10-09' }, status: 'noCode' },
+  ]
+  const t = formularyExportTable('newDrug', nd)
+  assertDeep(t.headers.slice(0, 4), ['ลำดับ', 'รหัสยา', 'ชื่อยา', 'ที่มา'], 'หัวยาเข้าใหม่')
+  const col = (name) => t.headers.indexOf(name)
+  assertDeep(t.rows.map(r => r[col('สถานะ')]), ['รอตรวจรับ', 'ตรวจรับแล้ว', 'มติแล้ว ยังไม่มีรหัส'], 'สถานะ = ป้ายบนจอ')
+  assertDeep(t.rows.map(r => r[col('รับล่าสุด')]), ['', '10/12/2569', ''], 'รับล่าสุดว่างเมื่อเท่ารับครั้งแรก/ไม่มีวันรับ')
+  assertDeep(t.rows.map(r => r[col('ราคา/หน่วย')]), [39, 29211, ''], 'ราคาเป็นตัวเลข')
+  assertDeep(t.rows.map(r => r[col('มติ PTC')]), ['ไม่มีมติ', 'เข้าบัญชี · ประชุม 09/10/2569 · PTC 1/2570', 'เข้าบัญชี · ประชุม 09/10/2569'], 'มติ PTC')
+  assertDeep(t.rows.map(r => r[0]), [1, 2, 3], 'ลำดับ')
+  assertEq(t.cols.length, t.headers.length, 'ความกว้างครบทุกคอลัมน์')
+
+  const out = formularyExportTable('formularyOut', [
+    { code: '1000055', name: 'Carvedilol', unit: '100เม็ด', total: 12.5, lots: 2, firstReceive: '2025-10-01', lastReceive: '2026-05-01',
+      supplier: 'อภ.', price: 1.2, priceUnit: 'เม็ด', ptc: null, notFlagged: false },
+    { code: '1590035', name: 'ยามติแต่ไม่ตั้งธง', unit: '', total: null, lots: 0, firstReceive: null, lastReceive: null, supplier: '', price: null, priceUnit: '', ptc: { change_type: 'out', ptc_date: '2026-10-09' }, notFlagged: true },
+  ])
+  const oc = (name) => out.headers.indexOf(name)
+  assertDeep(out.rows.map(r => r[oc('สถานะ')]), ['ยังมีของ', 'Master ยังไม่ตั้งธง'], 'สถานะตัดออก')
+  assertDeep(out.rows.map(r => [r[oc('คงเหลือ')], r[oc('หน่วย')], r[oc('ราคาต่อ')]]), [[12.5, 'กล่อง (100 เม็ด)', 'เม็ด'], ['', '', '']], 'คงเหลือ/หน่วย/หน่วยราคา')
+  assertEq(formularyOutStatus({ total: 0 }), 'หมดแล้ว', 'หมดแล้ว')
+
+  const reg = formularyExportTable('ptcRegister', [{ change_type: 'out', ptc_date: '2026-10-09', drug_code: '1590035', drug_name: 'X', ptc_ref: null, note: 'ใช้ Y แทน' }])
+  assertDeep(reg.headers, ['ลำดับ', 'วันที่ประชุม', 'ประเภทมติ', 'รหัสยา', 'ชื่อยาตามเอกสาร', 'อ้างอิง', 'หมายเหตุ'], 'หัวทะเบียน ไม่มีคอลัมน์จัดการ')
+  assertDeep(reg.rows[0], [1, '09/10/2569', 'ตัดออก', '1590035', 'X', '', 'ใช้ Y แทน'], 'แถวทะเบียน')
+  assertDeep(formularyExportTable('newDrug', []).rows, [], 'ไม่มีแถว')
+  assertDeep(NEW_DRUG_STATUS_LABEL.noStock, 'มติแล้ว รอของ', 'ป้ายรอของ')
 }
 
 console.log('\n' + '─'.repeat(50))
