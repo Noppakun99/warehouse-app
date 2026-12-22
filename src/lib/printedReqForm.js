@@ -11,7 +11,7 @@
 import { openPrintView } from './openPrintView';
 
 const HOSPITAL_NAME = 'โรงพยาบาลประชาธิปัตย์';
-const REVISION = '21/12/2569';
+const REVISION = '22/12/2569';
 
 // items: [HosxpCode, รายการ, หน่วยนับ, ชนิด?] — ลำดับ "ที่" = ตำแหน่งในลิสต์ · ใบที่มี ชนิด แสดงคอลัมน์ชนิด
 const FORMS = {
@@ -49,28 +49,31 @@ const FORMS = {
   },
   // รวมรายการจากใบ "ยา" 2 รุ่นที่หมุนเวียนอยู่ (19 + 22 รายการ) ตัดที่ไม่มีใครเบิก · จัดกลุ่มตามชนิด เรียงตัวอักษรในกลุ่ม
   // ยาตู้เย็น ER (Speeda/Td/ERIG) ไม่อยู่ในใบ — ใช้การ์ด Store ER
+  // 22/12/2569 (user สั่ง): แทน 4 ตัวที่แทบไม่มีใครเบิก (H2O2 · Unison · Terramycin · Vaseline) ด้วยตัวที่เบิกบ่อยนอกใบ
+  //   + ต่อท้ายยาตัดออกจากบัญชีที่ยังมีของ (เบิกได้จนหมด — Master A "ตัดออก" U>0) · หมดแล้วเอาออกจากใบ
   drug: {
     title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา',
-    rowH: 20,
-    blank: 5,
+    rowH: 16,
+    blank: 2,
     items: [
+      ['1460108', 'Chloramphenical1% ,5gm ,eyeoinment', 'หลอด', 'Apply'],
       ['89', 'ChlorhexidineGluconate 0.12g/100ml ,250ml', 'bott', 'Apply'],
       ['1520002', 'Ethylalcohol70% ,450ml', 'bott', 'Apply'],
-      ['1000151', 'Hydrogenperoxide', '450ml', 'Apply'],
+      ['1650003', 'Ethylalcohol 95% 450ml', 'bott', 'Apply'],
       ['1501141', 'Povidone-iodine 450ml', '450ml', 'Apply'],
       ['1630054', 'Povidone-iodinegargle', '30ml', 'Apply'],
       ['1510302', 'Povidone-iodineoint 50gm', '50gm', 'Apply'],
       ['1440314', 'SilverSulfadiazine 500gm', 'bott', 'Apply'],
-      ['1600012', 'SodiumSulfateenemaUnison 133ml', '500กรัม', 'Apply'],
-      ['1570027', 'Terramycineyeointment 3.5gm', 'หลอด', 'Apply'],
       ['1000296', 'Tetracaine 0.5% ,eyedrop ,15ml', 'ขวด', 'Apply'],
       ['1670031', 'BudesonidenebuliserPulmicort 2ml/unit', '20neb', 'Inhaler'],
       ['1460508', 'Ipratropium/Fenoteral Forte sol teva er ,berodualER', '21neb', 'Inhaler'],
       ['1690070', 'SalbutamolSulfate 0.5%w/v(5mg/ml) ,20ml', 'ขวด', 'Inhaler'],
+      ['1590008', 'Etonogestrel 68mg ,Implanon', 'amp', 'Injection'],
       ['1000168', 'LidocaineHCL 1% 20ml', 'vial', 'Injection'],
       ['1000169', 'LidocaineHCL 2% ,50ml', 'vial', 'Injection'],
       ['1530007', 'Medroxyprogesteroneacetate 150mg/3ml ,DepoM', 'vial', 'Injection'],
       ['1460026', 'Mixtard 70/30 10ml', 'vial', 'Injection'],
+      ['1690034', 'IsophaneInsulin(NPH) ,10ml', 'vial', 'Injection'],
       ['1690040', 'Regular Insulin 100 IU/1ml ,10ml ,RI', 'vial', 'Injection'],
       ['1460159', 'FerrousFumarate (Fe15mg/0.6ml) ,15ml', 'ขวด', 'Syrup'],
       ['1680032', 'PotassiumChlorideElixir 500mg(6.67meq)/5ml ,30ml', 'ขวด', 'Syrup'],
@@ -78,7 +81,17 @@ const FORMS = {
       ['1000131', 'Ferrous Fumarate 200mg', '1000เม็ด', 'Tablet'],
       ['1000135', 'Folicacid 5mg', '1000เม็ด', 'Tablet'],
       ['S1460512', 'LubricantgelKyjell 5gm', 'ซอง', 'มิใช่ยา'],
-      ['1460267', 'ParraffinWhiteSoft ,Vasaline ,450gm', 'ขวด', 'มิใช่ยา'],
+      ['1450009', 'Hydralazine 20mg (ยาตัดออกบัญชี)', '5amp', 'Injection'],
+      ['1000090', 'Dex-oph 4ml ,Eyedrop (ยาตัดออกบัญชี)', '12หลอด', 'Apply'],
+      ['1660111', 'Cefdinir 125mg/5ml ,30ml (ยาตัดออกบัญชี)', 'ขวด', 'Syrup'],
+      ['1660075', 'XUBIL ,90ml (ยาตัดออกบัญชี)', 'ขวด', 'Syrup'],
+      ['1000065', 'Chloroquinephosphate 250mg (ยาตัดออกบัญชี)', '1000เม็ด', 'Tablet'],
+      ['1460144', 'Diltiazem 30mg (ยาตัดออกบัญชี)', '100เม็ด', 'Tablet'],
+      ['1000146', 'Haloperidol 5mg ,Hadol5 (ยาตัดออกบัญชี)', '1000เม็ด', 'Tablet'],
+      ['1000164', 'Ketoconazole 200mg (ยาตัดออกบัญชี)', '250เม็ด', 'Tablet'],
+      ['1670077', 'Lamotrigine 50mg (ยาตัดออกบัญชี)', '30เม็ด', 'Tablet'],
+      ['1460058', 'Levonorgestrel 1.5mg ,postinor (ยาตัดออกบัญชี)', 'เม็ด', 'Tablet'],
+      ['1670081', 'Quetiapine 200mg (ยาตัดออกบัญชี)', '30เม็ด', 'Tablet'],
     ],
   },
   supply: {
