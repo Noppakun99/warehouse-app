@@ -284,10 +284,8 @@ def bill_block(n, po, bill, rows, p):
     if hn:
         lines.append(f'   ({hn})')
     lf = last_follow.get(po) or next((last_follow[c] for (c, _) in items if c in last_follow), '')
-    if lf:
-        lines.append(f'   (ทวงแล้ว {lf})')
     late =wd is None or wd > INSPECT_LIMIT or not p['ผล'].startswith(('ตรงกัน', 'รอยามาส่ง'))
-    return urgent, late, '\n'.join(lines)
+    return urgent, late, '\n'.join(lines), lf
 
 
 OPEN = {'ชมพู่': 'แจ้งมีรายการตรวจรับตามรายการยาดังนี้ครับ',
@@ -301,41 +299,50 @@ ASK = {'ชมพู่': 'รบกวนตรวจรับรายกา�
 
 
 def message(who, blocks):
-    urg = [b for u, b in blocks if u]
-    norm = [b for u, b in blocks if not u]
+    """blocks = (ด่วน, ข้อความ, ทวงแล้ว) → (ข้อความที่ส่ง, [(ข้อ, บรรทัดแรก, ทวงแล้ว)])
+    "ทวงแล้ว" เป็นเตือนสำหรับ user เท่านั้น ห้ามอยู่ในข้อความที่ส่ง (user สั่ง 22/12/2569) → คืนแยกไปพิมพ์นอกข้อความ"""
+    urg = [(b, lf) for u, b, lf in blocks if u]
+    norm = [(b, lf) for u, b, lf in blocks if not u]
     if not blocks:
-        return None
+        return None, []
+    followed = []
     out = [f'{who} ครับ {OPEN[who]}', f'(สถานะในระบบจัดซื้อ {dm(po_saved)} {po_saved:%H:%M} · คลัง {dm(saved)} {saved:%H:%M})']
     i = 1
     for title, lst in (('【ด่วน】', urg), ('【ตามปกติ】', norm)):
         if lst:
             out.append('')
             out.append(title)
-            for b in lst:
+            for b, lf in lst:
                 out.append(re.sub(r'^\d+\.', f'{i}.', b))
+                if lf:
+                    first = re.sub(r'^\d+\.\s*', '', b.split('\n')[0])
+                    po = re.search(r'PO \d+\.\d+/\d+', b)
+                    label = po.group(0) if first.startswith('PO') else first[:45] + (f' ({po.group(0)})' if po else '')
+                    followed.append((i, label, lf))
                 i += 1
     out += ['', ASK[who]]
-    return '\n'.join(out)
+    return '\n'.join(out), followed
 
 
-msgs, in_window = {}, {}
+msgs, in_window, followed = {}, {}, {}
 for who in ('ชมพู่', 'พี่โก้'):
     blocks, n_ok = [], 0
     for (w, po, bill), rows in sorted(groups.items(), key=lambda kv: kv[0][1]):
         if w == who:
-            urgent, late, text = bill_block(0, po, bill, rows, gpo[(w, po, bill)])
+            urgent, late, text, lf = bill_block(0, po, bill, rows, gpo[(w, po, bill)])
             if urgent or late or a.all:      # ตามปกติ = เกิน INSPECT_LIMIT วันทำการ — ยังอยู่ในกำหนดไม่ทวง (--all ดูทั้งหมด)
-                blocks.append((urgent, text))
+                blocks.append((urgent, text, lf))
             else:
                 n_ok += 1
-    msgs[who], in_window[who] = message(who, blocks), n_ok
+    (msgs[who], followed[who]), in_window[who] = message(who, blocks), n_ok
 
 # พี่โก้: PO ที่ระบบไม่ตรงบิล (ยอดเกิน/ขาด) แต่ของไม่ได้รอตรวจรับในคลังแล้ว
-extra = []
+extra, extra_followed = [], []
 for p in po_rows:
     if p['ผล'].startswith('ยอดบิล') and not any(k[1] == p['เลขที่PO'] for k in groups):
         lf = last_follow.get(p['เลขที่PO'], '')
-        extra.append(f'- {p["เลขที่PO"]} บิล {p["บิล(ชีท)"]}: {p["ผล"]} · ระบบขึ้น "{p["สถานะในระบบ"]}"' + (f' (ทวงแล้ว {lf})' if lf else ''))
+        (extra_followed if lf else extra).append(f'- {p["เลขที่PO"]} บิล {p["บิล(ชีท)"]}: {p["ผล"]} · ระบบขึ้น "{p["สถานะในระบบ"]}"'
+                                                 + (f' ← ทวงแล้ว {lf}' if lf else ''))
 
 # พี่โบว์: PO รอยามาส่ง (ใช้ตัวจับคู่ชื่อ↔รหัสของ pr.py) — รูปแบบราย PO (user สั่ง 01/12/2569):
 #   "PO … มูลค่ารวม … บาท · มียาทั้งหมด N รายการ · มาส่งแล้ว X รายการ (…) · ยังไม่มา Y รายการ" + ยาที่ยังไม่มา จำนวน x ขนาดบรรจุ (มูลค่า)
@@ -449,11 +456,8 @@ for p in sorted(pos, key=lambda p: po_paper.get(p['เลขที่PO'], p['is
     hn = note_for(p['เลขที่PO'], *codes)
     if hn:
         lines.append(f'   ({hn})')
-    lf = last_follow.get(p['เลขที่PO'], '')
-    if lf:
-        lines.append(f'   (ทวงแล้ว {lf})')
-    head_blocks.append((bool(urgent_codes), '\n'.join(lines)))
-msgs['พี่โบว์'] = message('พี่โบว์', head_blocks)
+    head_blocks.append((bool(urgent_codes), '\n'.join(lines), last_follow.get(p['เลขที่PO'], '')))
+msgs['พี่โบว์'], followed['พี่โบว์'] = message('พี่โบว์', head_blocks)
 
 # พี่หนุ่ม: ยาบริจาค/สนับสนุน (ชนิดรายการ) รอตรวจรับ — ไม่มี PO ไม่อยู่ในระบบจัดซื้อ · ผู้ตรวจรับ = พี่หนุ่ม (ไลน์ส่วนตัว ไม่อยู่ในกลุ่มจัดซื้อ)
 # ทวงทุกรายการที่ค้าง ไม่รอเกินกำหนด (user สั่ง 11/12/2569: ยาบริจาค/สนับสนุนทวงพี่หนุ่มมาตรวจรับด้วย)
@@ -474,10 +478,8 @@ for (bill, co), rows in _dg.items():
             urgent = True
             lines.append(f'   - {names[c]}: ' + ' · '.join(why))
     lf = next((last_follow[x['code']] for x in rows if x['code'] in last_follow), '')
-    if lf:
-        lines.append(f'   (ทวงแล้ว {lf})')
-    dn_blocks.append((urgent, '\n'.join(lines)))
-msgs['พี่หนุ่ม'] = message('พี่หนุ่ม', dn_blocks)
+    dn_blocks.append((urgent, '\n'.join(lines), lf))
+msgs['พี่หนุ่ม'], followed['พี่หนุ่ม'] = message('พี่หนุ่ม', dn_blocks)
 
 for who in ('ชมพู่', 'พี่โก้', 'พี่โบว์', 'พี่หนุ่ม'):
     if a.only and a.only != who:
@@ -486,10 +488,16 @@ for who in ('ชมพู่', 'พี่โก้', 'พี่โบว์', '�
     if who == 'พี่หนุ่ม':
         print('[ส่งไลน์ส่วนตัว — พี่หนุ่มไม่อยู่ในกลุ่มจัดซื้อ]')
     print(msgs[who] or '(ไม่มีรายการ)')
+    if followed.get(who):
+        print('\n[นอกข้อความ — ทวงแล้ว ไม่อยู่ในข้อความที่ส่ง · ทวงซ้ำวันถัดไปให้ตัดข้อนั้นออก]')
+        for n, first, lf in followed[who]:
+            print(f'- ข้อ {n} {first}: ทวงแล้ว {lf}')
     if in_window.get(who):
         print(f'\n[นอกข้อความ] ยังอยู่ในกำหนด {INSPECT_LIMIT} วันทำการ {in_window[who]} บิล ไม่ได้ใส่ (--all ดูทั้งหมด)')
     if who == 'พี่โก้' and extra:
-        print('\n[PO ระบบไม่ตรงบิล — ใส่ในข้อความถึงพี่โก้ถ้ายังไม่ได้ทวง]\n' + '\n'.join(extra))
+        print('\n[PO ระบบไม่ตรงบิล — ยังไม่เคยทวง ใส่ในข้อความถึงพี่โก้ได้]\n' + '\n'.join(extra))
+    if who == 'พี่โก้' and extra_followed:
+        print('\n[นอกข้อความ — PO ระบบไม่ตรงบิล ที่ทวงแล้ว]\n' + '\n'.join(extra_followed))
     if who == 'พี่โบว์' and partial_warn:
         print('\n[ตรวจเองก่อนส่ง — PO ส่งบางส่วน]\n' + '\n'.join('- ' + w for w in partial_warn))
 
