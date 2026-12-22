@@ -776,4 +776,15 @@ else:
     if sal['inboxFiles'] and any(not d['requisitioned'] for d in sal['depts']):
         print(f"  … โฟลเดอร์พัก ใบเบิกยา\\ มี {sal['inboxFiles']} ไฟล์ — อาจเป็นใบ IPD/ER ที่ยังไม่ลง ดูก่อนจัดแทน")
 
+# ด่านกันซ้ำ (_บันทึกผิดพลาด.csv 3 ครั้ง): เลขบิล/path ที่มี \ เขียนผ่าน string ธรรมดา → อักขระเพี้ยนแบบเงียบ
+head('ทะเบียน CSV ไม่มีอักขระเพี้ยน (\\ ในเลขบิล/path · Excel เซฟทับ)')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import csv_ctrl_check
+_regs = csv_ctrl_check.registers()
+_ctrl = csv_ctrl_check.scan(_regs)
+for _p, _h in _ctrl.items():
+    bad(f'{_p} {len(_h)} จุด เช่น บรรทัด {_h[0][0]}: {_h[0][1]} — แก้ค่าจากต้นฉบับ (ชีท รับยา H / path จริง) · รายละเอียด: python scripts/csv_ctrl_check.py')
+if not _ctrl:
+    ok(f'ทะเบียน {len(_regs)} ไฟล์ไม่มีอักขระเพี้ยน')
+
 print(f'\n{"ครบทุกข้อ" if problems == 0 else f"ไม่ครบ {problems} จุด"}')
