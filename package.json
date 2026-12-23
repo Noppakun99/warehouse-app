@@ -75,6 +75,7 @@
     "test:dailysummary": "node src/lib/dailySummary.test.js",
     "test:ledgerreport": "node src/lib/ledgerReport.test.js",
     "test:headreports": "node src/lib/headReports.test.js",
+    "test:regulardrugs": "node src/lib/regularDrugs.test.js",
     "test:qtyunit": "node scripts/check-qty-unit.mjs"
   },
   "dependencies": {

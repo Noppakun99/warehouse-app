@@ -3407,6 +3407,18 @@ export async function fetchDeptRecentDispense(department, drugCode, { days = 90 
   return data || []
 }
 
+// ยาที่หน่วยงานเบิกประจำ (regularDrugs.js): ประวัติเบิก 365 วันของหน่วยงาน · ครบทุกแถว (Rule #2)
+// คืน null = หน่วยงานนี้ไม่มีประวัติในชีทเบิก · error = throw (ส่วนนี้ซ่อนเอง ไม่แสดงตัวเลขจากข้อมูลไม่ครบ)
+export async function fetchDeptDispenseHistory(department, { days = 365 } = {}) {
+  if (!supabase || !department) return null
+  if (!_deptResolveCache.has(department)) _deptResolveCache.set(department, resolveDispenseDepartment(department).catch(() => null))
+  const dept = await _deptResolveCache.get(department)
+  if (!dept) return null
+  const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10)
+  return fetchAllDispenseLogs({ dept, isoFrom: since },
+    'dispense_date, drug_code, drug_name, drug_unit, qty_out, item_type, department, main_log', { strict: true })
+}
+
 // --- ช่องค้นหายา + บัตรยา (Phase 2a แผน Dashboard — logic อยู่ drugProfile.js) ---
 
 // รายการค้นหา 1 แถวต่อรหัสยา (ชื่อ/รหัส/lot/มีของไหม) — ช่องค้นหาโหลดใหม่ทุกครั้งที่เปิด
