@@ -5,7 +5,9 @@
                                                       ต้องมีคำต่อคำในไฟล์ปลายทาง (docs/ · skill · CONTEXT.md · memory)
   python -B scripts/tok-static.py --check-skills HEAD ตรวจ description skill โปรเจกต์ที่ย่อ: โหลดได้ · คำเรียก (Use when …) ครบ
                                                       · description เดิมทั้งก้อนย้ายไปอยู่ในเนื้อ SKILL.md
-  python -B scripts/tok-static.py --log "หมายเหตุ"    วัด + จดแถวใน Desktop\\ยอดคงคลัง\\RSI\\token_static.csv
+  python -B scripts/tok-static.py --check-memory <สำเนา>  ตรวจ MEMORY.md ที่ย่อเทียบสำเนาก่อนแก้ (ไม่อยู่ใน git):
+                                                      ลิงก์ครบ · คำใบ้ที่ตัดอยู่ในไฟล์ปลายทาง · โครงเดิม · คำค้นหลักครบ
+  python -B scripts/tok-static.py --log "หมายเหตุ"   วัด + จดแถวใน Desktop\\ยอดคงคลัง\\RSI\\token_static.csv
 
 ตัวเลขเป้า = "รวม" (ยิ่งน้อยยิ่งดี) · ผลจริงเป็น token ดูด้วย scripts/tok.py (เริ่ม session · token ต่อครั้ง)
 กติกาตัวตรวจ: ย่อบรรทัดในที่ได้ แต่ตัวเต็มต้องย้ายไปปลายทางคำต่อคำ (แบบ code-rules-full.md) — ตก = ย้อนกลับ
@@ -161,9 +163,74 @@ def check_skills(ref):
     return bad
 
 
+ENTRY = re.compile(r'^- \[(.*?)\]\(([^)]+\.md)\)\s*(?:—\s*(.*))?$')
+HINT_SPLIT = re.compile(r'\s*(?:·|,|;|\s—\s|\s=\s|\s\+\s)\s*')
+KEY_TERM = re.compile(r'\d{5,}|[\w.\\-]+\.(?:csv|py|xlsx|xlsm|ps1|mjs|js|json|docx|pdf)\b')
+
+
+def parse_memory(text):
+    """คืน (หัวข้อหมวดเรียงตามลำดับ, บรรทัดอื่นที่ไม่ใช่รายการ, {ไฟล์: (หมวด, ชื่อ, คำใบ้, บรรทัด)})"""
+    heads, others, entries, cur = [], [], {}, None
+    for line in text.splitlines():
+        if line.startswith('## '):
+            cur = line.strip()
+            heads.append(cur)
+        m = ENTRY.match(line)
+        if m:
+            entries[m.group(2)] = (cur, m.group(1), m.group(3) or '', line)
+        elif line.strip() and not line.startswith('## '):
+            others.append(line.strip())
+    return heads, others, entries
+
+
+def check_memory(snapshot):
+    """ย่อ MEMORY.md (รอบ 7 · 23/12/2569) — MEMORY.md ไม่อยู่ใน git จึงเทียบกับสำเนาก่อนแก้ · 4 ด่าน:
+    1 ลิงก์ครบ: ทุก (x.md) ในสำเนายังอยู่ · ไฟล์มีจริง · อยู่หมวดเดิม
+    2 ย้าย ไม่ลบ: ชื่อ/ชิ้นคำใบ้เดิม (แยกด้วย · , ; — = +) ที่ไม่อยู่ในบรรทัดใหม่ ต้องมีคำต่อคำในไฟล์ memory ปลายทาง
+    3 โครงเดิม: หัวข้อ ## ครบ · บรรทัดที่ไม่ใช่รายการไม่หาย
+    4 คำค้นหลักห้ามหายจากบรรทัด: รหัส/เลข ≥ 5 หลัก · ชื่อไฟล์ (.csv .py .xlsx …)"""
+    old_heads, old_others, old = parse_memory(read(snapshot))
+    new_text = read(os.path.join(MEM_DIR, 'MEMORY.md'))
+    new_heads, new_others, new = parse_memory(new_text)
+    errs = []
+    for h in old_heads:
+        if h not in new_heads:
+            errs.append(f'หัวข้อหาย: {h}')
+    for o in old_others:
+        if o not in new_others:
+            errs.append(f'บรรทัดที่ไม่ใช่รายการหาย: {o[:80]}')
+    for f, (head, title, hint, line) in old.items():
+        if f not in new:
+            errs.append(f'ลิงก์หาย: {f}')
+            continue
+        nhead, ntitle, nhint, nline = new[f]
+        if not os.path.exists(os.path.join(MEM_DIR, f)):
+            errs.append(f'ไฟล์ไม่มีจริง: {f}')
+            continue
+        if nhead != head:
+            errs.append(f'{f}: ย้ายหมวด {head} → {nhead}')
+        if line == nline:
+            continue
+        fl_new, fl_file = flat(ntitle + ' ' + nhint), flat(read(os.path.join(MEM_DIR, f)))
+        for piece in [title] + HINT_SPLIT.split(hint):
+            p = flat(piece)
+            if len(p) >= 2 and p not in fl_new and p not in fl_file:
+                errs.append(f'{f}: "{piece[:60]}" ตัดออกแต่ไม่มีในไฟล์ปลายทาง')
+        for k in KEY_TERM.findall(line):
+            if k not in nline:
+                errs.append(f'{f}: คำค้นหลัก "{k}" หายจากบรรทัด')
+    for e in errs:
+        print('✗ ' + e)
+    print(f'MEMORY.md {len(read(snapshot)):,} → {len(new_text):,} ตัวอักษร · รายการ {len(old)} → {len(new)} · '
+          f'แก้ {sum(1 for f in old if f in new and old[f][3] != new[f][3])} บรรทัด')
+    print('✓ ผ่านทั้ง 4 ด่าน (ลิงก์ครบ · ย้ายไม่ลบ · โครงเดิม · คำค้นหลักครบ)' if not errs else f'✗ ไม่ผ่าน {len(errs)} จุด — แก้ก่อน')
+    return len(errs)
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument('--check', metavar='GIT_REF')
 ap.add_argument('--check-skills', metavar='GIT_REF')
+ap.add_argument('--check-memory', metavar='สำเนา_MEMORY.md')
 ap.add_argument('--log', metavar='หมายเหตุ')
 a = ap.parse_args()
 
@@ -171,6 +238,8 @@ if a.check:
     sys.exit(1 if check(a.check) else 0)
 if a.check_skills:
     sys.exit(1 if check_skills(a.check_skills) else 0)
+if a.check_memory:
+    sys.exit(1 if check_memory(a.check_memory) else 0)
 
 r = measure()
 for k, v in r.items():
