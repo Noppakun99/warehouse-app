@@ -432,7 +432,7 @@ export default function DrugProfileModal({ code, isStaff, onClose, onOpenStockCa
                   {p.unitNote && <UnitNote note={p.unitNote} />}
                 </div>
 
-                {p.images.length > 0 && <DrugImages key={code} images={p.images} />}
+                <DrugImages key={code} images={p.images} lots={p.lots} />
 
                 {chips.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">

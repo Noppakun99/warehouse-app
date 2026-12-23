@@ -1,12 +1,21 @@
 // DrugImages.jsx — แถบรูปยาในบัตรยา · กดรูปเพื่อขยาย (Escape/กดพื้นหลัง = ปิดรูป ไม่ปิดบัตร)
 // ยี่ห้อกำกับทุกรูป เพราะรหัสเดียวเปลี่ยนบริษัทได้ · รูปที่โหลดไม่ได้ = ซ่อน
 import React, { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, ImageOff } from 'lucide-react';
 
-export default function DrugImages({ images }) {
+// ชื่อบริษัทในบิล ("บริษัท พรอส ฟาร์มา จำกัด") กับในทะเบียนรูป ("พรอส ฟาร์มา") เขียนต่างกัน → ตัดคำนำหน้า/ท้าย + ช่องว่างแล้วเทียบแบบมีคำหนึ่งอยู่ในอีกคำ
+const normCo = (s) => String(s || '').replace(/บริษัท|จำกัด|\(มหาชน\)|\(ประเทศไทย\)|ห้างหุ้นส่วน(สามัญ)?|\s+/g, '');
+const sameCo = (a, b) => { const x = normCo(a), y = normCo(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
+export default function DrugImages({ images, lots = [] }) {
   const [open, setOpen] = useState(null);
   const [broken, setBroken] = useState([]);
   const shown = images.filter(i => !broken.includes(i.id));
+  // บริษัทของ lot ที่ยังมีของ แต่ไม่มีรูปของบริษัทนั้น (user สั่ง 23/12/2569: ยาเปลี่ยนบริษัทต้องมีรูปครบทุกบริษัท)
+  const stockCos = [...new Map(lots.filter(l => l.qty > 0).flatMap(l => l.bills || [])
+    .map(b => b.supplier).filter(s => s && s !== '-').map(s => [normCo(s), s])).values()];
+  const missingCos = stockCos.filter(s => !shown.some(i => sameCo(i.company, s)));
+  const shortCo = (s) => String(s).replace(/^(บริษัท|ห้างหุ้นส่วน(จำกัด|สามัญ)?)\s*/, '').replace(/\s*จำกัด(\s*\(มหาชน\))?\s*$/, '').trim();
 
   useEffect(() => {
     if (!open) return undefined;
@@ -16,7 +25,7 @@ export default function DrugImages({ images }) {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open]);
 
-  if (!shown.length) return null;
+  if (!shown.length && stockCos.length < 2) return null;
   const caption = (i) => [i.brand, i.company].filter(Boolean).join(' · ');
   // drug_image.source เขียนโดย scripts/import-drug-images.mjs: "LINE OA <วันที่>" · "คลังถ่ายเอง <วันที่>" · "รูปตรวจรับ <วันที่> บิล <เลข>"
   const origin = (i) => {
@@ -38,12 +47,23 @@ export default function DrugImages({ images }) {
               onError={() => setBroken(b => [...b, i.id])} />
             <span className="block border-t border-slate-100 bg-slate-50 px-1.5 py-1 text-[11px] font-semibold leading-tight text-slate-600 break-words">
               {i.brand}
+              {i.company && <span className="block font-medium text-sky-700">{i.company}</span>}
               {origin(i) && <span className="block font-normal text-slate-400">{origin(i).short}</span>}
             </span>
           </button>
         ))}
+        {missingCos.map(s => (
+          <div key={s} title={`ยังไม่มีรูปยาของ ${s}`}
+            className="shrink-0 w-28 rounded-xl border border-dashed border-slate-300 dark:border-slate-600 overflow-hidden">
+            <div className="h-20 flex items-center justify-center text-slate-300 dark:text-slate-600"><ImageOff size={24} /></div>
+            <span className="block border-t border-dashed border-slate-200 dark:border-slate-700 px-1.5 py-1 text-[11px] leading-tight text-slate-500 dark:text-slate-400 break-words">
+              ยังไม่มีรูป
+              <span className="block font-medium text-sky-700 dark:text-sky-400">{shortCo(s)}</span>
+            </span>
+          </div>
+        ))}
       </div>
-      <p className="text-[11px] text-slate-400 dark:text-slate-500">ของจริงอาจต่างตามยี่ห้อและ lot</p>
+      <p className="text-[11px] text-slate-400 dark:text-slate-500">ของจริงอาจต่างตามยี่ห้อและ lot{stockCos.length > 1 ? ` · มีของ ${stockCos.length} บริษัท` : ''}</p>
 
       {open && (
         <div role="dialog" aria-modal="true" aria-label={`รูปยา ${caption(open)}`} onClick={() => setOpen(null)}
