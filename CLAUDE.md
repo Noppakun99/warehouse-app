@@ -66,7 +66,7 @@ npm run test:<ชื่อ>        # golden test รายโมดูล — �
 
 ## Architecture
 
-**⛔ ก่อนแก้ไฟล์ใน `src/` · `supabase/functions/` · `tests/` · `scripts/loan-slip.mjs` ต้อง Read [src/CLAUDE.md](src/CLAUDE.md) ก่อน (ครั้งเดียวต่อ session)** — **ไม่โหลดเอง** (ทดสอบ 19/10/2569: Read ไฟล์ใน `src/lib/` ผ่านส่วนขยาย VS Code ไม่มีเนื้อหา src/CLAUDE.md แนบมา) · **บังคับด้วย PreToolUse hook** [.claude/hooks/require-src-claude-md.mjs](.claude/hooks/require-src-claude-md.mjs) (19/10/2569): Edit/Write ไฟล์ใน path เหล่านี้ถูกปฏิเสธจนกว่าจะ Read src/CLAUDE.md หลัง /clear·compact ล่าสุด — ไม่ครอบการแก้ผ่าน Bash (sed/heredoc) · ในนั้น: app flow + navStack/history + PWA · data layer · pure modules · dead code · Key shared functions · **Critical Rules ตัวเต็ม** · **Do Not งานโค้ด** · ตัวชี้ไป [docs/architecture/](docs/architecture/) (Navigation shell · Sub-apps ทุกตัวรวมฟอร์มพิมพ์) (กฎ #10/#11 edge function · `clickMenu`/แถบล่างจอใน tests · anchor ใบยืม-คืนยา)
+**⛔ ก่อนแก้ไฟล์ใน `src/` · `supabase/functions/` · `tests/` · `scripts/loan-slip.mjs` ต้อง Read [src/CLAUDE.md](src/CLAUDE.md) ก่อน (ครั้งเดียวต่อ session)** — ไม่โหลดเอง · hook [require-src-claude-md.mjs](.claude/hooks/require-src-claude-md.mjs) ปฏิเสธ Edit/Write จนกว่าจะ Read (ไม่ครอบการแก้ผ่าน Bash) · ในนั้น: Critical Rules · Do Not งานโค้ด · app flow · data layer · ตัวชี้ docs/architecture/ → รายละเอียด [docs/workflow.md §อ่าน src/CLAUDE.md](docs/workflow.md)
 Single-page React (ไม่มี React Router) — ทุก Supabase query ผ่าน `src/lib/db.js` · schema [docs/schema.md](docs/schema.md)
 
 ## Documentation Index
@@ -86,8 +86,6 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 | ยืม-คืนมีมูลค่า | [handoff](docs/handoff-2026-10-04-loan-valuation.md) · [design](docs/design-loan-valuation.md) | แก้มูลค่ายืม-คืนใน Master / ขึ้นเดือน |
 | ของส่งต่อผู้ดูแลไม่นับค้างคืน | [ADR-0025](docs/adr/0025-pass-through-loan-closed-on-handover.md) · [CONTEXT.md §ของค้างคืน](CONTEXT.md) | แก้ `DrugLoanApp` |
 | แจ้งซื้อแล้ว (รายงานซื้อยาเข้าแอป) | [docs/features/purchase-request.md](docs/features/purchase-request.md) · [ADR-0030](docs/adr/0030-purchase-request-from-excel-report.md) | แก้ `purchaseReportSheet.js` / แท็บแจ้งซื้อแล้ว / ป้ายบัตรยา |
-| ส่งต่อ 30/11 บ่าย: **เช็ค font บทคัดย่อ HA27 ร่าง 5 ตามข้อกำหนด HA (ทำทันที)** + แบบประเมินความพึงพอใจต่อใบเบิกเสร็จ ตารางสร้างแล้ว รอ commit + LINE OA + ปิดยอด พ.ย. ≤ 3/12 | [handoff](docs/handoff-2026-11-30-ha27-draft5-satisfaction-survey.md) | **เริ่มงานต่อจากเครื่องอื่น** |
-| ส่งต่อ 20/11 ใบพิมพ์ใบเบิก + โมดอลรอตรวจรับ push แล้ว — **ยังไม่ verify + ค้าง 5 กลุ่ม/ยาไม่เคลื่อนไหวแบบ ข/deploy** | [handoff](docs/handoff-2026-11-20-print-pending-modal.md) | **เริ่มงานต่อจากเครื่องอื่น** |
 | ผู้ทำงานคนที่ 2 (Claude Pro อีกบัญชี เครื่องคลัง) | [docs/second-operator.md](docs/second-operator.md) | **user พิมพ์ "รับช่วงงานต่อ"** / สลับบัญชี Claude / โควตาใกล้หมด |
 | Navigation + Sub-apps | [navigation-shell.md](docs/architecture/navigation-shell.md) · [sub-apps.md](docs/architecture/sub-apps.md) | แก้เมนู/แถบล่างจอ · แก้ sub-app หรือฟอร์มพิมพ์ |
 | Roadmap | [docs/roadmap.md](docs/roadmap.md) | วางแผน feature ใหม่ |
@@ -98,7 +96,7 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 | Expiry Alert Edge Function | [docs/expiry-alert-edge-function.md](docs/expiry-alert-edge-function.md) | แก้/deploy expiry alert |
 | INVS มาตรฐาน สธ. | [docs/invs-warehouse-reference.md](docs/invs-warehouse-reference.md) | **ก่อนออกแบบฟีเจอร์คลังใหม่** |
 | วิธีทำงานกับ AI (Nate Herk) | [docs/reference-nateherk-ai-automation.md](docs/reference-nateherk-ai-automation.md) | ปรับ CLAUDE.md/skill/hook · **token ไม่พอ** |
-| handoff เก่า (13/11 · 15/11) · แผน INVS · Dashboard · Apps Script backup · คลิปแอปมือถือ · ดีไซน์เมนู | [docs/README.md §ดัชนีเพิ่มเติม](docs/README.md) | ค้นเรื่องเก่า / reference |
+| handoff เก่า (13/11 · 15/11 · 20/11 · 30/11) · แผน INVS · Dashboard · Apps Script backup · คลิปแอปมือถือ · ดีไซน์เมนู | [docs/README.md §ดัชนีเพิ่มเติม](docs/README.md) | ค้นเรื่องเก่า / reference |
 
 ## Skills (`.claude/skills/`)
 
@@ -190,4 +188,4 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 - **อย่าเปลี่ยน UI text เป็นภาษาอังกฤษ** — ทุก label, placeholder, alert ต้องเป็นภาษาไทย
 - **อย่าเพิ่ม comment อธิบายโค้ดที่ self-evident** — เพิ่ม comment เฉพาะ logic ซับซ้อน
 - **อย่า push หรือ commit โดยไม่ได้รับคำสั่ง** — ถามก่อนเสมอ
-- **ยาออกจากบัญชี (มติ PTC) ต้องตั้งธง 2 ที่ — ที่เดียวไม่พอ**: (1) **Master คอลัมน์ A "ผลการพิจารณา"** `คงไว้`→`ตัดออก` ทุกแถวของรหัส = ที่**แอป**อ่าน (`masterSheet.js` → `inventory.receive_status` = `<C สถานะตรวจรับ>|<A>` → `RequisitionApp`/`App.jsx` เช็ค `includes('ตัดออก')`: หน้าเบิกติดหมายเหตุ "ยาตัดออกจากบัญชี" · การ์ดค้นหาผู้เบิกขึ้นป้าย "ตัดออกจากบัญชี · มติ PTC <วันที่>" (วันที่จาก `formulary_change`) · **ไม่มีของจ่ายได้+ไม่มีรอตรวจรับ = ห้ามเบิก** แสดงยาที่ใช้แทนจากหมายเหตุทะเบียนมติ (user สั่ง 08/12/2569 · ยังมีของ = เบิกได้จนหมด) · ภาพรวมสต็อก/การ์ด "รายการยาในคลัง" ไม่นับ · **แต่ยังเตือนหมดอายุ** ทั้งโมดอลแจ้งเตือน/แผนผัง/บอท expiry-alert พร้อมป้าย "ตัดออกจากบัญชี" — ยาออกบัญชีไม่มีคนเบิก เสี่ยงหมดอายุบนชั้นที่สุด (21/10/2569 เคส Cefdinir 60 ขวดหายจากการเตือน · รายการคืนบริษัท `fetchSwapReturnDue`/returnDue ของบอทยังกรองตัดออกอยู่)) (2) **ชีทวิเคราะห์ AI** `✂️ ตัดออก` = คุมการคำนวณสั่งซื้อ/รายงานแจ้งซื้อ/`drug_reorder_config` · ตั้งแค่ AI แอปไม่รู้ว่าออกบัญชี (scrutinize 14/10/2569 — มติ PTC 9/10/69 10 รหัส ดู memory `ptc-formulary-2570`) · แล้ว `import:master` + `import:reorder`
+- **ยาออกจากบัญชี (มติ PTC) ต้องตั้งธง 2 ที่ — ที่เดียวไม่พอ**: (1) Master คอลัมน์ A `คงไว้`→`ตัดออก` ทุกแถวของรหัส = ที่แอปอ่าน (2) ชีทวิเคราะห์ AI `✂️ ตัดออก` = คุมการคำนวณสั่งซื้อ · แล้ว `import:master` + `import:reorder` · ผลในแอปทุกจุด (ห้ามเบิกเมื่อไม่มีของ · ยังเตือนหมดอายุ) → [CONTEXT.md §ตัดออก vs สั่งเมื่อขอ](CONTEXT.md)

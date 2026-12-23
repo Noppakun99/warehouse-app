@@ -27,6 +27,10 @@ CLAUDE.md เป็นเอกสารหลัก — ดูภาพรว�
 | ออกแบบ Dashboard ใหม่ | [handoff](./handoff-2026-10-10-dashboard.md) · [scripts](./handoff-2026-10-10-dashboard-scripts/) | grill ต่อ / แก้กฎตัดแถวของเรท |
 | ส่งต่อ 13/11 ใบพิมพ์ใบเบิก + ตะกร้าค้าง | [handoff](./handoff-2026-11-13-req-print-cart.md) | **เริ่มงานต่อจากเครื่องอื่น** |
 | ส่งต่อ 15/11 บัตรยา + E2E push แล้ว — **ค้างบันทึกการทำงาน 15/11** | [handoff](./handoff-2026-11-15-drug-card-push.md) | **เริ่มงานต่อจากเครื่องอื่น** (เครื่องคลัง 16/11) |
+| ส่งต่อ 30/11 บ่าย: **เช็ค font บทคัดย่อ HA27 ร่าง 5 ตามข้อกำหนด HA (ทำทันที)** + แบบประเมินความพึงพอใจต่อใบเบิกเสร็จ ตารางสร้างแล้ว รอ commit + LINE OA + ปิดยอด พ.ย. ≤ 3/12 | [handoff](./handoff-2026-11-30-ha27-draft5-satisfaction-survey.md) | **เริ่มงานต่อจากเครื่องอื่น** |
+| ↑ สถานะ 23/12/2569 (ย้ายจาก CLAUDE.md · loop ลด token รอบ 3) | font ร่าง 5 แก้แล้ว 30/11 · มีร่าง 6 ต่อ (memory `ha-forum-27-submission`) | อ่านเมื่อค้นเรื่องเก่า |
+| ส่งต่อ 20/11 ใบพิมพ์ใบเบิก + โมดอลรอตรวจรับ push แล้ว — **ยังไม่ verify + ค้าง 5 กลุ่ม/ยาไม่เคลื่อนไหวแบบ ข/deploy** | [handoff](./handoff-2026-11-20-print-pending-modal.md) | **เริ่มงานต่อจากเครื่องอื่น** |
+| ↑ สถานะ 23/12/2569 (ย้ายจาก CLAUDE.md · loop ลด token รอบ 3) | งานที่ค้างตามในคิวงาน memory `work-queue` ข้อ 16 (โมดอลรอตรวจรับ 5 กลุ่ม) | อ่านเมื่อค้นเรื่องเก่า |
 | Apps Script expiry (backup) | [docs/apps-script-expiry-alert.md](./apps-script-expiry-alert.md) | reference สคริปต์เดิม |
 | แผนปรับกระบวนการตาม INVS | [docs/handoff-invs-2026-08-24.md](./handoff-invs-2026-08-24.md) | สานงานโครงสร้างหน่วยงาน/ค้างจ่าย |
 | สร้างแอปมือถือ (2 คลิป) | [docs/reference-mobile-app-videos.md](./reference-mobile-app-videos.md) | ก่อน pilot เบิกออนไลน์ / คิดทำ native-PWA |
