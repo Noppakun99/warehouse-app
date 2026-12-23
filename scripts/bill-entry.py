@@ -23,7 +23,10 @@ input.json: {"date": "14/12/2569",                    ← วันรับข�
                         "label": "Acyclovir400", "note": "Covir 400 mg 100 box @40 · TPU 297508 GPU 230916"}],
              "photos": [{"file": "S__1.jpg", "doc": "บิล"}, {"file": "S__2.jpg", "doc": "PO"},
                         {"file": "S__3.jpg", "doc": "COA", "lot": "26P125", "note": "COA lot 26P125 ตรงบิล"}]}]}
-  company = ชื่อเต็มตามชีท รับยา R · exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) หรือ "-" (เวชภัณฑ์ไม่มีวันหมดอายุ) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
+  ช่องยืนยันเอง (23/12/2569 — ไม่ใส่ = หยุดตามเดิม): บิล "partial": "<เหตุผล>" = ลงบางรายการ (ยอดรายการ < ยอดบิล
+    → apply --skip-handover · ห้าม --po-commit จนครบบิล) · รายการ "confirm_supplier": "<user ยืนยัน …>" = บริษัทใหม่ของรหัส
+    หน่วยเท่าแถวต้นแบบ (/bill-entry ข้อ 2b ถาม user แล้ว · หน่วยเปลี่ยน = ยังหยุด)
+  company = ชื่อเต็มตามชีท รับยา R ·exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) หรือ "-" (เวชภัณฑ์ไม่มีวันหมดอายุ) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
   req = วันที่แจ้งสั่ง ไม่ใส่ = หาจากรายงานการซื้อยา (แจ้งล่าสุดที่ < วันรับ · ไม่มีค่อยใช้วันรับ) · "-" = ไม่มีวันแจ้ง
   photos: file = ชื่อไฟล์ในโฟลเดอร์พัก บิลยา\\ (คืน = ใบคืนยา\\) หรือ path เต็ม · doc = เอกสารในดัชนี (บิล/COA/PO/ใบเสนอราคา/ใบนำส่ง/ใบคืน/รูปยา…)
     รูปครอบทุกรายการของบิล เว้นแต่ใส่ "codes": [...] หรือ "lot" · 1 รูป × 1 รายการที่ครอบ = 1 แถวดัชนี
@@ -208,7 +211,11 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
         if pend:
             warn.append(f'บิล {bill}: {co} มี VX ส่งคืนแล้วยังไม่รับกลับ {pend} — ของในบิลนี้เป็นของเปลี่ยนหรือเปล่า')
         tot = round(sum(float(x['total']) for x in b['lines']), 2)
-        if abs(tot - float(b['total'])) > 0.005:
+        if b.get('partial') and tot < float(b['total']) - 0.005:
+            # ลงบางรายการของบิล (รายการที่เหลือรอรหัส/รอ user) — ต้องใส่เหตุผล · ใบส่งบิล/po_match รอครบบิลก่อน
+            warn.append(f'บิล {bill}: ลงบางส่วน {money(tot)} จากยอดบิล {money(float(b["total"]))} ({b["partial"]})'
+                        f' — apply ด้วย --skip-handover · ห้าม --po-commit จนลงครบบิล')
+        elif abs(tot - float(b['total'])) > 0.005:
             stop(f'บิล {bill}: ผลรวมรายการ {money(tot)} ≠ ยอดบิล {money(float(b["total"]))}')
         for x in b['lines']:
             code, lot = str(x['code']).strip(), str(x['lot']).strip()
@@ -229,6 +236,14 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
             if co_key(co) != co_key(tco):
                 # รหัสที่หลายบริษัทส่งสลับกัน: บริษัทบนบิลเคยส่งรหัสนี้ หน่วยเท่าแถวต้นแบบ = ใช้ได้ (/bill-entry ข้อ 2b แหล่งข้อมูลที่ใช้ได้)
                 same = [r for r in recv.values() if k(r[1]) == code and co_key(r[17]) == co_key(co)]
+                if not same and x.get('confirm_supplier'):
+                    # บริษัทใหม่ของรหัสนี้ — user ยืนยันหน่วย/packsize แล้ว (/bill-entry ข้อ 2b) · หน่วยต้องเท่าแถวต้นแบบ
+                    if str(x.get('unit') or unit).strip() != unit:
+                        stop(f'{code} {name}: confirm_supplier ใช้ได้เฉพาะหน่วยเท่าแถวต้นแบบ {unit} — หน่วยเปลี่ยน ทำมือ')
+                    same = [None]
+                    warn.append(f'{code} {name}: บริษัทใหม่ {co} (เดิม {tco}) · user ยืนยันหน่วย {unit}: {x["confirm_supplier"]}'
+                                f' · ขนาดลังของ {co} ยังไม่มี')
+                    supplied.add((code, co))
                 if not same:
                     stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
                 if last_buy and co_key(last_buy[-1][17]) == co_key(co):
@@ -238,7 +253,7 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                         warn.append(f'{code} {name}: แถว Master ท้ายรหัส Q{tpl} {tco} หน่วย {unit} แต่รับครั้งก่อน {co} หน่วย'
                                     f' {k(last_buy[-1][10])} → ใช้ {k(last_buy[-1][10])} — ตรวจหน่วยบนบิล')
                         unit = k(last_buy[-1][10])
-                elif k(same[-1][10]) != unit:
+                elif same[-1] is not None and k(same[-1][10]) != unit:
                     stop(f'{code} {name}: บริษัทบนบิล {co} ≠ Master!Q{tpl} {tco} และหน่วยครั้งก่อนของ {co} {k(same[-1][10])} ≠ {unit}'
                          f' — เปลี่ยนบริษัท ทำมือ (Table3/ขนาดลัง/ตอนเบิกแจ้ง V+Q)')
                 # แจ้งในระบบว่าเปลี่ยนบริษัท (user สั่ง 22/12/2569): S = บริษัทเดิม → สูตร X ขึ้น "เปลี่ยนบริษัท" → แอปติดธง receive_logs.supplier_changed
