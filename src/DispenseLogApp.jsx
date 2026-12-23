@@ -17,8 +17,9 @@ import { exportToExcel } from './lib/exportExcel';
 import { unitLabel } from './lib/drugProfile';
 import {
   resolveDispenseDepartment, deleteDispenseLog, updateDispenseLog,
-  fetchAllDispenseLogs, fetchDispenseLogRange, fetchDispenseAggregate, fetchDispenseDepartments,
+  fetchAllDispenseLogs, fetchDispenseLogRange, fetchDispenseAggregate, fetchDispenseDepartments, lotMatches,
 } from './lib/db';
+import LotFilterInput from './LotFilterInput';
 import { openExcelSync } from './lib/excelSyncEvent';
 import FilterSheet, { FilterButton } from './FilterSheet';
 import { PERIODS, periodRange, activePeriod, dayLabel, rankBy } from './lib/historyPeriods';
@@ -296,11 +297,11 @@ function EditModal({ row, onClose, onSaved, auth = {} }) {
 // View / Search
 // ============================================================
 // ตัวกรองชุดเดียวของตาราง/จัดตามใบ/สถิติ/ส่งออก (Rule #6) — วันที่ใน state เป็น DD/MM/YYYY ค.ศ. · มีวันเริ่มไม่มีวันสิ้นสุด = ถึงวันนี้
-// แปลงเป็นตัวกรองของ db.js (dispenseQuery) — ค้นชื่อยา/รหัส/lot
-function toDbFilters({ search, deptFilter, typeFilter, dateFrom, dateTo }) {
+// แปลงเป็นตัวกรองของ db.js (dispenseQuery) — ค้นชื่อยา/รหัส/lot · lotFilter = ช่อง Lot แยก
+function toDbFilters({ search, lotFilter, deptFilter, typeFilter, dateFrom, dateTo }) {
   const isoFrom = thaiToIso(dateFrom) || dateFrom;
   const isoTo   = thaiToIso(dateTo) || dateTo || (isoFrom ? new Date().toISOString().split('T')[0] : '');
-  return { search, dept: deptFilter, type: typeFilter, isoFrom, isoTo };
+  return { search, lot: lotFilter, dept: deptFilter, type: typeFilter, isoFrom, isoTo };
 }
 
 const fmtBaht = (n) => (n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -334,6 +335,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const [loading, setLoading]       = useState(true);
   const [exportLoading, setExportLoading] = useState(false);
   const [search, setSearch]         = useState(initialDrug || '');
+  const [lotFilter, setLotFilter]   = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   // ชื่อหน่วยงานใน app_users ("ER (ฉุกเฉิน)") ≠ dispense_logs ("ER") → ต้องหาชื่อจริงก่อน (resolveDispenseDepartment)
   // ระหว่างรอห้ามโหลดตาราง/สถิติ — load ไม่มีตัวกันผลเก่า ผลแบบไม่กรองกลับมาทีหลังจะทับผลที่กรองแล้ว
@@ -362,7 +364,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const closeFilter = useCallback(() => setFilterOpen(false), []);
   const [viewMode, setViewMode] = useState('group');   // 'group' = จัดตามใบ (วัน + หน่วยงาน) · 'list' = ทีละรายการ
   const [customDates, setCustomDates] = useState(false);
-  const filterArgs = useMemo(() => ({ search, deptFilter, typeFilter, dateFrom, dateTo }), [search, deptFilter, typeFilter, dateFrom, dateTo]);
+  const filterArgs = useMemo(() => ({ search, lotFilter, deptFilter, typeFilter, dateFrom, dateTo }), [search, lotFilter, deptFilter, typeFilter, dateFrom, dateTo]);
 
   const load = useCallback(async () => {
     if (!deptReady || viewMode !== 'list') return;
@@ -510,9 +512,9 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
     });
   }, []);
 
-  const hasFilter  = search || deptFilter || typeFilter || dateFrom || dateTo;
+  const hasFilter  = search || lotFilter || deptFilter || typeFilter || dateFrom || dateTo;
 
-  const clearAll = () => { setSearch(''); setDeptFilter(''); setTypeFilter(''); setDateFrom(''); setDateTo(''); setCustomDates(false); setPage(0); };
+  const clearAll = () => { setSearch(''); setLotFilter(''); setDeptFilter(''); setTypeFilter(''); setDateFrom(''); setDateTo(''); setCustomDates(false); setPage(0); };
   const period = activePeriod(dateFrom, dateTo);
   const pickPeriod = (key) => {
     const [f, t] = periodRange(key);
@@ -557,12 +559,15 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
     return drugRows.filter(r => {
       if ((r.qty_out || 0) <= 0) return false;
       if (deptFilter && r.department !== deptFilter) return false;
+      if (!lotMatches(r.lot, lotFilter)) return false;
       const d = (r.dispense_date || '').slice(0, 10);
       if (isoFrom && d < isoFrom) return false;
       if (isoTo   && d > isoTo)   return false;
       return true;
     });
-  }, [drugRows, dateFrom, dateTo, deptFilter]);
+  }, [drugRows, dateFrom, dateTo, deptFilter, lotFilter]);
+  // ตัวเลือกช่อง Lot = lot ทั้งหมดของยาที่เลือก (ไม่ขึ้นกับตัวกรองอื่น)
+  const drugLots = useMemo(() => [...new Set(drugRows.map(r => String(r.lot ?? '').trim()).filter(l => l && l !== '-'))].sort(), [drugRows]);
   const drugCode      = drugRows.find(r => r.drug_code && r.drug_code !== '-')?.drug_code || '-';
   const drugUnit      = drugRows.map(r => getUnit(r)).find(u => u !== '-') || '-';
   const drugTotalQty  = filteredDrugRows.reduce((s, r) => s + (r.qty_out || 0), 0);
@@ -624,6 +629,10 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
           <SearchableSelect value={deptFilter} onChange={v => { setDeptFilter(v); setPage(0); }}
             options={departments} emptyLabel="ทุกหน่วยงาน" placeholder="ทุกหน่วยงาน"
             className="w-full" />
+  );
+  const lotBox = (
+          <LotFilterInput value={lotFilter} onChange={v => { setLotFilter(v); setPage(0); }}
+            lots={selectedDrug ? drugLots : []} ringClass="focus:ring-rose-400" />
   );
   const typeSelect = (
           <SearchableSelect value={typeFilter} onChange={v => { setTypeFilter(v); setPage(0); }}
@@ -690,7 +699,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const dateLabel = !(dateFrom || dateTo) ? ''
     : period !== 'custom' ? PERIODS.find(([k]) => k === period)[1]
     : `${toBE(dateFrom) || '…'} – ${toBE(dateTo) || 'วันนี้'}`;
-  const activeFilters = [deptFilter, typeFilter, dateLabel].filter(Boolean);
+  const activeFilters = [lotFilter.trim() && `Lot ${lotFilter.trim()}`, deptFilter, typeFilter, dateLabel].filter(Boolean);
   const dataRangeLabel = aggStats?.minDate && aggStats?.maxDate
     ? `${toBE(isoToThai(aggStats.minDate))} – ${toBE(isoToThai(aggStats.maxDate))}` : '';
   const fieldLabel = 'text-xs font-semibold text-slate-500 dark:text-slate-400';
@@ -885,6 +894,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-sm space-y-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex-1 min-w-[240px] space-y-1"><p className={fieldLabel}>ค้นหา</p>{searchBox}</div>
+            <div className="w-40 space-y-1"><p className={fieldLabel}>Lot</p>{lotBox}</div>
             <div className="w-48 space-y-1"><p className={fieldLabel}>หน่วยงาน</p>{deptSelect}</div>
             <div className="w-40 space-y-1"><p className={fieldLabel}>ชนิดยา</p>{typeSelect}</div>
             {hasFilter && clearBtn}
@@ -898,6 +908,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
       )}
       {isMobile && (
         <FilterSheet open={filterOpen} onClose={closeFilter} onClear={clearAll}>
+          {lotBox}
           {deptSelect}
           {typeSelect}
           {dateRow}
@@ -909,7 +920,7 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
       {/* ยาที่เลือก — สรุป (แผงเดียวกับหน้า) + ตาราง · ช่วงเวลา/หน่วยงานมาจากตัวกรองด้านบน */}
       {selectedDrug && (
         <HistorySummary isMobile={isMobile} storageKey="dispense_drug"
-          title={`สรุปยานี้ · ${dateLabel || 'ทั้งหมด'}${deptFilter ? ` · ${deptFilter}` : ''}`}
+          title={`สรุปยานี้ · ${dateLabel || 'ทั้งหมด'}${lotFilter.trim() ? ` · Lot ${lotFilter.trim()}` : ''}${deptFilter ? ` · ${deptFilter}` : ''}`}
           stats={[
             { label: 'มูลค่ารวม', value: drugLoading ? '–' : Math.round(drugTotalVal).toLocaleString(), unit: 'บาท', tone: 'amber' },
             drugMixedUnit && !drugLoading

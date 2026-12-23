@@ -483,7 +483,7 @@ export async function updateDispenseLog(row, payload, auth = {}) {
 }
 
 // ── อ่านประวัติเบิก (DispenseLogApp) — ย้ายมาจาก component 11/12/2569 ──
-// ตัวกรอง f = { search, dept, type, isoFrom, isoTo, drugName, drugLike, onDate, realOnly } — วันที่เป็น ISO แล้ว
+// ตัวกรอง f = { search, lot, dept, type, isoFrom, isoTo, drugName, drugLike, onDate, realOnly } — วันที่เป็น ISO แล้ว
 // realOnly = เฉพาะเบิกจริง qty_out > 0 (ตาราง/stat ต้องตรงกัน Rule #6) · onDate: null = แถวไม่มีวันที่
 function dispenseQuery(select, f = {}, opts) {
   let q = supabase.from('dispense_logs').select(select, opts)
@@ -497,6 +497,7 @@ function dispenseQuery(select, f = {}, opts) {
     const s = pgOrValue(`%${f.search}%`)
     q = q.or(`drug_name.ilike.${s},drug_code.ilike.${s},lot.ilike.${pgOrValue(`%${normalizeLotSearch(f.search)}%`)}`)
   }
+  if (f.lot?.trim()) q = q.ilike('lot', lotLikePattern(f.lot))
   if (f.onDate !== undefined) q = f.onDate == null ? q.is('dispense_date', null) : q.eq('dispense_date', f.onDate)
   if (f.realOnly) q = q.gt('qty_out', 0)
   return q
@@ -1045,7 +1046,10 @@ export async function fetchReturnLogs({ dateFrom, dateTo, returnSource, returnTy
   } else if (returnType && returnType !== 'all') {
     q = q.eq('return_type', returnType)
   }
-  if (drugName) q = q.ilike('drug_name', `%${drugName}%`)
+  if (drugName) {
+    const s = pgOrValue(`%${drugName}%`)
+    q = q.or(`drug_name.ilike.${s},drug_code.ilike.${s},lot.ilike.${pgOrValue(lotLikePattern(drugName))}`)
+  }
 
   const { data, error } = await q.limit(500)
   if (error) throw error
@@ -1913,6 +1917,17 @@ export function normalizeLotSearch(term) {
   if (!t) return t;
   const stripped = t.replace(/^0+/, '') || '0';
   return /^\d+$/.test(stripped) ? stripped : t;
+}
+
+// ช่องกรอง Lot แยก (ประวัติเบิก/รับยา) — ฝั่ง DB ใช้ lotLikePattern กับ ilike · ฝั่งหน้าใช้ lotMatches กับแถวที่โหลดมาแล้ว (ยาที่เลือก)
+// ค้นแบบมีคำนี้อยู่ ไม่สนตัวพิมพ์ · ตัด 0 นำหน้าเลขล้วนแบบ normalizeLotSearch
+export function lotLikePattern(term) {
+  return `%${normalizeLotSearch(term)}%`;
+}
+export function lotMatches(lot, term) {
+  const t = normalizeLotSearch(term).toLowerCase();
+  if (!t) return true;
+  return String(lot ?? '').toLowerCase().includes(t);
 }
 
 export function resolveAuditUserName(auth) {
