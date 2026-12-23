@@ -3,6 +3,8 @@
   python -B scripts/tok-static.py                     วัดขนาด (ตัวอักษร) ของที่โหลดตอนเริ่ม session
   python -B scripts/tok-static.py --check HEAD        ตรวจทุกบรรทัดที่หายจาก CLAUDE.md เทียบ git ref
                                                       ต้องมีคำต่อคำในไฟล์ปลายทาง (docs/ · skill · CONTEXT.md · memory)
+  python -B scripts/tok-static.py --check-skills HEAD ตรวจ description skill โปรเจกต์ที่ย่อ: โหลดได้ · คำเรียก (Use when …) ครบ
+                                                      · description เดิมทั้งก้อนย้ายไปอยู่ในเนื้อ SKILL.md
   python -B scripts/tok-static.py --log "หมายเหตุ"    วัด + จดแถวใน Desktop\\ยอดคงคลัง\\RSI\\token_static.csv
 
 ตัวเลขเป้า = "รวม" (ยิ่งน้อยยิ่งดี) · ผลจริงเป็น token ดูด้วย scripts/tok.py (เริ่ม session · token ต่อครั้ง)
@@ -73,13 +75,102 @@ def check(ref):
     return bad
 
 
+TRIGGER_MARK = re.compile(r'\b(?:Use\b|Trigger on\b|Read before\b)|ใช้เมื่อ')
+TERM_SPLIT = re.compile(r'\s*(?:·|,|/|\||;|\s—\s|\sหรือ\s|\sor\s)\s*')
+
+
+def frontmatter(text, strict=False):
+    """strict=True = YAML ถูกต้องเต็ม (บังคับกับ skill ที่แก้) · ไม่ strict = อ่านแบบ key: value ทีละบรรทัด
+    เหมือนตัวโหลดของ Claude Code (skill เดิมบางตัวมี ': ' ใน description โดยไม่ใส่ "" ก็ยังโหลดได้)"""
+    import yaml
+    m = re.match(r'---\r?\n(.*?)\r?\n---\r?\n?', text, re.S)
+    if not m:
+        return None, text
+    try:
+        return yaml.safe_load(m.group(1)), text[m.end():]
+    except yaml.YAMLError:
+        if strict:
+            raise
+    fm = {}
+    for line in m.group(1).splitlines():
+        k = re.match(r'([\w-]+):\s*(.*)$', line)
+        if k:
+            v = k.group(2).strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in '"\'':
+                v = v[1:-1].replace('\\\\', '\\').replace('\\"', '"') if v[0] == '"' else v[1:-1]
+            fm[k.group(1)] = v
+    return fm, text[m.end():]
+
+
+def flat(s):
+    return re.sub(r'\s+', ' ', s or '').strip().lower()
+
+
+def check_skills(ref):
+    """ย่อ description skill โปรเจกต์ (รอบ 6 · 23/12/2569) — 3 ด่านต่อ skill:
+    1 โหลดได้: frontmatter parse ได้ · name เดิม · description ไม่ว่าง ไม่ยาวกว่าเดิม
+    2 คำเรียกครบ: ทุกคำในส่วนคำเรียกเดิม (ตั้งแต่ Use/Trigger on/Read before/ใช้เมื่อ) ยังอยู่ใน description ใหม่
+    3 ย้าย ไม่ลบ: description เดิมทั้งก้อนอยู่ในเนื้อ SKILL.md คำต่อคำ (โหลดเฉพาะตอนเรียกใช้)"""
+    ls = subprocess.run(['git', 'ls-tree', '-r', '--name-only', ref, '.claude/skills/'], cwd=ROOT,
+                        capture_output=True, encoding='utf-8').stdout.split()
+    bad, before, after, changed = 0, 0, 0, 0
+    for path in [p for p in ls if p.endswith('/SKILL.md') and p.count('/') == 3]:
+        name = path.split('/')[2]
+        old_fm, _ = frontmatter(subprocess.run(['git', 'show', f'{ref}:{path}'], cwd=ROOT,
+                                               capture_output=True, encoding='utf-8').stdout)
+        old = (old_fm or {}).get('description', '')
+        cur = os.path.join(ROOT, path)
+        errs = []
+        try:
+            fm, body = frontmatter(read(cur))
+        except Exception as e:
+            fm, body = None, ''
+            errs.append(f'frontmatter พัง: {e}')
+        new = (fm or {}).get('description', '') if fm else ''
+        if fm is not None:
+            if fm.get('name') != (old_fm or {}).get('name'):
+                errs.append(f"name เปลี่ยน {(old_fm or {}).get('name')} → {fm.get('name')}")
+            if not new.strip():
+                errs.append('description ว่าง')
+            if len(new) > len(old):
+                errs.append(f'description ยาวขึ้น {len(old)} → {len(new)}')
+        elif not errs:
+            errs.append('ไม่มี frontmatter')
+        if new != old:
+            changed += 1
+            try:
+                frontmatter(read(cur), strict=True)
+            except Exception as e:
+                errs.append(f'แก้แล้วต้องเป็น YAML ถูกต้อง (ใส่ "" ครอบ description): {str(e).splitlines()[0]}')
+            m = TRIGGER_MARK.search(old)
+            trig = old[m.start():] if m else old
+            fn = flat(new)
+            miss = [t for t in (flat(x) for x in TERM_SPLIT.split(trig)) if len(t) >= 2 and t not in fn]
+            if miss:
+                errs.append('คำเรียกหาย: ' + ' | '.join(miss[:6]))
+            if flat(old) not in flat(body):
+                errs.append('description เดิมไม่อยู่ในเนื้อ SKILL.md คำต่อคำ')
+        before += len(old)
+        after += len(new)
+        for e in errs:
+            bad += 1
+            print(f'✗ {name}: {e}')
+    print(f'skill โปรเจกต์ {len([p for p in ls if p.endswith("/SKILL.md") and p.count("/") == 3])} ตัว · แก้ {changed} ตัว · '
+          f'description {before:,} → {after:,} ตัวอักษร')
+    print('✓ ผ่านทั้ง 3 ด่าน (โหลดได้ · คำเรียกครบ · ย้ายไม่ลบ)' if not bad else f'✗ ไม่ผ่าน {bad} จุด — แก้ก่อน commit')
+    return bad
+
+
 ap = argparse.ArgumentParser()
 ap.add_argument('--check', metavar='GIT_REF')
+ap.add_argument('--check-skills', metavar='GIT_REF')
 ap.add_argument('--log', metavar='หมายเหตุ')
 a = ap.parse_args()
 
 if a.check:
     sys.exit(1 if check(a.check) else 0)
+if a.check_skills:
+    sys.exit(1 if check_skills(a.check_skills) else 0)
 
 r = measure()
 for k, v in r.items():

@@ -1,7 +1,8 @@
 ---
 name: new-print
-description: Create a print view via openPrintView (กล่องเลือก พิมพ์/บันทึก PDF · Blob URL iOS-safe) in warehouse-app, and the mandatory bug-hunt check for paginated A4 forms (buildPaginatedHtml). Use when adding a printable document or report — or BEFORE editing ใบเบิกเวชภัณฑ์ยา/ใบขอเบิก/ใบปะหน้า, PDF ใบเบิกจากแอป, paginatedPrint.js, pagesToPdfBlob (ขนาดตัวอักษร ระยะลายเซ็น หน้าว่าง เส้นตารางหาย แถวโดนตัด)
+description: "Print view via openPrintView in warehouse-app + mandatory bug-hunt for paginated A4 forms. Use when adding a printable document or report — or BEFORE editing ใบเบิกเวชภัณฑ์ยา/ใบขอเบิก/ใบปะหน้า, PDF ใบเบิกจากแอป, paginatedPrint.js, pagesToPdfBlob (ขนาดตัวอักษร ระยะลายเซ็น หน้าว่าง เส้นตารางหาย แถวโดนตัด)"
 ---
+> คำอธิบายเดิม (ย้ายจาก description 23/12/2569 — ลด token ที่โหลดทุก session · ตัวตรวจ `python -B scripts/tok-static.py --check-skills HEAD`): Create a print view via openPrintView (กล่องเลือก พิมพ์/บันทึก PDF · Blob URL iOS-safe) in warehouse-app, and the mandatory bug-hunt check for paginated A4 forms (buildPaginatedHtml). Use when adding a printable document or report — or BEFORE editing ใบเบิกเวชภัณฑ์ยา/ใบขอเบิก/ใบปะหน้า, PDF ใบเบิกจากแอป, paginatedPrint.js, pagesToPdfBlob (ขนาดตัวอักษร ระยะลายเซ็น หน้าว่าง เส้นตารางหาย แถวโดนตัด)
 
 ## ⛔ แก้ใบพิมพ์แบ่งหน้า (buildPaginatedHtml) — ตรวจทั้งเมทริกซ์ ไม่ใช่ใบเดียว (user สั่ง 25/11/2569)
 

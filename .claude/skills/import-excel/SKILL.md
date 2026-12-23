@@ -1,7 +1,8 @@
 ---
 name: import-excel
-description: นำเข้าข้อมูลจากไฟล์ Excel (.xlsm/.xlsx) ใน OneDrive เข้าแอพโดยตรง ไม่ต้องแยก sheet เป็น CSV แล้วอัปโหลดผ่านเว็บ. Use when the user asks to อัพเดตข้อมูลเข้าแอพ, นำเข้าไฟล์ Excel, import ประวัติรับยา, อัพโหลด sheet เข้าระบบ, หรือ เอาข้อมูลจาก Excel เข้า DB
+description: "นำเข้าไฟล์ Excel (.xlsm/.xlsx) ใน OneDrive เข้าแอปโดยตรงผ่าน CLI. Use when the user asks to อัพเดตข้อมูลเข้าแอพ, นำเข้าไฟล์ Excel, import ประวัติรับยา, อัพโหลด sheet เข้าระบบ, หรือ เอาข้อมูลจาก Excel เข้า DB"
 ---
+> คำอธิบายเดิม (ย้ายจาก description 23/12/2569 — ลด token ที่โหลดทุก session · ตัวตรวจ `python -B scripts/tok-static.py --check-skills HEAD`): นำเข้าข้อมูลจากไฟล์ Excel (.xlsm/.xlsx) ใน OneDrive เข้าแอพโดยตรง ไม่ต้องแยก sheet เป็น CSV แล้วอัปโหลดผ่านเว็บ. Use when the user asks to อัพเดตข้อมูลเข้าแอพ, นำเข้าไฟล์ Excel, import ประวัติรับยา, อัพโหลด sheet เข้าระบบ, หรือ เอาข้อมูลจาก Excel เข้า DB
 
 # Skill: import-excel
 

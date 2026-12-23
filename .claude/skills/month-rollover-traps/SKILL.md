@@ -1,7 +1,8 @@
 ---
 name: month-rollover-traps
-description: "กับดักขึ้นเดือนใหม่ใน Master ที่ upgrade-month-v3 ไม่มี — สูตร S T Z snapshot มูลค่าบริจาค ยาโครงการ macro Worksheet_Change Module2 ชีทวิเคราะห์สั่งซื้อ ยกยอดชนแถวเดิม ยืม-คืนมีมูลค่า ทะเบียนบิลส่งบัญชี. Use BEFORE ขึ้นเดือน ปิดงวด แก้สูตร Master หรือแก้โครงชีทวิเคราะห์"
+description: "กับดักขึ้นเดือนใหม่ใน Master ที่ upgrade-month-v3 ไม่มี (สูตร S/T/Z · macro · ชีทวิเคราะห์ · ยืม-คืนมีมูลค่า). Use BEFORE ขึ้นเดือน ปิดงวด แก้สูตร Master หรือแก้โครงชีทวิเคราะห์"
 ---
+> คำอธิบายเดิม (ย้ายจาก description 23/12/2569 — ลด token ที่โหลดทุก session · ตัวตรวจ `python -B scripts/tok-static.py --check-skills HEAD`): กับดักขึ้นเดือนใหม่ใน Master ที่ upgrade-month-v3 ไม่มี — สูตร S T Z snapshot มูลค่าบริจาค ยาโครงการ macro Worksheet_Change Module2 ชีทวิเคราะห์สั่งซื้อ ยกยอดชนแถวเดิม ยืม-คืนมีมูลค่า ทะเบียนบิลส่งบัญชี. Use BEFORE ขึ้นเดือน ปิดงวด แก้สูตร Master หรือแก้โครงชีทวิเคราะห์
 
 # Skill: month-rollover-traps
 

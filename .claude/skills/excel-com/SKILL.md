@@ -1,7 +1,8 @@
 ---
 name: excel-com
-description: ขั้นตอนบังคับ + กับดักทั้งหมดเวลาเขียนไฟล์ Excel ของคลังยา (ยอดคลังยา_69.xlsm · ไฟล์รับจากการซื้อ_ยืม · รายงานการซื้อยา · ไฟล์รวมปีงบ) ผ่าน Excel COM + PowerShell — สำเนา scratchpad, AutomationSecurity, Calculate, diff ทีละเซลล์, codepage VBA, วางกลับ. Use BEFORE writing or modifying any .xlsm/.xlsx of the warehouse — ลงบิล ลงใบเบิก ลงชีทเบิก/รับยา แทรกแถว Master แก้สูตร เปลี่ยนรหัส/ชื่อยา copy/ย้ายชีท ขึ้นเดือน แก้ VBA หรือเขียนสคริปต์ .ps1 ที่เปิด Excel
+description: "ขั้นตอนบังคับ + กับดักเวลาเขียนไฟล์ Excel ของคลังยาผ่าน Excel COM + PowerShell (สำเนา scratchpad · diff ทีละเซลล์ · วางกลับ). Use BEFORE writing or modifying any .xlsm/.xlsx of the warehouse — ลงบิล ลงใบเบิก ลงชีทเบิก/รับยา แทรกแถว Master แก้สูตร เปลี่ยนรหัส/ชื่อยา copy/ย้ายชีท ขึ้นเดือน แก้ VBA หรือเขียนสคริปต์ .ps1 ที่เปิด Excel"
 ---
+> คำอธิบายเดิม (ย้ายจาก description 23/12/2569 — ลด token ที่โหลดทุก session · ตัวตรวจ `python -B scripts/tok-static.py --check-skills HEAD`): ขั้นตอนบังคับ + กับดักทั้งหมดเวลาเขียนไฟล์ Excel ของคลังยา (ยอดคลังยา_69.xlsm · ไฟล์รับจากการซื้อ_ยืม · รายงานการซื้อยา · ไฟล์รวมปีงบ) ผ่าน Excel COM + PowerShell — สำเนา scratchpad, AutomationSecurity, Calculate, diff ทีละเซลล์, codepage VBA, วางกลับ. Use BEFORE writing or modifying any .xlsm/.xlsx of the warehouse — ลงบิล ลงใบเบิก ลงชีทเบิก/รับยา แทรกแถว Master แก้สูตร เปลี่ยนรหัส/ชื่อยา copy/ย้ายชีท ขึ้นเดือน แก้ VBA หรือเขียนสคริปต์ .ps1 ที่เปิด Excel
 
 # Skill: excel-com
 

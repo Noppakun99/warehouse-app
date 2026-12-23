@@ -1,7 +1,8 @@
 ---
 name: apply-location-moves
-description: ลงใบแจ้งย้ายที่เก็บ (ตาราง location_move ที่เจ้าหน้าที่คลังกดย้ายในแผนผัง) ลงไฟล์ ยอดคลังยา_69.xlsm ชีท Master คอลัมน์ D/E + ชีท list แล้วนำเข้าแอปให้ใบปิดเอง. Use when check-complete.py แจ้ง "ใบแจ้งย้ายที่เก็บรอลง Excel" หรือ user สั่ง ลงใบย้ายที่เก็บ / ย้าย log / ที่เก็บในแอปไม่ตรง Excel
+description: "ลงใบแจ้งย้ายที่เก็บ (location_move) ลง Master D/E + ชีท list ใน ยอดคลังยา_69.xlsm แล้วนำเข้าแอป. Use when check-complete.py แจ้ง \"ใบแจ้งย้ายที่เก็บรอลง Excel\" หรือ user สั่ง ลงใบย้ายที่เก็บ / ย้าย log / ที่เก็บในแอปไม่ตรง Excel"
 ---
+> คำอธิบายเดิม (ย้ายจาก description 23/12/2569 — ลด token ที่โหลดทุก session · ตัวตรวจ `python -B scripts/tok-static.py --check-skills HEAD`): ลงใบแจ้งย้ายที่เก็บ (ตาราง location_move ที่เจ้าหน้าที่คลังกดย้ายในแผนผัง) ลงไฟล์ ยอดคลังยา_69.xlsm ชีท Master คอลัมน์ D/E + ชีท list แล้วนำเข้าแอปให้ใบปิดเอง. Use when check-complete.py แจ้ง "ใบแจ้งย้ายที่เก็บรอลง Excel" หรือ user สั่ง ลงใบย้ายที่เก็บ / ย้าย log / ที่เก็บในแอปไม่ตรง Excel
 
 # Skill: apply-location-moves
 
