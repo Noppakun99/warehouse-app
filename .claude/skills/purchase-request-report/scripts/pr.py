@@ -927,9 +927,18 @@ def cmd_plan(a):
     if enough:
         out(f"[4c] ถึงเกณฑ์พอแล้ว — พิจารณายกเลิกแจ้ง (ไม่ลบเอง หัวหน้าตัดสิน): {len(enough)} แถว",
             ', '.join(f"{c} {str(d.analysis[c][d.ac['name']])[:24]}" for c in enough))
-    if held:
-        out(f"[4d] เพดานพื้นที่ — ชีทขึ้นสั่งเพิ่มแต่ยังไม่ถึงจุดสั่งตามเพดาน (ไม่แจ้งรอบนี้): {len(held)} รายการ")
-        for c, cp in held:
+    # ถึงจุดสั่งแล้วแต่ห้องเก็บเต็ม (สั่งได้ 0 ลัง) ต้องแยกบอก — เดิมพิมพ์ "คงเหลือ > จุดสั่ง" ทั้งที่ ≤ จุดสั่ง ยาหลุดเงียบ (Metformin/Manidipine 21/12/2569)
+    full = [(c, cp) for c, cp in held if cp['due']]
+    wait = [(c, cp) for c, cp in held if not cp['due']]
+    if full:
+        out(f"[4d!] เพดานพื้นที่ — ถึงจุดสั่งแล้ว แต่ห้องเก็บเต็ม สั่งเพิ่มได้ 0 ลัง (ไม่แจ้งรอบนี้ · user ตัดสิน: เพิ่มเองผ่าน "
+            f"{os.path.basename(MANUAL_ADD_CSV)} หรือหาที่เก็บ): {len(full)} รายการ")
+        for c, cp in full:
+            out(f"   {c:>9} {str(d.analysis[c][d.ac['name']])[:34]:34} คงเหลือ {qfmt(cp['q'])} ≤ จุดสั่ง {cp['trig']} "
+                f"| พื้นที่ {cp['space']} ({cp['cases']} ลัง × {cp['per']}) | พอใช้ {coverage_days(d, c)} วัน | ชีทแนะนำ {qfmt(d.analysis[c][d.ac['rec']])}")
+    if wait:
+        out(f"[4d] เพดานพื้นที่ — ชีทขึ้นสั่งเพิ่มแต่ยังไม่ถึงจุดสั่งตามเพดาน (ไม่แจ้งรอบนี้): {len(wait)} รายการ")
+        for c, cp in wait:
             out(f"   {c:>9} {str(d.analysis[c][d.ac['name']])[:34]:34} คงเหลือ {qfmt(cp['q'])} > จุดสั่ง {cp['trig']} "
                 f"| เพดาน {cp['ceil']} ({cp['bind']}) | ชีทแนะนำ {qfmt(d.analysis[c][d.ac['rec']])}")
     if manual_in or manual_done:
