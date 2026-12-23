@@ -3414,7 +3414,7 @@ export async function fetchDrugProfile(drugCode) {
     supabase.from('purchase_request').select('code, notified_on, status, reason, note').eq('code', code)
       .then(({ data, error }) => (error ? [] : data || [])),
     // รูปยา — โหลดล้ม = ไม่มีรูป บัตรยายังเปิดได้
-    supabase.from('drug_image').select('id, brand, company, path').eq('drug_code', code).order('sort').order('id')
+    supabase.from('drug_image').select('id, brand, company, path, source').eq('drug_code', code).order('sort').order('id')
       .then(({ data, error }) => (error ? [] : data || [])),
   ])
   if (!rows.length) return null
