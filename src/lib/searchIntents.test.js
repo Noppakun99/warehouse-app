@@ -44,6 +44,11 @@ eq(P('lot para').drugQuery, 'para', 'lot para → ค้นยา para')
 eq(P('ดู lot ยา para').drugQuery, 'para', 'ดู lot ยา para')
 eq(P('ล็อตพาราเซตามอล').drugQuery, 'พาราเซตามอล', 'ล็อต (ไทย) ติดชื่อยา')
 eq(ids('lot para'), [], 'มีชื่อยา → ไม่ต้องมีแถวแผนผัง')
+eq(P('clotri'), { intents: [], drugQuery: null, fallbackQuery: null }, 'Clotrimazole มี lot ข้างใน ห้ามตีความเป็น lot (scrutinize 23/12/2569)')
+eq(P('calamine lotion').drugQuery, null, 'lotion ไม่ใช่ lot')
+eq(P('Clotrimazole cream เหลือเท่าไหร่').fallbackQuery, 'Clotrimazole cream', 'ตัดคำเติมไม่กิน lot ในชื่อยา')
+eq(P('ดูlotยาpara').drugQuery, 'para', 'lot ติดอักษรไทย')
+eq(P('LOT para').drugQuery, 'para', 'LOT ตัวใหญ่')
 
 // ── ตัดคำเติม (ใช้ตอนคำค้นเต็มไม่เจอยา) ──
 eq(stripFillers('para เหลือเท่าไหร่'), 'para', 'ตัดคำท้าย')

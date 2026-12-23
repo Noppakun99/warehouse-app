@@ -14,7 +14,9 @@ const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDat
 const thaiDate = (iso) => { const [y, m, d] = iso.split('-'); return `${Number(d)}/${Number(m)}/${Number(y) + 543}`; };
 const yy = (be) => String(be).slice(-2);
 
-const LOT_WORDS = 'lot|ล็อต|ล็อท|ล๊อต|ล๊อท|ลอต';
+// lot ภาษาอังกฤษต้องไม่ติดตัวอักษรอังกฤษ — ชื่อยามี lot ข้างใน (Clotrimazole · lotion) เดิมค้น "clotri" กลายเป็น "c ri"
+//   ติดอักษรไทยได้ ("ดูlotยา") · "lotpara" ไม่ตีความ (ค้นตรงๆ)
+const LOT_WORDS = '(?<![a-z])lot(?![a-z])|ล็อต|ล็อท|ล๊อต|ล๊อท|ลอต';
 const LOT_RE = new RegExp(LOT_WORDS, 'i');
 const EXP_RE = /exp|หมด\s*อายุ/i;
 const EXPIRED_RE = /หมด\s*อายุ\s*แล้ว|expired/i;
