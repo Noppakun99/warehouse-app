@@ -20,6 +20,19 @@ export const DRUG_SYNONYMS = {
   carvediol: ['carvedilol'], mealeate: ['maleate'], besylate: ['besilate'],
   gualacalate: ['guaiacolate'], guaifenesin: ['guaiacolate'],
   clexane: ['enoxaparin'], vitk: ['phytonadione'], vitamink: ['phytonadione'], tnk: ['tenecteplase'], gemotran: ['tranexamic'],
+  // ชื่อย่อ/ชื่อการค้าที่ HOSxP ใช้ (ชื่อเวชภัณฑ์ · คีย์วิธีใช้ · TradeName ในบัญชีเวชภัณฑ์ HOSxP 21/12/2569) — user สั่ง 23/12/2569
+  //   "cef3 แล้วหาเจอ" · value ต้องมีในชื่อ Master (test ตรวจกับชื่อจริง) · Master สะกดผิดบางตัว ใส่คู่ไว้ (Metoclopamide · Salmetrol)
+  cef3: ['ceftriaxone'], ceftriazone: ['ceftriaxone'], fortum: ['ceftazidime'], augmentin: ['clavulan'],
+  bactrim: ['sulfamethoxazole'], cotrimoxazole: ['sulfamethoxazole'], cytotec: ['misoprostol'],
+  asa: ['aspirin'], lasix: ['furosemide'], kcl: ['potassiumchloride'], mgso4: ['magnesiumsulfate'], nacl: ['sodiumchloride'],
+  sodamint: ['sodiumbicarbonate'], nicar: ['nicardipine'], levophed: ['norepinephrine'], adenocor: ['adenosine'],
+  buscopan: ['hyoscine'], plasil: ['metoclopramide', 'metoclopamide'], betadine: ['povidone'], dermovate: ['clobetasol'],
+  haldol: ['haloperidol'], hadol: ['haloperidol'], cpz: ['chlorpromazine'], atarax: ['hydroxyzine'], depakin: ['valproate'], depakine: ['valproate'],
+  dilantin: ['phenytoin'], ritalin: ['methylphenidate'], benzhexol: ['trihexyphenidyl'], artane: ['trihexyphenidyl'],
+  tramal: ['tramadol'], ventolin: ['salbutamol'], seretide: ['salmeterol', 'salmetrol'], methergin: ['methylergometrine'],
+  dmpa: ['medroxyprogesterone'], primolut: ['norethisterone'], mmi: ['methimazole'], ferdex: ['ferrousfumarate'],
+  tig: ['tetanusgamma'], taf: ['tenofoviralafenamide'], vitc: ['vitaminc'], vitd: ['vitamind'], unima: ['sodiumsulfateenema'],
+  kamin: ['ขมิ้นชัน'],
 }
 
 // คะแนน (น้อย = ขึ้นก่อน) หรือ -1 ถ้าไม่ตรง

@@ -71,6 +71,20 @@ finds('amlodipine besylate', 'Amlodipine');
 finds('glyceryl gualacalate', 'Glycerylguaiacolate');
 ok(hits('sk')[0] === 'Streptokinase 1.5MU', '"sk" → Streptokinase ขึ้นก่อน Sketolene', `ได้: ${hits('sk').join(' ; ')}`);
 
+console.log('\n=== ชื่อย่อแบบ HOSxP (user สั่ง 23/12/2569) ===');
+const HX = [
+  N('1000060', 'CeftriaxoneSodium 1gm'), N('1500023', 'CeftriaxoneSodium 250mg'), N('1690061', 'Ceftazidime 1gm'),
+  N('1000137', 'Furosemide 20mg./ 2ml.'), N('1000176', 'Magnesiumsulfate 50%'), N('1501126', 'Metoclopamide 10mg/2ml'),
+  N('1460019', 'Metoclopramide 10mg'), N('1610009', 'Salmetrol/Fluticasone 25/50mcg'), N('1000038', 'Aspirin 300mg'),
+];
+const hx = (q) => rankDrugs(HX, q).map(d => d.code).join(' ');
+ok(hx('cef3') === '1000060 1500023', 'cef3 → Ceftriaxone ทั้ง 2 ขนาด ไม่ขึ้น Ceftazidime', hx('cef3'));
+ok(hx('cef-3 1gm') === '1000060', 'Cef-3 1gm (ชื่อใน HOSxP) → 1gm ตัวเดียว', hx('cef-3 1gm'));
+ok(hx('ceftriazone 1gm') === '1000060', 'ceftriazone (สะกดตามที่ user พิมพ์) 1gm', hx('ceftriazone 1gm'));
+ok(hx('lasix') === '1000137' && hx('mgso4') === '1000176' && hx('asa') === '1000038', 'lasix · mgso4 · asa');
+ok(hx('plasil') === '1501126 1460019', 'plasil เจอทั้งชื่อที่ Master สะกดผิด (Metoclopamide)', hx('plasil'));
+ok(hx('seretide') === '1610009', 'seretide → Salmetrol (Master สะกด)', hx('seretide'));
+
 console.log('\n=== คำที่ค้นได้อยู่แล้วต้องไม่พัง ===');
 finds('para', 'Acetaminophen 500mg');
 finds('ไพล', 'ไพลครีม');
