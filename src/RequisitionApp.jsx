@@ -7,7 +7,7 @@ import {
   Printer, RefreshCcw, ChevronRight, ChevronDown, ChevronUp, Bell,
   Check, X, AlertCircle, Clock, FileDown,
   MapPin, Share2, Loader2, CheckSquare,
-  ListOrdered, AlertTriangle, StickyNote, Lock, History, ArrowRight, UserCheck,
+  ListOrdered, AlertTriangle, StickyNote, Lock, History, ArrowRight, UserCheck, Undo2,
 } from 'lucide-react';
 import { parseUnit } from './lib/unitParser';
 import { allocateFefo, sortLotsForDispense, lotOrderNote, isSupportedLot } from './lib/lotAllocation';
@@ -2337,6 +2337,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [saving, setSaving]             = useState(false);
   const [actionMsg, setActionMsg]       = useState(null); // { text, tone } — popup แจ้งผล (Toast)
   const [itemSearch, setItemSearch]     = useState('');
+  const [editSort, setEditSort]         = useState('req'); // โมดอลแก้ใบ: 'req' = ลำดับที่เบิก · 'name' = ชื่อ A-Z (อังกฤษก่อน ชื่อไทยท้าย)
   const [drugSearch, setDrugSearch]     = useState('');
   const [pickedDrug, setPickedDrug]     = useState(null); // ชื่อยาที่เลือกจาก dropdown → โหมดตารางรายยา (คิวข้อ 63)
   const [capped, setCapped]             = useState(false); // ไม่กรองวันที่ = 100 ใบล่าสุด
@@ -2383,10 +2384,29 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
       .filter(i => isAlreadyGotQty(i.requested_qty)).map(i => i.id)
   ), [confirmModal]);
 
+  // จำนวน + ลำดับตอนเปิดโมดอล — ใช้นับแถบสรุป "แก้จำนวน N" และคืนรายการที่กดลบ
+  const origItems = useMemo(() => {
+    const rows = confirmModal?.type === 'edit' ? confirmModal.req.requisition_items || [] : [];
+    return { qty: new Map(rows.map(i => [i.id, Number(i.requested_qty)])), seq: new Map(rows.map((i, n) => [i.id, n + 1])) };
+  }, [confirmModal]);
+  const editSummary = useMemo(() => {
+    const s = { changed: 0, removed: 0, added: 0 };
+    (editDraft?.items || []).forEach(it => {
+      if (it.requested_qty === '') return;
+      const q = Number(it.requested_qty);
+      if (it._new) { if (q > 0) s.added++; return; }
+      if (gotAtSubmit.has(it.id)) return;
+      if (q === 0) s.removed++;
+      else if (q !== origItems.qty.get(it.id)) s.changed++;
+    });
+    return s;
+  }, [editDraft, gotAtSubmit, origItems]);
+
   const openEdit = (req) => {
     setEditDraft({ note: req.note || '', items: req.requisition_items.map(i => ({ ...i, requested_qty: i.requested_qty })) });
     setConfirmModal({ type: 'edit', req });
     setItemSearch('');
+    setEditSort('req');
     setEditError('');
     setEditWarn('');
     setOverAck('');
@@ -2844,56 +2864,133 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
       <CancelPickupModal req={cancelPickReq} auth={auth} onClose={() => setCancelPickReq(null)} onDone={handoffDone} />
 
       {/* ===== Confirmation / Edit Modal ===== */}
-      {confirmModal && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+      {confirmModal && (() => {
+        const isEdit = confirmModal.type !== 'delete';
+        // ใบยาว (ห้องยา G เบิก 80+ รายการ) — เต็มจอ + ตารางบรรทัดเดียวต่อยา · ใบสั้นคงหน้าต่างเล็กเดิม
+        const big = isEdit && (editDraft?.items.length || 0) > 4;
+        const q = itemSearch.trim().toLowerCase();
+        const matched = (editDraft?.items || []).filter(i => !q || i.drug_name.toLowerCase().includes(q));
+        // ยาที่เพิ่มรอบนี้ขึ้นบนสุด (ปุ่มเพิ่มยาอยู่บน — เพิ่มแล้วเห็นทันทีไม่ต้องเลื่อนหาท้ายใบ)
+        const shownItems = editSort === 'name'
+          ? [...matched].sort((a, b) => a.drug_name.localeCompare(b.drug_name, 'en', { sensitivity: 'base', numeric: true }))
+          : [...matched.filter(i => i._new), ...matched.filter(i => !i._new)];
+        const total = editDraft?.items.length || 0;
+        return (
+        <div className={`fixed inset-0 bg-black/40 z-50 flex items-center justify-center ${big ? 'p-0 md:p-6' : 'p-4'}`}>
           {/* max-h-full + เนื้อหา overflow-y-auto: ใบ 40 รายการเดิมสูงเกินจอ หัว/ปุ่มบันทึกตกขอบ กดไม่ได้ */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md max-h-full flex flex-col overflow-hidden">
+          <div className={`bg-white dark:bg-slate-900 shadow-xl w-full flex flex-col overflow-hidden ${big ? 'h-full md:max-w-5xl md:rounded-2xl' : 'max-w-md max-h-full rounded-2xl'}`}>
             {/* Header */}
             <div className={`shrink-0 px-5 py-4 border-b flex items-center gap-3 ${confirmModal.type==='delete' ? 'bg-red-50 dark:bg-red-950/40 border-red-100 dark:border-red-900/50' : 'bg-blue-50 dark:bg-blue-950/40 border-blue-100 dark:border-blue-900/50'}`}>
-              <AlertCircle size={20} className={confirmModal.type==='delete' ? 'text-red-500' : 'text-blue-500'} />
-              <div>
+              <AlertCircle size={20} className={`shrink-0 ${confirmModal.type==='delete' ? 'text-red-500' : 'text-blue-500'}`} />
+              <div className="min-w-0 flex-1">
                 <p className={`font-bold text-sm ${confirmModal.type==='delete' ? 'text-red-800 dark:text-red-300' : 'text-blue-800 dark:text-blue-300'}`}>
                   {confirmModal.type==='delete' ? 'ลบใบเบิก' : 'แก้ไขใบเบิก'}
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">{confirmModal.req.req_number}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                  <span className="font-mono">{confirmModal.req.req_number}</span>
+                  {big && <> · {confirmModal.req.department} · {total.toLocaleString()} รายการ</>}
+                </p>
               </div>
+              {big && (
+                <button type="button" onClick={() => setConfirmModal(null)} disabled={saving} aria-label="ปิดหน้าต่างแก้ไขใบเบิก"
+                  className="shrink-0 p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-white/70 dark:hover:bg-slate-800 hover:text-slate-700 transition-colors">
+                  <X size={18} />
+                </button>
+              )}
             </div>
 
-            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
-              {/* Staff notification warning */}
+            {/* มือถือ: ส่วนหัว+รายการเลื่อนไปด้วยกัน (หัวติดที่ = เหลือที่ให้ยาแค่ ~4 แถว) · จอคอม: เครื่องมือติดบน รายการเลื่อนในตาราง */}
+            <div className={big ? 'flex-1 min-h-0 overflow-y-auto md:overflow-hidden md:flex md:flex-col' : 'contents'}>
+            {/* แจ้งเตือน + เครื่องมือ (เพิ่มยา · ค้นหา · เรียง · สรุป) */}
+            <div className="shrink-0 px-5 pt-4 pb-3 space-y-3">
               <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2.5">
                 <Bell size={15} className="text-amber-500 shrink-0 mt-0.5" />
                 <p className="text-xs text-amber-800 dark:text-amber-300">การดำเนินการนี้จะ<span className="font-semibold">แจ้งให้เจ้าหน้าที่คลังยาและผู้ดูแลระบบรับทราบ</span>ทันที</p>
               </div>
+              {isEdit && (
+                <>
+                  <div className="flex flex-col md:flex-row gap-2">
+                    {/* เพิ่มยาเข้าใบ — ประเภทเดียวกับใบ (grill ข้อ 2) · ใบไม่มีประเภท (ส่งก่อน 13/11/2569) เพิ่มไม่ได้ */}
+                    {confirmModal.req.req_type ? (
+                      <button type="button" onClick={() => { setAddCart([]); setAdding(true); }}
+                        className="md:shrink-0 flex items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-4 py-2 text-sm font-semibold transition-colors">
+                        <Plus size={16} /> เพิ่มยา (ใบเบิก{reqTypeLabel(confirmModal.req.req_type)})
+                      </button>
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2">ใบนี้ส่งก่อนมีประเภทใบเบิก เพิ่มยาไม่ได้ — ต้องการเพิ่มยาให้ส่งใบใหม่</p>
+                    )}
+                    {/* Search filter — แสดงเมื่อมีรายการ > 4 */}
+                    {big && (
+                      <div className="min-w-0 flex-1">
+                        <DrugSearchBar
+                          value={itemSearch}
+                          onChange={setItemSearch}
+                          options={(editDraft?.items || []).map(i => ({ name: i.drug_name, type: i.drug_type || '' }))}
+                          placeholder="ค้นหารายการยา..."
+                          ringClass="focus:ring-blue-400"
+                          hoverClass="hover:bg-blue-50 dark:hover:bg-blue-950/50"
+                          maxResults={10}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {big && (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-0.5" role="group" aria-label="เรียงรายการยา">
+                        {[['req', 'ลำดับที่เบิก'], ['name', 'ชื่อ A-Z']].map(([k, label]) => (
+                          <button key={k} type="button" onClick={() => setEditSort(k)} aria-pressed={editSort === k}
+                            className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${editSort === k ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                        {q && <span className="rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2 py-0.5">พบ {shownItems.length.toLocaleString()} จาก {total.toLocaleString()}</span>}
+                        {editSummary.changed > 0 && <span className="rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 px-2 py-0.5">แก้จำนวน {editSummary.changed}</span>}
+                        {editSummary.removed > 0 && <span className="rounded-full bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 px-2 py-0.5">ตัดออก {editSummary.removed}</span>}
+                        {editSummary.added > 0 && <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 px-2 py-0.5">เพิ่มใหม่ {editSummary.added}</span>}
+                        {!editSummary.changed && !editSummary.removed && !editSummary.added && <span className="font-normal text-slate-400 dark:text-slate-500">ยังไม่ได้แก้ไข</span>}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
 
+            <div className="px-5 pb-4 flex-1 min-h-0 overflow-y-auto">
               {confirmModal.type === 'delete' ? (
                 <p className="text-sm text-slate-700 dark:text-slate-200">ต้องการลบใบเบิก <span className="font-semibold">{confirmModal.req.req_number}</span> ใช่หรือไม่? การดำเนินการนี้ไม่สามารถย้อนกลับได้</p>
               ) : (
-                <div className="space-y-3">
-                  {/* Search filter — แสดงเมื่อมีรายการ > 4 */}
-                  {(editDraft?.items.length || 0) > 4 && (
-                    <DrugSearchBar
-                      value={itemSearch}
-                      onChange={setItemSearch}
-                      options={(editDraft?.items || []).map(i => ({ name: i.drug_name, type: i.drug_type || '' }))}
-                      placeholder="ค้นหารายการยา..."
-                      ringClass="focus:ring-blue-400"
-                      hoverClass="hover:bg-blue-50 dark:hover:bg-blue-950/50"
-                      maxResults={10}
-                    />
+                <div className={big ? 'space-y-2 md:space-y-0 md:rounded-xl md:border md:border-slate-200 md:dark:border-slate-700' : 'space-y-2'}>
+                  {/* หัวตาราง (จอคอม) — ความกว้างคอลัมน์ต้องตรงกับแถวข้างล่าง */}
+                  {big && (
+                    <div className="hidden md:flex sticky top-0 z-[5] items-center gap-3 px-3 py-2.5 rounded-t-xl border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <span className="w-8 shrink-0 text-right">#</span>
+                      <span className="min-w-0 flex-1">ชื่อยา</span>
+                      <span className="w-52 shrink-0">หน่วย</span>
+                      <span className="w-36 shrink-0 text-center">จำนวน</span>
+                      <span className="w-20 shrink-0 text-center">ลบ</span>
+                    </div>
                   )}
-                  {/* Edit items qty */}
-                  {editDraft?.items
-                    .filter(item => !itemSearch.trim() || item.drug_name.toLowerCase().includes(itemSearch.toLowerCase()))
-                    .map((item) => {
+                  {shownItems.length === 0 && (
+                    <p className="px-3 py-6 text-center text-sm text-slate-400 dark:text-slate-500">ไม่พบยาที่ค้นหาในใบนี้</p>
+                  )}
+                  {shownItems.map((item) => {
                     const lk = item.id ?? item._key;
                     const realIdx = editDraft.items.findIndex(i => (i.id ?? i._key) === lk);
-                    const setQty = (q) => setEditDraft(d => ({ ...d, items: d.items.map((it,i) => i===realIdx ? { ...it, requested_qty: q } : it) }));
+                    const patch = (p) => setEditDraft(d => ({ ...d, items: d.items.map((it,i) => i===realIdx ? { ...it, ...p } : it) }));
+                    const setQty = (q) => patch({ requested_qty: q });
+                    const rowBase = big ? 'rounded-xl md:rounded-none border md:border-0 md:border-b md:last:border-b-0' : 'rounded-xl border';
+                    const seq = <span className={`${big ? 'hidden md:block' : 'hidden'} w-8 shrink-0 text-right text-xs tabular-nums text-slate-400 dark:text-slate-500`}>{item._new ? '+' : origItems.seq.get(item.id)}</span>;
                     if (gotAtSubmit.has(item.id)) return (
-                      <div key={lk} className="flex items-start gap-2 rounded-xl px-3 py-2 border bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700">
+                      <div key={lk} className={`flex items-start gap-2 md:gap-3 px-3 py-2 ${rowBase} bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700`}>
+                        {seq}
                         <History size={14} className="shrink-0 mt-0.5 text-slate-400 dark:text-slate-500" />
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-slate-800 dark:text-slate-100 break-words">{item.drug_name}</p>
+                          <p className="text-sm font-medium text-slate-800 dark:text-slate-100 break-words">
+                            {item.drug_name}
+                            {item.drug_type && item.drug_type !== '-' && <span className="ml-1.5 align-middle"><DrugTypeBadge type={item.drug_type} /></span>}
+                          </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 break-words">{item.item_note || ALREADY_GOT_PREFIX}</p>
                         </div>
                       </div>
@@ -2903,50 +3000,54 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                     const u = unitOfLine(item);
                     const keyed = item.requested_qty === '' ? '' : Number(item.requested_qty) / u.pack;
                     const setKeyed = (k) => setQty(k === '' ? '' : k * u.pack);
+                    // ปุ่มลบ = ตั้ง 0 แบบเดิม (ตัดรายการตอนบันทึก) · กดคืน = จำนวนก่อนกดลบ
+                    const remove = () => patch({ requested_qty: 0, _prevQty: Number(item.requested_qty) || item._prevQty });
+                    const restore = () => setQty(item._prevQty || origItems.qty.get(item.id) || u.pack);
                     return (
-                    <div key={lk} className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 border ${removedRow ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/60' : item._new ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'}`}>
-                      <div className="min-w-0 flex-1">
-                        <p className={`text-sm font-medium truncate ${removedRow ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}>
+                    <div key={lk} className={`flex items-center gap-2 md:gap-3 px-3 ${big ? 'py-2 md:py-1' : 'py-2'} ${rowBase} ${removedRow ? 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/60' : item._new ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60' : big ? 'bg-slate-50 md:bg-white dark:bg-slate-800 md:dark:bg-slate-900 border-slate-200 dark:border-slate-700 md:hover:bg-slate-50 md:dark:hover:bg-slate-800 transition-colors' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'}`}>
+                      {seq}
+                      <div className={`min-w-0 flex-1 ${big ? 'md:flex md:items-center md:gap-3' : ''}`}>
+                        <p className={`text-sm font-medium break-words ${big ? 'md:min-w-0 md:flex-1' : ''} ${removedRow ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}>
                           {item._new && !removedRow && <span className="mr-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">เพิ่มใหม่</span>}
                           {item.drug_name}
+                          {item.drug_type && item.drug_type !== '-' && <span className="ml-1.5 align-middle no-underline"><DrugTypeBadge type={item.drug_type} /></span>}
                         </p>
-                        <p className={`text-xs ${removedRow ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-400 dark:text-slate-500'}`}>
+                        <p className={`text-xs break-words ${big ? 'md:w-52 md:shrink-0' : ''} ${removedRow ? 'text-red-600 dark:text-red-400 font-semibold' : 'text-slate-400 dark:text-slate-500'}`}>
                           {removedRow ? (item._new ? 'ไม่เพิ่มรายการนี้' : 'ตัดรายการนี้ออก')
                             : <>{u.text}{u.pack > 1 && keyed !== '' && <> (= {Number(item.requested_qty).toLocaleString()} {unitLabel(item.drug_unit)})</>}</>}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      {/* ตัดรายการแล้วซ่อนช่องจำนวน (invisible คงความกว้างคอลัมน์) — คืนด้วยปุ่มคืน */}
+                      <div className={`flex items-center justify-center gap-1.5 shrink-0 ${big ? 'md:w-36' : ''} ${removedRow ? 'invisible' : ''}`}>
                         <button onClick={() => setKeyed(Math.max(0, (Number(keyed) || 0) - 1))} aria-label="ลดจำนวน"
                           className="w-7 h-7 flex items-center justify-center rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold transition-colors">−</button>
                         {/* พิมพ์ได้ (เดิมกดได้ทีละ 1 · เลข 5 หลักล้นใต้ปุ่ม +) · 0 = ตัดรายการ */}
                         {/* type=text: ลูกศรของ type=number กินที่จนเลข 6 หลักโดนบัง */}
                         <input type="text" inputMode="numeric" pattern="[0-9]*" maxLength={7} value={keyed} aria-label={`จำนวน ${item.drug_name}`}
                           onChange={e => { const v = e.target.value.replace(/\D/g, ''); setKeyed(v === '' ? '' : Number(v)); }}
-                          className="w-20 border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 rounded-lg px-1.5 py-1 text-center text-base font-bold tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                          className={`w-16 ${big ? 'py-1 md:py-0.5' : 'py-1'} border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 rounded-lg px-1 text-center text-base font-bold tabular-nums text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500`} />
                         <button onClick={() => setKeyed((Number(keyed) || 0) + 1)} aria-label="เพิ่มจำนวน"
                           className="w-7 h-7 flex items-center justify-center rounded-lg bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 font-bold transition-colors">+</button>
+                      </div>
+                      <div className={`shrink-0 flex justify-center ${big ? 'md:w-20' : ''}`}>
+                        {removedRow ? (
+                          <button type="button" onClick={restore} aria-label={`คืนรายการ ${item.drug_name}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:border-slate-400 transition-colors">
+                            <Undo2 size={13} /> คืน
+                          </button>
+                        ) : (
+                          <button type="button" onClick={remove} aria-label={`ลบ ${item.drug_name}`} title="ตัดรายการนี้ออกจากใบ"
+                            className="p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors">
+                            <Trash2 size={16} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     );
                   })}
-                  {/* เพิ่มยาเข้าใบ — ประเภทเดียวกับใบ (grill ข้อ 2) · ใบไม่มีประเภท (ส่งก่อน 13/11/2569) เพิ่มไม่ได้ */}
-                  {confirmModal.req.req_type ? (
-                    <button type="button" onClick={() => { setAddCart([]); setAdding(true); }}
-                      className="w-full flex items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 py-2.5 text-sm font-semibold transition-colors">
-                      <Plus size={16} /> เพิ่มยา (ใบเบิก{reqTypeLabel(confirmModal.req.req_type)})
-                    </button>
-                  ) : (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2">ใบนี้ส่งก่อนมีประเภทใบเบิก เพิ่มยาไม่ได้ — ต้องการเพิ่มยาให้ส่งใบใหม่</p>
-                  )}
-                  {/* Note */}
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">หมายเหตุ</label>
-                    <input type="text" value={editDraft?.note||''} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))}
-                      placeholder="หมายเหตุ (ถ้ามี)"
-                      className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                  </div>
                 </div>
               )}
+            </div>
             </div>
 
             {/* error อยู่นอกส่วนเลื่อน — ใบยาวกดบันทึกแล้วต้องเห็นทันที */}
@@ -2961,20 +3062,31 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
               </p>
             )}
 
-            {/* Actions */}
-            <div className="shrink-0 px-5 pb-5 pt-3 flex gap-2 border-t border-slate-100 dark:border-slate-800">
-              <button onClick={() => setConfirmModal(null)} disabled={saving}
-                className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200 rounded-xl py-2.5 font-medium text-sm transition-colors">
-                ยกเลิก
-              </button>
-              <button onClick={confirmModal.type==='delete' ? handleDelete : handleEdit} disabled={saving}
-                className={`flex-1 text-white rounded-xl py-2.5 font-semibold text-sm transition-colors disabled:opacity-50 ${confirmModal.type==='delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
-                {saving ? 'กำลังดำเนินการ...' : confirmModal.type==='delete' ? 'ลบใบเบิก' : 'บันทึกการแก้ไข'}
-              </button>
+            {/* หมายเหตุ + ปุ่ม — ติดล่างเสมอ ไม่ต้องเลื่อนผ่านรายการยา */}
+            <div className={`shrink-0 px-5 pb-5 pt-3 border-t border-slate-100 dark:border-slate-800 ${big ? 'md:flex md:items-end md:gap-4' : ''}`}>
+              {isEdit && (
+                <div className={big ? 'mb-3 md:mb-0 md:flex-1' : 'mb-3'}>
+                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">หมายเหตุ</label>
+                  <input type="text" value={editDraft?.note||''} onChange={e => setEditDraft(d => ({ ...d, note: e.target.value }))}
+                    placeholder="หมายเหตุ (ถ้ามี)"
+                    className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                </div>
+              )}
+              <div className={`flex gap-2 ${big ? 'md:w-96 md:shrink-0' : ''}`}>
+                <button onClick={() => setConfirmModal(null)} disabled={saving}
+                  className="flex-1 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200 rounded-xl py-2.5 font-medium text-sm transition-colors">
+                  ยกเลิก
+                </button>
+                <button onClick={confirmModal.type==='delete' ? handleDelete : handleEdit} disabled={saving}
+                  className={`flex-1 text-white rounded-xl py-2.5 font-semibold text-sm transition-colors disabled:opacity-50 ${confirmModal.type==='delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
+                  {saving ? 'กำลังดำเนินการ...' : confirmModal.type==='delete' ? 'ลบใบเบิก' : 'บันทึกการแก้ไข'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_REQ} onClose={() => setOutReq(null)} />}
     </div>
   );
