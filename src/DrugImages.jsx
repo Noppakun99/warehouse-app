@@ -45,10 +45,10 @@ export default function DrugImages({ images, lots = [] }) {
             className="shrink-0 w-28 rounded-xl border border-slate-200 dark:border-slate-700 bg-white hover:border-sky-400 overflow-hidden transition-colors">
             <img src={i.url} alt={`รูปยา ${caption(i)}`} loading="lazy" className="h-20 w-full object-contain p-1"
               onError={() => setBroken(b => [...b, i.id])} />
-            <span className="block border-t border-slate-100 bg-slate-50 px-1.5 py-1 text-[11px] font-semibold leading-tight text-slate-600 break-words">
+            <span className="block border-t border-slate-100 bg-slate-50 dark:border-slate-700 dark:bg-slate-800 px-1.5 py-1 text-[11px] font-semibold leading-tight text-slate-600 dark:text-slate-300 break-words">
               {i.brand}
-              {i.company && <span className="block font-medium text-sky-700">{i.company}</span>}
-              {origin(i) && <span className="block font-normal text-slate-400">{origin(i).short}</span>}
+              {i.company && <span className="block font-medium text-sky-700 dark:text-sky-400">{i.company}</span>}
+              {origin(i) && <span className="block font-normal text-slate-400 dark:text-slate-500">{origin(i).short}</span>}
             </span>
           </button>
         ))}

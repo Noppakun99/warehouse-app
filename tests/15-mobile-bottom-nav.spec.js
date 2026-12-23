@@ -113,10 +113,8 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
 
   test('ประวัติรับยาบนมือถือ: ตัวกรองบริษัท/ชนิดยา/วันที่อยู่ใน bottom sheet', async ({ page }) => {
     await page.getByRole('button', { name: 'เปิดเมนู' }).click();
-    // ผู้เบิกเห็น "ประวัติรับยา" ข้อเดียว · staff อยู่ใต้เมนูแม่ "รับยา" (navConfig จัดใหม่ 11/10/2569)
-    const leaf = page.getByRole('button', { name: 'ประวัติรับยา', exact: true });
-    if (!(await leaf.isVisible().catch(() => false))) await page.getByRole('button', { name: 'รับยา', exact: true }).click();
-    await leaf.click();
+    // "ประวัติรับยา" เป็นเมนูชั้นบนทุก role (เลิกเมนูย่อย "รับยา" 23/12/2569)
+    await page.getByRole('button', { name: 'ประวัติรับยา', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ประวัติรับยา' })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByPlaceholder('ค้นหาบริษัท...')).toHaveCount(0);
     await filterBtn(page).click();
@@ -153,9 +151,7 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
     await page.setViewportSize({ width: 375, height: 812 });
 
     await page.getByRole('button', { name: 'เปิดเมนู' }).click();
-    const leaf = page.getByRole('button', { name: 'ประวัติรับยา', exact: true });
-    if (!(await leaf.isVisible().catch(() => false))) await page.getByRole('button', { name: 'รับยา', exact: true }).click();
-    await leaf.click();
+    await page.getByRole('button', { name: 'ประวัติรับยา', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ประวัติรับยา' })).toBeVisible({ timeout: 15_000 });
     await expectDrugCards(page);
   });

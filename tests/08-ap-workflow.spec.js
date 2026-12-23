@@ -11,15 +11,11 @@
 import { test, expect, waitForAppShell } from './fixtures.js';
 
 // การ์ด "ประวัติการรับยาเข้าคลัง" บน Dashboard ถูกถอดแล้ว (commit 2b16aef) → ใช้เมนูย่อยใน sidebar
-// "ประวัติรับยา ▸ ส่งบัญชี" (page receive-ap = ReceiveLogApp initialTab="ap") — กางเมนูแม่ก่อนถ้ายังพับ
+// เมนู "ส่งบัญชี" ชั้นบนในกลุ่ม รับยา-จัดซื้อ (page receive-ap = ReceiveLogApp initialTab="ap" · เลิกเมนูย่อย "รับยา" 23/12/2569)
 async function gotoApTab(page) {
   await page.goto('/');
   await waitForAppShell(page);
-  const apMenu = page.getByRole('button', { name: 'ส่งบัญชี', exact: true });
-  if (!(await apMenu.first().isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: 'รับยา', exact: true }).first().click(); // เมนูแม่ (navConfig 11/10/2569)
-  }
-  await apMenu.first().click();
+  await page.getByRole('button', { name: 'ส่งบัญชี', exact: true }).first().click();
   await page.waitForSelector('text=ส่งบัญชีรายอาทิตย์', { timeout: 10_000 });
 }
 

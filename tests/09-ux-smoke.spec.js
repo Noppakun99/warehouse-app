@@ -29,18 +29,14 @@ async function gotoDashboard(page) {
   await waitForAppShell(page);
 }
 
-// เมนู sidebar — จอเล็กเปิด drawer ก่อน · บางหน้าอยู่ในเมนูย่อย (navConfig จัดใหม่ 11/10/2569) → กางแม่ก่อน
+// เมนู sidebar — จอเล็กเปิด drawer ก่อน · หน้าใน SUB_APPS อยู่ชั้นบนหมด (เลิกเมนูย่อย "รับยา" 23/12/2569)
 // (getByRole ไม่นับปุ่มที่ display:none → sidebar คอมที่ซ่อนบนจอเล็กไม่ถูกนับ)
-const MENU_PARENT = { 'ประวัติรับยา': 'รับยา' };
 // staff เห็นเลขงานค้างติดท้ายชื่อเมนู (เช่น "เบิกยาออนไลน์ 1" / "9+") → exact ไม่ติด
 const menuName = (name) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}( \\d+\\+?)?$`);
 async function clickMenu(page, name) {
   const hamburger = page.getByRole('button', { name: 'เปิดเมนู' });
   if (await hamburger.isVisible().catch(() => false)) await hamburger.click();
   const btn = page.getByRole('button', { name: menuName(name) }).first();
-  if (MENU_PARENT[name] && !(await btn.isVisible().catch(() => false))) {
-    await page.getByRole('button', { name: MENU_PARENT[name], exact: true }).first().click();
-  }
   await btn.waitFor({ state: 'visible', timeout: 8_000 });
   await btn.click();
 }
@@ -76,18 +72,17 @@ test.describe('UX Smoke — ทุก sub-app เปิดได้ไม่ cra
     });
   }
 
-  test('เมนู sidebar ครบ (กลุ่ม รับ-จ่ายยา / ดูแลคลัง / รายงาน / ระบบ)', async ({ staffPage: page }) => {
+  test('เมนู sidebar ครบ (กลุ่ม เบิก-จ่าย / รับยา-จัดซื้อ / ดูแลคลัง / รายงาน / ช่วยเหลือ / ระบบ)', async ({ staffPage: page }) => {
     if (!page) test.skip();
     await gotoDashboard(page);
 
-    // กลุ่มเมนูตาม NAV_GROUPS ใน navConfig.js — "งานคลัง" แยกเป็น 2 กลุ่ม 26/11/2569
-    await expect(page.getByText('รับ-จ่ายยา', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('ดูแลคลัง', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('รายงาน', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('ระบบ', { exact: true }).first()).toBeVisible();
+    // กลุ่มเมนูตาม NAV_GROUPS ใน navConfig.js — จัดใหม่ทั้งชุด 23/12/2569
+    for (const g of ['เบิก-จ่าย', 'รับยา-จัดซื้อ', 'ดูแลคลัง', 'รายงาน', 'ช่วยเหลือ', 'ระบบ']) {
+      await expect(page.getByText(g, { exact: true }).first()).toBeVisible();
+    }
 
-    // ชั้นบนสุด: หน้าเดี่ยว + เมนูแม่ของหน้าที่อยู่ในเมนูย่อย ต้องเห็นครบโดยไม่ต้องกาง
-    const top = ['เบิกยาออนไลน์', 'แผนผังคลังยา', 'รับยา', 'คืนยา / ยาเสียหาย', 'ประวัติเบิกจ่าย', 'วิเคราะห์การเบิก'];
+    // ชั้นบนสุด: ต้องเห็นครบโดยไม่ต้องกาง (ส่งบัญชี/สแกนบิลขึ้นชั้นบนแล้ว · เลิกเมนูย่อย "รับยา")
+    const top = ['เบิกยาออนไลน์', 'ประวัติเบิกจ่าย', 'ประวัติรับยา', 'ส่งบัญชี', 'แผนผังคลังยา', 'คืนยา / ยาเสียหาย', 'วิเคราะห์การเบิก'];
     const visible = await Promise.all(
       top.map(n => page.getByRole('button', { name: menuName(n) }).first().isVisible().catch(() => false))
     );

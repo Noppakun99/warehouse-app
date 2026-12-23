@@ -8,7 +8,7 @@ import {
   Activity, ShoppingCart, ClipboardList, Users, BarChart3, Layers,
   FileText, ClipboardCheck, Send, ScanLine, ListChecks, Building2,
   Undo2, Trash2, ScrollText, ArrowLeftRight, CalendarDays, Thermometer,
-  MessageSquare, Settings2, Clock, Droplet, Pill, Hourglass, BookOpen, SmilePlus,
+  MessageSquare, Settings2, Clock, Droplet, Pill, Hourglass, BookOpen, SmilePlus, FileBarChart,
 } from 'lucide-react';
 
 // โครงสร้างเมนู — รองรับ 3 แบบใน group.items / children:
@@ -21,41 +21,56 @@ import {
 // แยก "งานคลัง" 8 ข้อเป็น 2 กลุ่ม (user เลือก 26/11/2569): รับ-จ่ายยา = ของเข้า-ออกคลัง · ดูแลคลัง = ดูแลของที่อยู่ในคลัง
 //   ระบบ = ตั้งค่า/ดูแล รวมเป็น submenu เดียว · page key ไม่เปลี่ยน (สิทธิ์รายคน Rule #23 ไม่กระทบ)
 //   อ้างอิง NN/g "Navigation Menus - 5 Tips" + Untitled UI sidebar (ไอคอนสีเดียว ชั้นบนน้อยข้อ เมนูย่อยกางได้)
+// จัดใหม่ทั้งชุด 23/12/2569 (user ถาม "หาเมนูยากไหม" แล้วเลือกจัดใหม่): จัดตามงาน 6 กลุ่ม — เลิกเมนูย่อย "รับยา"
+//   (ส่งบัญชี/สแกนบิลขึ้นชั้นบน) · ประวัติเบิกจ่ายอยู่กับงานเบิก · ระบบการสั่งซื้ออยู่กับรับยา · บัตรยา/นโยบายคืนอยู่ดูแลคลัง
+//   · ทะเบียนคงคลังย้ายจากเมนูระบบมารายงาน · แบบฟอร์มอยู่ช่วยเหลือ · page key ไม่เปลี่ยน
 export const NAV_GROUPS = [
   {
-    label: 'รับ-จ่ายยา', dot: 'bg-emerald-500',
+    label: 'เบิก-จ่าย', dot: 'bg-blue-500',
     items: [
       { page: 'requisition', icon: Package,  title: 'เบิกยาออนไลน์',     c: 'blue',   roles: ['requester', 'staff', 'admin'] },
-      {
-        key: 'receive', icon: TrendingUp, title: 'รับยา', c: 'emerald', roles: ['requester', 'staff', 'admin'],
-        children: [
-          { page: 'receive',      icon: TrendingUp, title: 'ประวัติรับยา', c: 'emerald', roles: ['requester', 'staff', 'admin'] },
-          { page: 'receive-ap',   icon: Send,       title: 'ส่งบัญชี',      c: 'emerald', roles: ['staff', 'admin'] },
-          { page: 'receive-scan', icon: ScanLine,   title: 'สแกนบิล',       c: 'emerald', roles: ['staff', 'admin'] },
-        ],
-      },
+      { page: 'dispense', icon: TrendingDown, title: 'ประวัติเบิกจ่าย', c: 'rose', roles: ['requester', 'staff', 'admin'] },
       { page: 'return',      icon: RotateCcw, title: 'คืนยา / ยาเสียหาย', c: 'violet', roles: ['requester', 'staff', 'admin'] },
       { page: 'loan',        icon: ArrowLeftRight, title: 'ยืม-คืนยาระหว่าง รพ.', c: 'sky', roles: ['requester', 'staff', 'admin'] },
+    ],
+  },
+  {
+    label: 'รับยา-จัดซื้อ', dot: 'bg-emerald-500',
+    items: [
+      { page: 'receive',      icon: TrendingUp, title: 'ประวัติรับยา', c: 'emerald', roles: ['requester', 'staff', 'admin'] },
+      { page: 'receive-ap',   icon: Send,       title: 'ส่งบัญชี',      c: 'emerald', roles: ['staff', 'admin'] },
+      { page: 'receive-scan', icon: ScanLine,   title: 'สแกนบิล',       c: 'emerald', roles: ['staff', 'admin'] },
+      // รวม 4 เมนูย่อยเดิม (วิเคราะห์/ใบสั่งซื้อแยกบริษัท/ตรวจสูตร/ประวัติ) เป็นระบบเดียว มีแท็บข้างใน (14/11/2569)
+      { page: 'reorder',     icon: ShoppingCart, title: 'ระบบการสั่งซื้อยา', c: 'orange', roles: ['staff', 'admin'] },
     ],
   },
   {
     label: 'ดูแลคลัง', dot: 'bg-indigo-500',
     items: [
       { page: 'inventory',   icon: Database,  title: 'แผนผังคลังยา',       c: 'indigo', roles: ['requester', 'staff', 'admin'] },
+      { page: 'stockcard', icon: ScrollText, title: 'การ์ดคลัง (Stockcard)', c: 'teal', roles: ['requester', 'staff', 'admin'] },
       { page: 'stockcount', icon: ClipboardCheck, title: 'ตรวจนับคงคลัง',   c: 'emerald', roles: ['staff', 'admin'] },
       { page: 'temperature', icon: Thermometer, title: 'อุณหภูมิที่เก็บยา', c: 'sky',   roles: ['staff', 'admin'] },
-      // รวม 4 เมนูย่อยเดิม (วิเคราะห์/ใบสั่งซื้อแยกบริษัท/ตรวจสูตร/ประวัติ) เป็นระบบเดียว มีแท็บข้างใน — งานคลัง ไม่ใช่งานจัดซื้อ (14/11/2569)
-      { page: 'reorder',     icon: ShoppingCart, title: 'ระบบการสั่งซื้อยา', c: 'orange', roles: ['staff', 'admin'] },
+      { page: 'return-policy', icon: Building2, title: 'นโยบายคืนบริษัท', c: 'violet', roles: ['staff', 'admin'] },
     ],
   },
   {
-    label: 'รายงาน', dot: 'bg-blue-500',
+    label: 'รายงาน', dot: 'bg-cyan-500',
     items: [
-      { page: 'dispense', icon: TrendingDown, title: 'ประวัติเบิกจ่าย', c: 'rose', roles: ['requester', 'staff', 'admin'] },
-      { page: 'stockcard', icon: ScrollText, title: 'การ์ดคลัง (Stockcard)', c: 'teal', roles: ['requester', 'staff', 'admin'] },
-      { page: 'return-policy', icon: Building2, title: 'นโยบายคืนบริษัท', c: 'violet', roles: ['staff', 'admin'] },
-      { page: 'dead-stock', icon: Hourglass, title: 'ยาไม่เคลื่อนไหว', c: 'rose', roles: ['staff', 'admin'] },
+      // รายงานที่ส่งหัวหน้าบ่อย 4 อย่างในหน้าเดียว — ReportsHubApp.jsx (23/12/2569)
+      { page: 'head-reports', icon: FileBarChart, title: 'รายงานส่งหัวหน้า', c: 'cyan', roles: ['staff', 'admin'] },
+      { page: 'ledger',   icon: Layers,         title: 'ทะเบียนคงคลัง',   c: 'teal',  roles: ['staff', 'admin'] }, // staff ดู + ออกไฟล์ 5 แฟ้ม · นำเข้า/ล็อกงวด = admin
       { page: 'analytics', icon: Activity, title: 'วิเคราะห์การเบิก', c: 'cyan', roles: ['requester', 'staff', 'admin'] },
+      { page: 'dead-stock', icon: Hourglass, title: 'ยาไม่เคลื่อนไหว', c: 'rose', roles: ['staff', 'admin'] },
+    ],
+  },
+  {
+    // คู่มือการใช้แอป (หัวข้อตาม role) + ตารางการทำงาน (ทุกคนเห็น · admin แก้) — ManualApp.jsx (19/11/2569)
+    label: 'ช่วยเหลือ', dot: 'bg-sky-500',
+    items: [
+      { page: 'manual', icon: BookOpen, title: 'คู่มือและตารางงาน', c: 'sky', roles: ['requester', 'staff', 'admin'] },
+      // แบบประเมินความพึงพอใจการเบิกยา — SatisfactionSurveyApp.jsx (30/11/2569 · หลักฐาน HA27)
+      { page: 'survey', icon: SmilePlus, title: 'ประเมินความพึงพอใจ', c: 'sky', roles: ['requester', 'staff', 'admin'] },
       {
         key: 'forms', icon: FileText, title: 'แบบฟอร์มต่างๆ', c: 'slate', roles: ['requester', 'staff', 'admin'],
         children: [
@@ -78,7 +93,6 @@ export const NAV_GROUPS = [
       {
         key: 'system', icon: Settings2, title: 'ตั้งค่าและดูแลระบบ', c: 'slate', roles: ['staff', 'admin'],
         children: [
-          { page: 'ledger',   icon: Layers,         title: 'ทะเบียนคงคลัง',   c: 'teal',  roles: ['staff', 'admin'] }, // staff ดู + ออกไฟล์ 5 แฟ้ม · นำเข้า/ล็อกงวด = admin
           { page: 'holiday',  icon: CalendarDays,   title: 'ปฏิทินคลังยา',    c: 'sky',   roles: ['admin'] },
           // งานค้างจากไลน์ — **admin เท่านั้น** (เนื้อหาเป็นบทสนทนาภายในของหัวหน้ากับเจ้าหน้าที่ ดู ADR-0022)
           { page: 'linetask', icon: MessageSquare,  title: 'งานค้างจากไลน์', c: 'teal',  roles: ['admin'] },
@@ -86,15 +100,6 @@ export const NAV_GROUPS = [
           { page: 'users',    icon: Users,          title: 'จัดการผู้ใช้งาน', c: 'slate', roles: ['admin'] },
         ],
       },
-    ],
-  },
-  {
-    // คู่มือการใช้แอป (หัวข้อตาม role) + ตารางการทำงาน (ทุกคนเห็น · admin แก้) — ManualApp.jsx (19/11/2569)
-    label: 'ช่วยเหลือ', dot: 'bg-sky-500',
-    items: [
-      { page: 'manual', icon: BookOpen, title: 'คู่มือและตารางงาน', c: 'sky', roles: ['requester', 'staff', 'admin'] },
-      // แบบประเมินความพึงพอใจการเบิกยา — SatisfactionSurveyApp.jsx (30/11/2569 · หลักฐาน HA27)
-      { page: 'survey', icon: SmilePlus, title: 'ประเมินความพึงพอใจ', c: 'sky', roles: ['requester', 'staff', 'admin'] },
     ],
   },
 ];
