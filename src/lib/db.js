@@ -2008,6 +2008,39 @@ export async function fetchDepartmentRequisitions({ department, dateFrom = '', d
   return { rows, capped: false }
 }
 
+// ใบล่าสุดของแต่ละประเภท (ยา/น้ำเกลือ/ถุงขวด) ของหน่วยงาน — ปุ่มกรองประเภทบนหน้าประวัติการเบิกยา
+// query แยกจาก fetchDepartmentRequisitions เพราะไม่กรองวันที่ = 100 ใบล่าสุด ประเภทที่เบิกนานๆ ครั้งหลุดชุดนั้น
+// ใบ "ไม่อนุมัติ" ไม่นับเป็นการเบิก · คืน { [type]: { created_at, req_number } | null }
+export async function fetchLatestRequisitionByType({ department, types = [] }) {
+  if (!supabase || !department) return {}
+  const results = await Promise.all(types.map(async (t) => {
+    const { data, error } = await supabase.from('requisitions').select('created_at, req_number')
+      .eq('department', department).eq('req_type', t).neq('status', 'rejected')
+      .order('created_at', { ascending: false }).limit(1)
+    if (error) throw error
+    return [t, data?.[0] || null]
+  }))
+  return Object.fromEntries(results)
+}
+
+// รูปยาหลายรหัสในครั้งเดียว — การ์ดยาหน้าเบิกยา (user สั่ง 23/12/2569 "เพิ่มรูปในหน้าเบิกยาด้วย ตามบริษัท")
+// ตาราง/ลำดับ/URL เดียวกับรูปในบัตรยา (fetchDrugProfile) · คืน { [drug_code]: [{ id, brand, company, path, source, url }] }
+export async function fetchDrugImagesForCodes(codes = []) {
+  const list = [...new Set(codes.map(c => String(c || '').trim()).filter(Boolean))]
+  if (!supabase || !list.length) return {}
+  const out = Object.fromEntries(list.map(c => [c, []]))
+  for (let i = 0; i < list.length; i += 200) {
+    const { data, error } = await supabase.from('drug_image').select('id, drug_code, brand, company, path, source')
+      .in('drug_code', list.slice(i, i + 200)).order('sort').order('id')
+    if (error) throw error
+    for (const r of data || []) {
+      const code = String(r.drug_code).trim()
+      ;(out[code] ||= []).push({ ...r, url: supabase.storage.from('drug-images').getPublicUrl(r.path).data.publicUrl })
+    }
+  }
+  return out
+}
+
 // realtime ตาราง requisitions (อยู่ใน publication supabase_realtime แล้ว) — คืนฟังก์ชันยกเลิก
 export function subscribeRequisitionChanges(name, onChange) {
   if (!supabase) return () => {}

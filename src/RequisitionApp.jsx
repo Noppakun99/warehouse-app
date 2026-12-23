@@ -32,9 +32,10 @@ import PickupFields, { RecvPickupSection } from './PickupFields';
 import { normalizePickup, hasPickup, formatPickup, pickupStage, fmtPickupAt } from './lib/reqPickup';
 import { PickupHandoffBlock, PickupPersonModal, CancelPickupModal } from './PickupHandoff';
 import Toast from './Toast';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions } from './lib/db';
+import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes } from './lib/db';
 import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
+import DrugImages from './DrugImages';
 
 // ============================================================
 // Config
@@ -799,6 +800,10 @@ async function fetchReceiveRows(codes) {
   return rows;
 }
 
+// ชื่อบริษัทใน lot ("บริษัท พรอส ฟาร์มา จำกัด") ≠ ในทะเบียนรูป ("พรอส ฟาร์มา") — ตรรกะเดียวกับ sameCo ใน DrugImages.jsx
+const normCompany = (s) => String(s || '').replace(/บริษัท|จำกัด|\(มหาชน\)|\(ประเทศไทย\)|ห้างหุ้นส่วน(สามัญ)?|\s+/g, '');
+const sameCompany = (a, b) => { const x = normCompany(a), y = normCompany(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
 function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHistory, onBack, addTo = null }) {
   const [q, setQ]              = useState('');
   const [rawResults, setRawResults] = useState([]);   // inventory data (no reservation)
@@ -919,6 +924,18 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     fetchSupplyStatus(outCodesKey.split('|')).then(r => { if (alive) setSupply(r); }).catch(() => {});
     return () => { alive = false; };
   }, [outCodesKey]);
+
+  // รูปยาบนการ์ด (user สั่ง 23/12/2569) — โหลดเฉพาะรหัสที่ยังไม่เคยโหลด · โหลดไม่ได้ = การ์ดไม่มีรูป (ไม่บล็อกการเบิก)
+  const [imagesByCode, setImagesByCode] = useState({});
+  const imgCodesKey = [...new Set(results.slice(0, 60).map(d => String(d.code || '').trim()).filter(Boolean))].sort().join('|');
+  useEffect(() => {
+    const need = imgCodesKey ? imgCodesKey.split('|').filter(c => !(c in imagesByCode)) : [];
+    if (!need.length) return;
+    let alive = true;
+    fetchDrugImagesForCodes(need).then(m => { if (alive) setImagesByCode(prev => ({ ...prev, ...m })); }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- imagesByCode ใช้กันโหลดซ้ำเท่านั้น ใส่แล้วยิงซ้ำทุกครั้งที่ได้ผล
+  }, [imgCodesKey]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -1264,6 +1281,19 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                     <span className="text-sm text-slate-400 dark:text-slate-500">รหัส: {drug.code}</span>
                     {inCart && <span className="text-sm text-[#1E90FF] font-bold bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded-full">ในตะกร้า: {inCart.requestedQty === 0 ? ALREADY_GOT_PREFIX : `${(inCart.requestedQty / (inCart.entryPack || 1)).toLocaleString()} ${cartUnitText(inCart)}`}</span>}
                   </div>
+                  {/* รูปยาตามบริษัท — บริษัทที่มีของในคลังขึ้นก่อน (lot FEFO แรกก่อน) · บริษัทที่มีของแต่ยังไม่มีรูปขึ้นช่องว่าง (DrugImages) */}
+                  {(() => {
+                    const imgs = imagesByCode[String(drug.code || '').trim()] || [];
+                    if (!imgs.length) return null;
+                    const lotCos = (outOfStock ? [] : drug.fefoLots || []).map(l => l.supplier).filter(s => s && s !== '-');
+                    const rank = (i) => { const k = lotCos.findIndex(s => sameCompany(s, i.company)); return k < 0 ? lotCos.length : k; };
+                    return (
+                      <div className="mt-2">
+                        <DrugImages key={drug.code} images={[...imgs].sort((a, b) => rank(a) - rank(b))}
+                          lots={lotCos.map(s => ({ qty: 1, bills: [{ supplier: s }] }))} />
+                      </div>
+                    );
+                  })()}
                   {drug.discontinued && (() => {
                     const ptc = ptcOutMap[codeKey(drug.code)];
                     const when = ptc?.ptc_date ? isoToThaiBE(ptc.ptc_date) : '';
@@ -2223,6 +2253,16 @@ async function buildCoverHtml(req, autoPrint = true) {
     .tight .sig { margin-top: 16px; }
     /* แถวตารางชิดขึ้น 1px บน/ล่างก่อนแตะช่องเซ็น — ใบ 8 รายการ (ชื่อยา 2 บรรทัด 2 แถว) เกินหน้าแค่ 1.4px (user 03/12/2569) */
     .tight table.grid td { padding-top: 1px; padding-bottom: 1px; }
+    /* .compact = ขั้นสุดท้ายก่อนยกรายการไปหน้าใหม่ (ต่อจาก .tight · paginatedPrint.js) — ช่องเซ็นครบทุกบรรทัด ตัวอักษร 15 → 13.5px บรรทัดชิด
+       ส่วนท้ายสูง 514 → 411px · ใบห้องยา G 69 รายการ REQ-20261222-4042 หน้า 3 ว่าง 42% รายการ 69 ไปหน้า 4 คนเดียว (user แจ้ง 23/12/2569)
+       ลองเรียง 3 คอลัมน์แล้วสูงกว่าเดิม (560px — คอลัมน์แคบ ชื่อ/ตำแหน่งตัดหลายบรรทัด) */
+    .compact .col { font-size: 13.5px; line-height: 1.3; }
+    .compact .col .ln { margin-bottom: 3px; }
+    .compact .col p { margin-bottom: 2px; }
+    .compact .ln.dt { margin-top: 6px; }
+    .compact .blk { margin-bottom: 12px; }
+    .compact .sum { margin-top: 8px; }
+    .compact .cols { margin-top: 4px; }
     .step { display: inline-block; min-width: 1.35em; height: 1.35em; line-height: 1.3em; border: 1px solid #000; border-radius: 50%; text-align: center; font-size: 13px; font-weight: 700; margin-right: 3px; }`;
 
   // ไม่มีป้าย "ผู้เบิกลงชื่อกำกับหน้า" แล้ว (user 23/11/2569) — ท้ายกระดาษทุกหน้ามีเลขที่เบิก + หน้า n/N ผูกแผ่นอยู่แล้ว
@@ -2324,6 +2364,9 @@ async function shareFormPdf(doc, req, auth) {
 }
 
 // ---- Requisition History ----
+// ลำดับปุ่มประเภทบนหน้าประวัติการเบิกยา — ยาก่อน (เบิกบ่อยสุด) · key ต้องอยู่ใน REQ_TYPES
+const HISTORY_TYPE_ORDER = ['drug', 'saline', 'supply'];
+
 function RequisitionHistory({ info, onBack, auth = {} }) {
   const [list, setList]           = useState([]);
   const [loading, setLoading]     = useState(true);
@@ -2343,6 +2386,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [capped, setCapped]             = useState(false); // ไม่กรองวันที่ = 100 ใบล่าสุด
   const [dateFrom, setDateFrom]         = useState('');
   const [dateTo, setDateTo]             = useState('');
+  const [typeFilter, setTypeFilter]     = useState(''); // '' = ทุกประเภท · drug/saline/supply (requisitions.req_type)
+  const [latestByType, setLatestByType] = useState({}); // ใบล่าสุดของแต่ละประเภท ไม่ขึ้นกับช่วงวันที่
   const [confirmingReceived, setConfirmingReceived] = useState(null); // req ที่เปิดโมดอลยืนยันรับยา
   const [receiving, setReceiving] = useState(false);
   const [recvPickup, setRecvPickup] = useState({ on: false, name: '', department: '' }); // "มีคนอื่นมารับแทน" ในกล่องยืนยันรับยา
@@ -2368,6 +2413,9 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
       setActionMsg({ text: 'โหลดประวัติไม่สำเร็จ: ' + e.message, tone: 'error' });
     }
     setLoading(false);
+    // วันที่เบิกล่าสุดบนปุ่มประเภท — โหลดไม่ได้ = ปุ่มยังกรองได้ แค่ไม่มีวันที่
+    fetchLatestRequisitionByType({ department: info.department, types: HISTORY_TYPE_ORDER })
+      .then(setLatestByType).catch(() => setLatestByType({}));
   }, [info, dateFrom, dateTo]);
 
   useEffect(() => {
@@ -2575,24 +2623,27 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
     setSaving(false);
   };
 
+  // ปุ่มประเภทกรองก่อนทุกอย่าง (ค้นยา · ตารางรายยา · รายการใบ) — ใบเก่าที่ไม่มีประเภท (req_type NULL) เห็นเฉพาะ "ทั้งหมด"
+  const typedList = useMemo(() => (typeFilter ? list.filter(r => r.req_type === typeFilter) : list), [list, typeFilter]);
+
   // รายชื่อยาทั้งหมดจากประวัติ — สำหรับ autocomplete
   const historyDrugNames = useMemo(() => {
     const seen = new Set();
-    list.forEach(req => (req.requisition_items || []).forEach(item => {
+    typedList.forEach(req => (req.requisition_items || []).forEach(item => {
       if (item.drug_name) seen.add(item.drug_name.trim());
     }));
     return [...seen].sort().map(name => ({ name, type: '' }));
-  }, [list]);
+  }, [typedList]);
 
   // กรองใบเบิกที่มียา (ชื่อ) หรือ lot ที่จ่าย ตรงกับคำค้น (คิวข้อ 57)
   // ใบที่จ่ายแล้วรอกดรับขึ้นบนสุด (user สั่ง 01/12/2569 — เดิมปุ่มอยู่ท้ายใบที่กางแล้ว ต้องเลื่อนหา) · ที่เหลือคงลำดับใหม่→เก่า
   const filteredList = useMemo(() => {
-    const rows = list.filter(req => reqMatchesQuery(req, drugSearch));
+    const rows = typedList.filter(req => reqMatchesQuery(req, drugSearch));
     return [...rows.filter(r => r.status === 'dispensed'), ...rows.filter(r => r.status !== 'dispensed')];
-  }, [list, drugSearch]);
+  }, [typedList, drugSearch]);
 
   // เลือกยาจาก dropdown → ตารางรายยาทีละแถว (คิวข้อ 63)
-  const drugRows = useMemo(() => pickedDrug ? drugLinesFor(list, historyDrug(list, pickedDrug)) : [], [list, pickedDrug]);
+  const drugRows = useMemo(() => pickedDrug ? drugLinesFor(typedList, historyDrug(typedList, pickedDrug)) : [], [typedList, pickedDrug]);
   const drugSum = useMemo(() => summarizeDrugLines(drugRows), [drugRows]);
 
   // กดแถวในตารางรายยา → กลับรายการใบ กางใบนั้น แล้วเลื่อนไปหา
@@ -2630,6 +2681,27 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
               <X size={12}/> ล้าง
             </button>
           )}
+        </div>
+
+        {/* ประเภทใบเบิก + วันที่เบิกล่าสุดของแต่ละประเภท (user สั่ง 23/12/2569) — วันที่ล่าสุดไม่ขึ้นกับช่วงวันที่ที่เลือก */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {[{ key: '', label: 'ทั้งหมด' }, ...HISTORY_TYPE_ORDER.map(key => ({ key, label: reqTypeLabel(key) }))].map(t => {
+            const on = typeFilter === t.key;
+            const latest = t.key ? latestByType[t.key] : null;
+            return (
+              <button key={t.key || 'all'} type="button" onClick={() => { setTypeFilter(t.key); setPickedDrug(null); }}
+                className={`min-w-0 text-left rounded-xl border px-3 py-2 transition-colors ${on
+                  ? 'border-[#1E90FF] bg-blue-50 dark:bg-blue-950/40'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
+                <span className={`block text-sm font-semibold truncate ${on ? 'text-[#1E90FF] dark:text-blue-300' : 'text-slate-700 dark:text-slate-200'}`}>{t.label}</span>
+                <span className="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {!t.key ? 'ทุกประเภทใบเบิก'
+                    : latest ? `เบิกล่าสุด ${new Date(latest.created_at).toLocaleDateString('th-TH', { dateStyle: 'medium' })}`
+                    : 'ยังไม่เคยเบิก'}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* DrugSearchBar — ค้นหาย้อนหลังตามชื่อยา */}
@@ -2710,7 +2782,9 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
 
         {!loading && !pickedDrug && filteredList.length === 0 && (
           <p className="text-center text-slate-500 dark:text-slate-400 py-20">
-            {drugSearch ? `ไม่พบใบเบิกที่มียาหรือ lot "${drugSearch}"` : 'ยังไม่มีประวัติการเบิกยา'}
+            {drugSearch ? `ไม่พบใบเบิกที่มียาหรือ lot "${drugSearch}"`
+              : typeFilter && list.length > 0 ? `ไม่มีใบเบิก${reqTypeLabel(typeFilter)}ในช่วงที่แสดง`
+              : 'ยังไม่มีประวัติการเบิกยา'}
           </p>
         )}
         {!pickedDrug && filteredList.map(req => {
