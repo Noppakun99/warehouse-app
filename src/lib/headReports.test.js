@@ -1,0 +1,149 @@
+// golden test: src/lib/headReports.js — npm run test:headreports (ข้อมูลสมมติทั้งหมด · repo public)
+import {
+  ledgerSummary, ledgerLineText, expirySummary, expiryLineText, fiscalYearBE, fiscalRange, rangePresets,
+  isRealDispense, isCommunityDept, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText,
+  dispenseExcelSheets, dispensePrice, dispenseUnit, purchaseWaiting, purchaseLineText, purchaseExcelSheets,
+  isoToBE, DEPT_MODES,
+} from './headReports.js';
+import { buildLedgerReport } from './ledgerReport.js';
+
+let pass = 0, fail = 0;
+const eq = (name, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  ok ? pass++ : fail++;
+  console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `\n    ได้ ${JSON.stringify(got)}\n    ควร ${JSON.stringify(want)}`}`);
+};
+
+// ── การ์ด 1 ──
+const ledgerRows = [
+  { drug_code: '1000001', drug_name: 'ยาทดสอบ ก', drug_type: 'Tablet', item_type: 'ยกยอด', unit: '500เม็ด', price_per_unit: 100, carry_in_value: 1000, in_value: 0, out_value: 300, closing_value: 700 },
+  { drug_code: '1000002', drug_name: 'ยาทดสอบ ข', drug_type: 'Capsule', item_type: 'ซื้อยา', unit: 'ขวด', price_per_unit: 20.5, carry_in_value: 0, in_value: 41, out_value: 0, closing_value: 41 },
+  { drug_code: '2000001', drug_name: 'ถุงทดสอบ', drug_type: 'เวชภัณฑ์มิใช่ยา', item_type: 'ยกยอด', unit: 'ใบ', price_per_unit: 1.25, carry_in_value: 10, in_value: 0, out_value: 0, closing_value: 10 },
+  { drug_code: '3000001', drug_name: 'ยาบริจาคทดสอบ', drug_type: 'Tablet', item_type: 'บริจาค', unit: 'เม็ด', price_per_unit: 1, carry_in_value: 99, in_value: 0, out_value: 0, closing_value: 99 },
+];
+const ls = ledgerSummary('2026-11', buildLedgerReport(ledgerRows), 'closed');
+eq('ledger: มูลค่ายา/มิใช่ยา/รวม (ตัดยาบริจาคตามแบบรายงาน)', [ls.drugValue, ls.nonValue, ls.totalValue, ls.drugCodes, ls.nonCodes], [741, 10, 751, 2, 1]);
+eq('ledger: เดือน พ.ศ.', [ls.monthFull, ls.yearBE], ['พฤศจิกายน', 2569]);
+eq('ledger: ข้อความไลน์', ledgerLineText(ls).split('\n'), [
+  'ส่งแบบรายงานผลการตรวจสอบพัสดุ (ยอดคงคลัง) เดือน พฤศจิกายน 2569',
+  'มูลค่าคงเหลือ ยา 741.00 บาท (2 รายการ)',
+  'มูลค่าคงเหลือ เวชภัณฑ์มิใช่ยา 10.00 บาท (1 รายการ)',
+  'รวม 751.00 บาท',
+]);
+eq('ledger: งวดยังไม่ปิด ติดป้าย', ledgerLineText({ ...ls, status: 'open' }).split('\n')[0].endsWith('(งวดยังไม่ปิด)'), true);
+
+// ── การ์ด 2 ──
+const d = (y, m, dd) => new Date(y, m - 1, dd);
+const expiring = [
+  { code: 'A1', name: 'ยา ก', lot: 'L1', expDate: d(2027, 1, 31), daysLeft: 39, qty: 5, unit: '50amp' },
+  { code: 'A1', name: 'ยา ก', lot: 'L2', expDate: d(2027, 3, 23), daysLeft: 90, qty: 2, unit: '50amp' },
+  { code: 'B1', name: 'ยา ข', lot: '-', expDate: d(2027, 3, 24), daysLeft: 91, qty: 1200, unit: 'เม็ด' },
+  { code: 'C1', name: 'ยา ค', lot: 'X9', expDate: d(2026, 12, 20), daysLeft: -3, qty: 1, unit: 'ขวด' },
+  { code: 'D1', name: 'ยา ง', lot: 'Z', expDate: d(2026, 12, 23), daysLeft: 0, qty: 3, unit: 'ขวด' },
+];
+const e90 = expirySummary(expiring, 90);
+eq('expiry 90: ขอบ 0 และ 90 วันนับ · 91 ไม่นับ · หมดอายุแยก', [e90.withinLots, e90.withinCodes, e90.expiredLots, e90.within.map(r => r.lot)], [3, 2, 1, ['Z', 'L1', 'L2']]);
+eq('expiry 180: นับเพิ่ม lot 91 วัน', expirySummary(expiring, 180).withinLots, 4);
+eq('expiry: ข้อความไลน์', expiryLineText(e90, d(2026, 12, 23)).split('\n'), [
+  'ยาใกล้หมดอายุภายใน 90 วัน (ข้อมูล 23/12/2569)',
+  'ยังไม่หมดอายุ 3 lot (2 รายการ) · หมดอายุแล้วยังอยู่ในคลัง 1 lot',
+  '',
+  '1) ยา ง lot Z exp 23/12/2569 (หมดอายุวันนี้) จำนวน 3 ขวด',
+  '2) ยา ก lot L1 exp 31/01/2570 (อีก 39 วัน) จำนวน 5 กล่อง (50 amp)',
+  '3) ยา ก lot L2 exp 23/03/2570 (อีก 90 วัน) จำนวน 2 กล่อง (50 amp)',
+  '',
+  'หมดอายุแล้ว (รอเปลี่ยนคืน/ทำลาย)',
+  '1) ยา ค lot X9 exp 20/12/2569 (หมดอายุแล้ว 3 วัน) จำนวน 1 ขวด',
+]);
+
+// ── การ์ด 3: ช่วงวันที่ ──
+eq('ปีงบ: ธ.ค.2569 = ปีงบ 2570 · ก.ย. = ปีเดิม', [fiscalYearBE(d(2026, 12, 23)), fiscalYearBE(d(2026, 9, 30)), fiscalYearBE(d(2026, 10, 1))], [2570, 2569, 2570]);
+eq('ปีงบ 2569 = 1 ต.ค.2568 – 30 ก.ย.2569', fiscalRange(2569), { from: '2025-10-01', to: '2026-09-30' });
+eq('preset เดือนก่อน (ม.ค. → ธ.ค. ปีก่อน)', rangePresets(d(2027, 1, 5))[2], { key: 'prevMonth', label: 'ธ.ค.69', from: '2026-12-01', to: '2026-12-31' });
+eq('preset ปีงบนี้/ก่อน', rangePresets(d(2026, 12, 23)).slice(0, 2).map(p => p.label), ['ปีงบ 2570', 'ปีงบ 2569']);
+
+// ── การ์ด 3: แถวที่นับ ──
+eq('กฎแถว: คืนยา/บันทึกเท่านั้น/เบิกเพิ่มจากความผิดพลาด/qty 0 ไม่นับ', [
+  isRealDispense({ department: 'OPD', qty_out: 1 }),
+  isRealDispense({ department: 'คืนยา', qty_out: 1 }),
+  isRealDispense({ department: 'เบิกเพิ่มจากความผิดพลาด', qty_out: 1 }),
+  isRealDispense({ department: 'ER', item_type: 'บันทึกเท่านั้น', qty_out: 1 }),
+  isRealDispense({ department: 'OPD', qty_out: 0 }),
+], [true, false, false, false, false]);
+eq('กลุ่ม รพ.สต./ศูนย์ (DEPT_GROUP 5/6) · ช่องว่างเกินยังจับได้', [
+  isCommunityDept('รพสต.คูคต'), isCommunityDept('รพสต.วัดประยูร'), isCommunityDept('ศูนย์บริการสาธารณสุข  1 (ชุมชนสินสมุทร)'),
+  isCommunityDept('เทศบาลนครรังสิต'), isCommunityDept('OPD'), isCommunityDept('รพ.ปทุมธานี'),
+], [true, true, true, true, false, false]);
+eq('drug_unit ตัวเลข = ราคาเก่า ไม่ใช่หน่วย', [dispenseUnit({ drug_unit: '12.5' }), dispensePrice({ drug_unit: '12.5' }), dispensePrice({ price_per_unit: 0, drug_unit: '5' }), dispensePrice({ drug_unit: 'ขวด' })], ['', 12.5, 0, null]);
+
+const disp = [
+  { dispense_date: '2026-10-05', department: 'รพสต.คูคต', drug_code: 'A1', drug_name: 'ยา ก', drug_type: 'Tablet', drug_unit: '500เม็ด', price_per_unit: 100, qty_out: 2, lot: 'L1', exp: '01/01/2028' },
+  { dispense_date: '2026-11-01', department: 'รพสต.คูคต', drug_code: 'A1', drug_name: 'ยา ก', drug_type: 'Tablet', drug_unit: '1000เม็ด', price_per_unit: 190, qty_out: 1, lot: 'L2', exp: '01/01/2028' },
+  { dispense_date: '2026-10-20', department: 'เทศบาลนครรังสิต', drug_code: 'A1', drug_name: 'ยา ก', drug_type: 'Tablet', drug_unit: '500เม็ด', price_per_unit: 100, qty_out: 1, lot: 'L1', exp: '01/01/2028' },
+  { dispense_date: '2026-10-20', department: 'เทศบาลนครรังสิต', drug_code: 'B1', drug_name: 'ยา ข', drug_type: 'Syrup', drug_unit: 'ขวด', price_per_unit: null, qty_out: 10, lot: 'S1', exp: '' },
+  { dispense_date: '2026-10-21', department: 'OPD', drug_code: 'B1', drug_name: 'ยา ข', drug_type: 'Syrup', drug_unit: 'ขวด', price_per_unit: 8, qty_out: 50 },
+  { dispense_date: '2026-10-22', department: 'คืนยา', drug_code: 'B1', drug_name: 'ยา ข', drug_type: 'Syrup', drug_unit: 'ขวด', price_per_unit: 8, qty_out: 5 },
+];
+const comm = filterDispense(disp, { deptMode: DEPT_MODES.COMMUNITY });
+eq('filter community: 4 แถว (ตัด OPD + คืนยา)', comm.length, 4);
+eq('filter custom + ยา', filterDispense(disp, { deptMode: DEPT_MODES.CUSTOM, depts: ['OPD', 'รพสต.คูคต'], drugCodes: ['B1'] }).map(r => r.department), ['OPD']);
+eq('filter all: ตัดแค่คืนยา', filterDispense(disp).length, 5);
+eq('filter คำค้นยา ชื่อ/รหัส ไม่สนตัวพิมพ์', [filterDispense(disp, { drugQuery: 'b1' }).length, filterDispense(disp, { drugQuery: ' ยา ก ' }).length], [2, 3]);
+
+const sum = summarizeDispense(comm);
+eq('summary totals', sum.totals, { value: 490, rows: 4, codes: 2, lines: 3, depts: 2, noPriceRows: 1, from: '2026-10-05', to: '2026-11-01' });
+eq('summary: รหัสเดียวคนละหน่วย = คนละบรรทัด · เรียงมูลค่า', sum.drugs.map(g => [g.code, g.unit, g.qty, g.value, g.deptCount, g.noPriceRows]), [
+  ['A1', '500เม็ด', 3, 300, 2, 0], ['A1', '1000เม็ด', 1, 190, 1, 0], ['B1', 'ขวด', 10, 0, 1, 1],
+]);
+eq('summary: แยกหน่วยงาน', sum.depts.map(x => [x.dept, x.value, x.items.length]), [['รพสต.คูคต', 390, 2], ['เทศบาลนครรังสิต', 100, 2]]);
+
+const scope = dispenseScopeText({ deptMode: DEPT_MODES.COMMUNITY, rangeLabel: 'ปีงบ 2570', from: '2026-10-01', to: '2027-09-30' });
+eq('scope text', scope, 'รพ.สต./ศูนย์บริการสาธารณสุข/เทศบาล ปีงบ 2570 (01/10/2569 – 30/09/2570)');
+eq('scope custom ≤3 ชื่อ / >3 นับ', [
+  dispenseScopeText({ deptMode: DEPT_MODES.CUSTOM, depts: ['OPD', 'ER'], from: '2026-10-01', to: '2026-10-31' }),
+  dispenseScopeText({ deptMode: DEPT_MODES.CUSTOM, depts: ['a', 'b', 'c', 'd'], from: '2026-10-01', to: '2026-10-31' }),
+], ['OPD, ER (01/10/2569 – 31/10/2569)', '4 หน่วยงาน (01/10/2569 – 31/10/2569)']);
+eq('dispense line text', dispenseLineText(sum, scope, { top: 2 }).split('\n'), [
+  `สรุปการเบิก ${scope}`,
+  'มูลค่ารวม 490.00 บาท · 2 รายการ · 2 หน่วยงาน · ไม่มีราคา 1 แถว (ไม่รวมในมูลค่า)',
+  'ข้อมูลเบิกถึง 01/11/2569',
+  '',
+  'มูลค่าสูงสุด 2 อันดับ',
+  '1) ยา ก จำนวน 3 กล่อง (500 เม็ด) มูลค่า 300.00 บาท',
+  '2) ยา ก จำนวน 1 กล่อง (1,000 เม็ด) มูลค่า 190.00 บาท',
+  '',
+  'แยกหน่วยงาน',
+  '- รพสต.คูคต 390.00 บาท (2 รายการ)',
+  '- เทศบาลนครรังสิต 100.00 บาท (2 รายการ)',
+]);
+const sheets = dispenseExcelSheets(sum, scope, comm);
+eq('excel: 3 ชีท', sheets.map(s => s.name), ['สรุปรายยา', 'แยกหน่วยงาน', 'รายการเบิก']);
+eq('excel สรุป: ยอดบน = totals (Rule #6)', [sheets[0].rows[2], sheets[0].rows[6]], [['มูลค่ารวม (บาท)', 490], ['แถวไม่มีราคา (ไม่รวมในมูลค่า)', 1]]);
+eq('excel สรุป: ตารางรายยาท้าย = จำนวนบรรทัด', sheets[0].rows.length - sheets[0].rows.findIndex(r => r[0] === 'ลำดับ') - 1, sum.drugs.length);
+eq('excel แยกหน่วยงาน: แถวรวมหน่วยงาน', sheets[1].rows.filter(r => String(r[0]).startsWith('รวม ')).map(r => r[5]), [390, 100]);
+eq('excel รายการเบิก: เรียงวันที่ + ไม่มีราคาเว้นว่าง', sheets[2].rows.slice(1).map(r => [r[0], r[9]]), [['05/10/2569', 200], ['20/10/2569', 100], ['20/10/2569', ''], ['01/11/2569', 190]]);
+eq('excel รายการเบิก: ผลรวมมูลค่า = totals', sheets[2].rows.slice(1).reduce((s, r) => s + (Number(r[9]) || 0), 0), sum.totals.value);
+
+// ── การ์ด 4 ──
+const req = [
+  { code: 'A1', name: 'ยา ก', unit: 'กล่อง', notified_on: '2026-11-01', status: 'รอ', reason: 'คงเหลือน้อย' },
+  { code: 'A1', name: 'ยา ก', unit: 'กล่อง', notified_on: '2026-12-01', status: 'รอ' },
+  { code: 'B1', name: 'ยา ข', unit: 'ขวด', notified_on: '2026-12-10', status: 'รอ' },
+  { code: 'C1', name: 'ยา ค', unit: 'ขวด', notified_on: '2026-12-01', status: 'รอ' },
+  { code: 'D1', name: 'ยา ง', unit: 'ขวด', notified_on: '2026-12-01', status: 'ยกเลิก' },
+];
+const pw = purchaseWaiting({ requests: req, purchaseDates: { C1: ['2026-12-05'] } }, '2026-12-23');
+eq('purchase: รอของ 1 แถวต่อรหัส (ใบเก่าสุด) · ของมาแล้ว/ยกเลิกไม่นับ', pw.waiting.map(r => [r.code, r.waitDays, r.count]), [['A1', 52, 2], ['B1', 13, 1]]);
+eq('purchase: รอเกิน 30 วัน', pw.longWait, 1);
+eq('purchase line text', purchaseLineText(pw, '2026-12-23').split('\n'), [
+  'ยาที่แจ้งซื้อแล้ว ยังไม่มาส่ง 2 รายการ (ข้อมูล 23/12/2569)',
+  'รอเกิน 30 วัน 1 รายการ',
+  '',
+  '1) ยา ก — แจ้ง 01/11/2569 รอ 52 วัน · คงเหลือน้อย',
+  '2) ยา ข — แจ้ง 10/12/2569 รอ 13 วัน',
+]);
+eq('purchase excel: ตารางท้าย = waiting', purchaseExcelSheets(pw, '2026-12-23')[0].rows.slice(6).map(r => r[1]), ['A1', 'B1']);
+eq('isoToBE ว่าง', [isoToBE(''), isoToBE('2026-01-02')], ['-', '02/01/2569']);
+
+console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
+process.exit(fail ? 1 : 0);

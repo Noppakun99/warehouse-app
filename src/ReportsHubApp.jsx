@@ -1,0 +1,402 @@
+// ============================================================
+// ReportsHubApp — รายงานส่งหัวหน้า (page key head-reports · staff/admin)
+// user สั่ง 23/12/2569: รวมรายงานที่ส่งพี่โบว์บ่อยไว้หน้าเดียว — ดึงจากแอป → ดาวน์โหลดไฟล์ + คัดลอกข้อความไลน์ (user ส่งไลน์เอง)
+// ตัวเลข/ข้อความ/ชีท Excel อยู่ใน lib/headReports.js (golden test: npm run test:headreports)
+// ใช้หน้าที่มีปุ่ม Excel/พิมพ์อยู่แล้วแทนการทำซ้ำ: แบบรายงานส่งบัญชี (ledger·report) · โมดอลหมดอายุ (dashboard·expiry) · แจ้งซื้อแล้ว (reorder·purchase)
+// อ่านอย่างเดียว · Excel ลง audit export_excel ผ่าน exportSheetsToExcel (Rule #1)
+// ============================================================
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Layers, CalendarClock, TrendingDown, ShoppingCart, Copy, Check, X, FileDown, ArrowRight,
+  Loader2, AlertTriangle, Calendar, Search, Download,
+} from 'lucide-react';
+import BackButton from './BackButton';
+import Toast from './Toast';
+import { Stat } from './HistorySummary';
+import {
+  fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs,
+} from './lib/db';
+import { buildLedgerReport } from './lib/ledgerReport';
+import { exportSheetsToExcel } from './lib/exportExcel';
+import { copyText } from './lib/clipboard';
+import { qtyWithUnit } from './lib/drugProfile';
+import { todayIso } from './lib/purchaseReportSheet';
+import {
+  ledgerSummary, ledgerLineText, EXPIRY_WINDOWS, expirySummary, expiryLineText, rangePresets, DEPT_MODES,
+  isRealDispense, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText, dispenseExcelSheets,
+  DISPENSE_RULE_NOTE, purchaseWaiting, purchaseLineText, purchaseExcelSheets, LONG_WAIT_DAYS, fmtBaht, fmtInt, isoToBE,
+} from './lib/headReports';
+
+const DISPENSE_SELECT = 'dispense_date,department,item_type,drug_code,drug_name,drug_type,drug_unit,price_per_unit,qty_out,lot,exp';
+
+function IsoDateInput({ value, onChange, className = '' }) {
+  const display = iso => { if (!iso) return null; const [y, m, d] = iso.split('-'); return `${d}/${m}/${Number(y) + 543}`; };
+  return (
+    <div className={`relative flex items-center bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-xl focus-within:ring-2 focus-within:ring-sky-500 ${className}`}>
+      <span className={`pl-3 pr-8 py-2 text-sm w-full select-none pointer-events-none ${value ? 'text-slate-800 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500'}`}>{display(value) || 'dd/mm/yyyy'}</span>
+      <Calendar size={15} className="absolute right-2.5 text-slate-400 pointer-events-none" />
+      <input type="date" value={value || ''} onChange={e => onChange(e.target.value)}
+        onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* noop */ } }}
+        className="absolute inset-0 opacity-0 w-full cursor-pointer text-base" />
+    </div>
+  );
+}
+
+const BTN = 'inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium border transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+const BTN_PLAIN = `${BTN} bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 hover:border-slate-400 dark:hover:border-slate-500 text-slate-700 dark:text-slate-200`;
+const BTN_EXCEL = `${BTN} bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 border-emerald-300 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300`;
+const BTN_GO = `${BTN} ml-auto border-transparent bg-sky-600 hover:bg-sky-700 text-white font-semibold`;
+const CHIP = (on) => `px-3 py-1.5 rounded-full text-sm font-medium border transition-colors ${on
+  ? 'bg-sky-600 border-sky-600 text-white'
+  : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-slate-400'}`;
+
+// ปุ่มคัดลอก — feedback 2.5 วิ (ui-style-guide §แถบส่งต่อรายการ)
+function CopyButton({ text, disabled }) {
+  const [state, setState] = useState('idle');
+  useEffect(() => {
+    if (state === 'idle') return undefined;
+    const t = setTimeout(() => setState('idle'), 2500);
+    return () => clearTimeout(t);
+  }, [state]);
+  const onClick = async () => setState((await copyText(text)) ? 'ok' : 'fail');
+  const cls = state === 'ok' ? `${BTN} bg-emerald-600 border-emerald-600 text-white`
+    : state === 'fail' ? `${BTN} bg-red-600 border-red-600 text-white` : BTN_PLAIN;
+  return (
+    <button type="button" onClick={onClick} disabled={disabled || !text} className={cls}>
+      {state === 'ok' ? <Check size={15} /> : state === 'fail' ? <X size={15} /> : <Copy size={15} />}
+      {state === 'ok' ? 'คัดลอกแล้ว' : state === 'fail' ? 'คัดลอกไม่ได้' : 'คัดลอกข้อความไลน์'}
+    </button>
+  );
+}
+
+function ExcelButton({ onClick, busy, disabled }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled || busy} className={BTN_EXCEL}>
+      {busy ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}{busy ? 'กำลังส่งออก…' : 'Excel'}
+    </button>
+  );
+}
+
+const ICON_TONE = {
+  teal: 'bg-teal-50 text-teal-600 dark:bg-teal-950/50 dark:text-teal-300',
+  amber: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300',
+  rose: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300',
+  orange: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300',
+};
+
+function ReportCard({ icon: Icon, tone, title, sub, className = '', children, actions }) {
+  return (
+    <section className={`bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 flex flex-col min-w-0 ${className}`}>
+      <div className="p-4 flex-1 space-y-4 min-w-0">
+        <div className="flex items-start gap-3">
+          <div className={`p-2.5 rounded-xl shrink-0 ${ICON_TONE[tone]}`}><Icon size={20} /></div>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-800 dark:text-slate-100 leading-tight">{title}</h2>
+            {sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{sub}</p>}
+          </div>
+        </div>
+        {children}
+      </div>
+      {actions && <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2">{actions}</div>}
+    </section>
+  );
+}
+
+const Loading = ({ text = 'กำลังโหลด…' }) => (
+  <div className="flex items-center gap-2 py-6 text-sm text-slate-500 dark:text-slate-400"><Loader2 size={16} className="animate-spin" />{text}</div>
+);
+const ErrorLine = ({ error }) => (
+  <p className="flex items-center gap-2 text-red-600 dark:text-red-300 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl px-3 py-2">
+    <AlertTriangle size={15} className="shrink-0" /> โหลดไม่สำเร็จ: {error}
+  </p>
+);
+
+// แถวรายการย่อ: ชื่อซ้าย (ตัดบรรทัดได้) · ตัวเลขขวา
+const ListRow = ({ name, meta, right }) => (
+  <li className="flex items-start justify-between gap-3 py-2">
+    <div className="min-w-0">
+      <p className="text-sm font-medium text-slate-800 dark:text-slate-100 break-words">{name}</p>
+      {meta && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">{meta}</p>}
+    </div>
+    <div className="text-right text-sm tabular-nums text-slate-700 dark:text-slate-200 shrink-0">{right}</div>
+  </li>
+);
+
+const errText = (e) => e?.message || String(e || 'เกิดข้อผิดพลาด');
+
+export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefresh, openView }) {
+  const isAdmin = auth?.role === 'admin';
+  const [toast, setToast] = useState(null);
+  const [exporting, setExporting] = useState(null); // 'dispense' | 'purchase' | null
+
+  // ── การ์ด 1 / 2 / 4 โหลดพร้อมกันตอนเปิดหน้า แยก error ต่อการ์ด ──
+  const [ledger, setLedger] = useState({ loading: true });
+  const [alerts, setAlerts] = useState({ loading: true });
+  const [purchase, setPurchase] = useState({ loading: true });
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const latest = await fetchLatestLedgerPeriod();
+        if (!latest) { if (alive) setLedger({ summary: null }); return; }
+        const rows = await fetchLedgerPeriod(latest.period);
+        if (alive) setLedger({ summary: ledgerSummary(latest.period, buildLedgerReport(rows), latest.status) });
+      } catch (e) { if (alive) setLedger({ error: errText(e) }); }
+    })();
+    fetchDashboardAlerts()
+      .then(a => alive && setAlerts({ expiring: a.expiring || [] }))
+      .catch(e => alive && setAlerts({ error: errText(e) }));
+    fetchPurchaseRequests()
+      .then(p => alive && setPurchase({ data: p }))
+      .catch(e => alive && setPurchase({ error: errText(e) }));
+    return () => { alive = false; };
+  }, []);
+
+  const today = todayIso();
+
+  // ── การ์ด 2 ──
+  const [withinDays, setWithinDays] = useState(90);
+  const expiry = useMemo(() => (alerts.expiring ? expirySummary(alerts.expiring, withinDays) : null), [alerts.expiring, withinDays]);
+
+  // ── การ์ด 4 ──
+  const pw = useMemo(() => (purchase.data ? purchaseWaiting(purchase.data, today) : null), [purchase.data, today]);
+
+  // ── การ์ด 3 สรุปเบิก: ช่วงวันที่ = ดึงจาก DB · หน่วยงาน/ยา = กรองในเครื่อง (ไม่ดึงซ้ำ) ──
+  const presets = useMemo(() => rangePresets(new Date()), []);
+  const [rangeKey, setRangeKey] = useState('fy');
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const range = rangeKey === 'custom'
+    ? { key: 'custom', label: '', from: custom.from, to: custom.to || (custom.from ? today : '') }
+    : presets.find(p => p.key === rangeKey);
+  const [deptMode, setDeptMode] = useState(DEPT_MODES.COMMUNITY);
+  const [pickedDepts, setPickedDepts] = useState([]);
+  const [drugQuery, setDrugQuery] = useState('');
+  const [disp, setDisp] = useState({ rows: null, loading: false, error: null, range: null });
+
+  const loadDispense = async () => {
+    if (!range?.from || !range?.to) return;
+    setDisp({ rows: null, loading: true, error: null, range: null });
+    try {
+      const rows = await fetchAllDispenseLogs({ isoFrom: range.from, isoTo: range.to, realOnly: true }, DISPENSE_SELECT, { strict: true });
+      setDisp({ rows, loading: false, error: null, range: { ...range } });
+    } catch (e) {
+      setDisp({ rows: null, loading: false, error: errText(e), range: null });
+    }
+  };
+  // เปลี่ยนช่วงวันที่หลังดึงแล้ว → ผลเดิมไม่ตรงช่วงใหม่ ต้องดึงใหม่
+  const rangeChanged = disp.range && (disp.range.from !== range?.from || disp.range.to !== range?.to);
+
+  const deptOptions = useMemo(() => {
+    if (!disp.rows) return [];
+    return [...new Set(disp.rows.filter(isRealDispense).map(r => String(r.department || '').replace(/\s+/g, ' ').trim()).filter(d => d && d !== '-'))]
+      .sort((a, b) => a.localeCompare(b, 'th'));
+  }, [disp.rows]);
+  const filtered = useMemo(() => (disp.rows ? filterDispense(disp.rows, { deptMode, depts: pickedDepts, drugQuery }) : []), [disp.rows, deptMode, pickedDepts, drugQuery]);
+  const dsum = useMemo(() => (disp.rows ? summarizeDispense(filtered) : null), [disp.rows, filtered]);
+  const scope = disp.range ? `${dispenseScopeText({ deptMode, depts: pickedDepts, rangeLabel: disp.range.label, from: disp.range.from, to: disp.range.to })}${drugQuery.trim() ? ` · ยาที่ตรงคำค้น "${drugQuery.trim()}"` : ''}` : '';
+  const togglePick = (d) => setPickedDepts(prev => (prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]));
+
+  const runExport = async (kind, sheets, fileName, details) => {
+    setExporting(kind);
+    try {
+      await exportSheetsToExcel(sheets, fileName, auth, { tableName: kind === 'dispense' ? 'dispense_logs' : 'purchase_request', details: { report: `head-${kind}`, ...details } });
+    } catch (e) {
+      setToast({ tone: 'error', title: 'ส่งออก Excel ไม่สำเร็จ', message: errText(e) });
+    } finally {
+      setExporting(null);
+    }
+  };
+  const stamp = isoToBE(today).replace(/\//g, '.');
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-800">
+      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 sticky top-0 z-20">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
+          <BackButton onGoBack={onGoBack} canGoBack={canGoBack} />
+          <button onClick={onRefresh} className="text-left hover:opacity-70 transition-opacity min-w-0" title="คลิกเพื่อโหลดใหม่">
+            <p className="font-bold text-base leading-tight text-slate-800 dark:text-slate-100">รายงานส่งหัวหน้า</p>
+            <p className="text-slate-500 dark:text-slate-400 text-xs">ดึงข้อมูลจากแอป ดาวน์โหลดไฟล์ หรือคัดลอกข้อความไปวางในไลน์</p>
+          </button>
+        </div>
+      </div>
+      {toast && <Toast {...toast} onClose={() => setToast(null)} />}
+
+      <div className="max-w-6xl mx-auto px-4 py-4 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* การ์ด 1 ยอดคงคลังรายเดือน */}
+        <ReportCard icon={Layers} tone="teal" title="ยอดคงคลังรายเดือน"
+          sub={ledger.summary ? `แบบรายงานผลการตรวจสอบพัสดุ งวด ${ledger.summary.monthFull} ${ledger.summary.yearBE}${ledger.summary.status === 'closed' ? '' : ' · งวดยังไม่ปิด'}` : 'แบบรายงานผลการตรวจสอบพัสดุ งวดล่าสุดในทะเบียนคงคลัง'}
+          actions={<>
+            <CopyButton text={ledgerLineText(ledger.summary)} disabled={!ledger.summary} />
+            <button type="button" onClick={() => openView('ledger', 'report')} className={BTN_GO}>
+              เปิดแบบรายงาน{isAdmin ? ' · Excel' : ''} <ArrowRight size={15} />
+            </button>
+          </>}>
+          {ledger.loading && <Loading />}
+          {ledger.error && <ErrorLine error={ledger.error} />}
+          {ledger.summary === null && <p className="text-sm text-slate-500 dark:text-slate-400">ยังไม่มีงวดในทะเบียนคงคลัง</p>}
+          {ledger.summary && (
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <Stat tone="amber" label="มูลค่าคงเหลือ ยา" value={fmtBaht(ledger.summary.drugValue)} unit="บาท" sub={`${fmtInt(ledger.summary.drugCodes)} รายการ`} />
+              <Stat tone="amber" label="เวชภัณฑ์มิใช่ยา" value={fmtBaht(ledger.summary.nonValue)} unit="บาท" sub={`${fmtInt(ledger.summary.nonCodes)} รายการ`} />
+            </div>
+          )}
+          {ledger.summary && !isAdmin && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">ไฟล์ Excel แบบรายงานดาวน์โหลดได้เฉพาะสิทธิ์ admin (กรอกผู้ลงนามในหน้านั้น)</p>
+          )}
+        </ReportCard>
+
+        {/* การ์ด 2 ยาใกล้หมดอายุ */}
+        <ReportCard icon={CalendarClock} tone="amber" title="ยาใกล้หมดอายุ"
+          sub="นับ lot ที่ยังไม่หมดอายุและเหลือไม่เกินจำนวนวันที่เลือก — ชุดเดียวกับรายการบนหน้าหลัก"
+          actions={<>
+            <CopyButton text={expiryLineText(expiry)} disabled={!expiry} />
+            <button type="button" onClick={() => openView('dashboard', 'expiry', { withinDays })} className={BTN_GO} disabled={!expiry}>
+              เปิดรายการ · พิมพ์/Excel <ArrowRight size={15} />
+            </button>
+          </>}>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="ช่วงวันหมดอายุ">
+            {EXPIRY_WINDOWS.map(n => (
+              <button key={n} type="button" onClick={() => setWithinDays(n)} aria-pressed={withinDays === n} className={CHIP(withinDays === n)}>ภายใน {n} วัน</button>
+            ))}
+          </div>
+          {alerts.loading && <Loading />}
+          {alerts.error && <ErrorLine error={alerts.error} />}
+          {expiry && (
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <Stat tone="emerald" label={`ภายใน ${withinDays} วัน`} value={fmtInt(expiry.withinLots)} unit="lot" sub={`${fmtInt(expiry.withinCodes)} รายการ`} />
+              <Stat tone={expiry.expiredLots ? 'rose' : 'slate'} label="หมดอายุแล้ว ยังอยู่ในคลัง" value={fmtInt(expiry.expiredLots)} unit="lot" sub={`${fmtInt(expiry.expiredCodes)} รายการ`} />
+            </div>
+          )}
+        </ReportCard>
+
+        {/* การ์ด 3 สรุปเบิก */}
+        <ReportCard icon={TrendingDown} tone="rose" title="สรุปการเบิก" className="lg:col-span-2"
+          sub={`เลือกช่วงวันที่ หน่วยงาน และยา (ไม่บังคับ) · ${DISPENSE_RULE_NOTE}`}
+          actions={<>
+            <ExcelButton busy={exporting === 'dispense'} disabled={!dsum || !filtered.length || rangeChanged}
+              onClick={() => runExport('dispense', dispenseExcelSheets(dsum, scope, filtered), `สรุปเบิก_${stamp}.xlsx`, { scope })} />
+            <CopyButton text={dsum && filtered.length && !rangeChanged ? dispenseLineText(dsum, scope) : ''} />
+            <button type="button" onClick={() => openView('dispense')} className={BTN_GO}>ประวัติเบิกจ่าย <ArrowRight size={15} /></button>
+          </>}>
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">ช่วงวันที่</p>
+              <div className="flex flex-wrap gap-2">
+                {presets.map(p => <button key={p.key} type="button" onClick={() => setRangeKey(p.key)} aria-pressed={rangeKey === p.key} className={CHIP(rangeKey === p.key)}>{p.label}</button>)}
+                <button type="button" onClick={() => setRangeKey('custom')} aria-pressed={rangeKey === 'custom'} className={CHIP(rangeKey === 'custom')}>กำหนดเอง</button>
+              </div>
+              {rangeKey === 'custom' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <IsoDateInput value={custom.from} onChange={v => setCustom(c => ({ ...c, from: v }))} className="w-40" />
+                  <span className="text-sm text-slate-500">ถึง</span>
+                  <IsoDateInput value={custom.to} onChange={v => setCustom(c => ({ ...c, to: v }))} className="w-40" />
+                </div>
+              ) : range && <p className="text-xs text-slate-500 dark:text-slate-400">{isoToBE(range.from)} – {isoToBE(range.to)}</p>}
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">หน่วยงาน</p>
+              <div className="flex flex-wrap gap-2">
+                {[[DEPT_MODES.COMMUNITY, 'รพ.สต. + ศูนย์บริการฯ + เทศบาล'], [DEPT_MODES.ALL, 'ทุกหน่วยงาน'], [DEPT_MODES.CUSTOM, 'เลือกเอง']].map(([k, label]) => (
+                  <button key={k} type="button" onClick={() => setDeptMode(k)} aria-pressed={deptMode === k} className={CHIP(deptMode === k)}>{label}</button>
+                ))}
+              </div>
+              {deptMode === DEPT_MODES.CUSTOM && (
+                deptOptions.length ? (
+                  <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
+                    {deptOptions.map(d => (
+                      <label key={d} className="flex items-start gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 text-sm text-slate-700 dark:text-slate-200 cursor-pointer">
+                        <input type="checkbox" checked={pickedDepts.includes(d)} onChange={() => togglePick(d)} className="mt-0.5 accent-sky-600" />
+                        <span className="break-words min-w-0">{d}</span>
+                      </label>
+                    ))}
+                  </div>
+                ) : <p className="text-xs text-slate-500 dark:text-slate-400">กด "ดึงข้อมูล" ก่อน แล้วเลือกหน่วยงานที่มีการเบิกในช่วงนั้น</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-0 basis-56">
+                <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input type="text" value={drugQuery} onChange={e => setDrugQuery(e.target.value)} placeholder="กรองชื่อยาหรือรหัส (ไม่บังคับ)"
+                  className="w-full border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 rounded-xl pl-9 pr-4 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+              </div>
+              <button type="button" onClick={loadDispense} disabled={disp.loading || !range?.from || !range?.to}
+                className="inline-flex items-center gap-1.5 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white rounded-xl py-2 px-4 font-semibold text-sm transition-colors shadow-sm disabled:opacity-50">
+                {disp.loading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}{disp.loading ? 'กำลังดึง…' : disp.rows ? 'ดึงข้อมูลใหม่' : 'ดึงข้อมูล'}
+              </button>
+            </div>
+          </div>
+
+          {disp.error && <ErrorLine error={disp.error} />}
+          {rangeChanged && <p className="text-sm text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 rounded-xl px-3 py-2">เปลี่ยนช่วงวันที่แล้ว — กด "ดึงข้อมูลใหม่" ก่อนดาวน์โหลดหรือคัดลอก</p>}
+          {dsum && !rangeChanged && (
+            filtered.length === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">ไม่มีการเบิกตามเงื่อนไขที่เลือก</p>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-500 dark:text-slate-400 break-words">{scope}{dsum.totals.to ? ` · ข้อมูลเบิกถึง ${isoToBE(dsum.totals.to)}` : ''}</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+                  <Stat tone="amber" className="col-span-2 sm:col-span-1" label="มูลค่ารวม" value={fmtBaht(dsum.totals.value)} unit="บาท"
+                    sub={dsum.totals.noPriceRows ? `ไม่มีราคา ${fmtInt(dsum.totals.noPriceRows)} แถว (ไม่รวมในมูลค่า)` : `${fmtInt(dsum.totals.rows)} แถวเบิก`} />
+                  <Stat tone="emerald" label="รายการ" value={fmtInt(dsum.totals.codes)} unit="รายการ" sub={`${fmtInt(dsum.totals.lines)} บรรทัด (แยกหน่วยบรรจุ)`} />
+                  <Stat label="หน่วยงาน" value={fmtInt(dsum.totals.depts)} unit="หน่วยงาน" sub={dsum.depts[0] ? `มากสุด ${dsum.depts[0].dept}` : null} />
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">มูลค่าสูงสุด 10 อันดับ</p>
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {dsum.drugs.slice(0, 10).map((g, i) => (
+                        <ListRow key={`${g.code}|${g.unit}`} name={`${i + 1}. ${g.name}`} meta={`${g.code} · ${fmtInt(g.deptCount)} หน่วยงาน`}
+                          right={<><p className="font-semibold">{fmtBaht(g.value)}</p><p className="text-xs text-slate-500 dark:text-slate-400">{qtyWithUnit(g.qty, g.unit)}</p></>} />
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">แยกหน่วยงาน</p>
+                    <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto">
+                      {dsum.depts.map(d => (
+                        <ListRow key={d.dept} name={d.dept} meta={`${fmtInt(d.items.length)} รายการ · ${fmtInt(d.rows)} แถว`} right={<p className="font-semibold">{fmtBaht(d.value)}</p>} />
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+        </ReportCard>
+
+        {/* การ์ด 4 แจ้งซื้อแล้ว รอของ */}
+        <ReportCard icon={ShoppingCart} tone="orange" title="แจ้งซื้อแล้ว ยังไม่มาส่ง" className="lg:col-span-2"
+          sub={purchase.data?.importedAt ? `จากรายงานแจ้งการสั่งซื้อยาที่นำเข้าล่าสุด ${isoToBE(String(purchase.data.importedAt).slice(0, 10))} · ของมาแล้วดูจากบิลซื้อในแอป` : 'จากรายงานแจ้งการสั่งซื้อยาที่นำเข้าแอป · ของมาแล้วดูจากบิลซื้อในแอป'}
+          actions={<>
+            <ExcelButton busy={exporting === 'purchase'} disabled={!pw?.waiting.length}
+              onClick={() => runExport('purchase', purchaseExcelSheets(pw, today), `แจ้งซื้อรอของ_${stamp}.xlsx`, { count: pw.waiting.length })} />
+            <CopyButton text={pw?.waiting.length ? purchaseLineText(pw, today) : ''} />
+            <button type="button" onClick={() => openView('reorder', 'purchase')} className={BTN_GO}>แท็บแจ้งซื้อแล้ว <ArrowRight size={15} /></button>
+          </>}>
+          {purchase.loading && <Loading />}
+          {purchase.error && <ErrorLine error={purchase.error} />}
+          {pw && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:max-w-md">
+                <Stat tone="emerald" label="รอของ" value={fmtInt(pw.waiting.length)} unit="รายการ" sub={pw.waiting[0] ? `นานสุด ${fmtInt(pw.waiting[0].waitDays)} วัน` : null} />
+                <Stat tone={pw.longWait ? 'rose' : 'slate'} label={`รอเกิน ${LONG_WAIT_DAYS} วัน`} value={fmtInt(pw.longWait)} unit="รายการ"
+                  sub={pw.waiting.length ? `${Math.round((pw.longWait / pw.waiting.length) * 100)}% ของที่รอ` : null} />
+              </div>
+              {pw.waiting.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">รอนานสุด{pw.waiting.length > 8 ? ` 8 จาก ${fmtInt(pw.waiting.length)} รายการ (ครบใน Excel/ข้อความไลน์)` : ''}</p>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {pw.waiting.slice(0, 8).map(r => (
+                      <ListRow key={r.code} name={r.name} meta={`${r.code} · แจ้ง ${isoToBE(r.notified_on)}${r.reason ? ` · ${r.reason}` : ''}`}
+                        right={<p className={`font-semibold ${r.waitDays > LONG_WAIT_DAYS ? 'text-rose-600 dark:text-rose-300' : ''}`}>{fmtInt(r.waitDays)} วัน</p>} />
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+        </ReportCard>
+      </div>
+    </div>
+  );
+}

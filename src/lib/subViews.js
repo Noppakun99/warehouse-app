@@ -11,6 +11,7 @@ const STAFF = ['staff', 'admin'];
 
 export const SUB_VIEWS = [
   { title: 'ออกไฟล์ 5 แฟ้ม (DMSIC)', page: 'ledger', view: 'dmsic', keywords: ['5แฟ้ม', 'ห้าแฟ้ม', '๕แฟ้ม', 'dmsic', 'ศูนย์ข้อมูลข่าวสารเวชภัณฑ์'] },
+  { title: 'รายงานส่งหัวหน้า', page: 'head-reports', keywords: ['รายงานหัวหน้า', 'พี่โบว์', 'ส่งหัวหน้า', 'สรุปเบิก รพ.สต.'] },
   { title: 'แบบรายงานส่งบัญชี', page: 'ledger', view: 'report', keywords: ['รายงานคงคลัง', 'รายงานผลการตรวจสอบพัสดุ', 'ปิดยอด', 'สสจ'] },
   { title: 'ทะเบียนคงคลัง ราย lot', page: 'ledger', view: 'lot', keywords: ['ledger', 'รายละเอียดราย lot'] },
 

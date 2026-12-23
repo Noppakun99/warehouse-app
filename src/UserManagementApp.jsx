@@ -43,6 +43,7 @@ const GRANTABLE_SYSTEMS = [
   { key: 'temperature', label: 'อุณหภูมิตู้เย็น',    color: 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300',       defaultRoles: ['staff','admin'] },
   { key: 'holiday',    label: 'ปฏิทินคลังยา',       color: 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300',       defaultRoles: ['admin'] },
   { key: 'dead-stock', label: 'ยาไม่เคลื่อนไหว',    color: 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300',    defaultRoles: ['staff','admin'] },
+  { key: 'head-reports', label: 'รายงานส่งหัวหน้า', color: 'bg-cyan-100 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300',    defaultRoles: ['staff','admin'] },
 ];
 
 // สรุปสิทธิ์ต่อ user — นับจาก GRANTABLE_SYSTEMS (แหล่งเดียวกับโมดอลสิทธิ์) ไม่ใช่ลิสต์แยก

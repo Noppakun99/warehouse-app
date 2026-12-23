@@ -54,6 +54,7 @@ import AppShell           from './AppShell';
 import DrugProfileModal   from './DrugProfileModal';
 import CompanyPolicyApp   from './CompanyPolicyApp';
 import DeadStockApp       from './DeadStockApp';
+import ReportsHubApp      from './ReportsHubApp';
 import { printReturnForm } from './lib/returnForm';
 import { printExchangePair } from './lib/vendorExchangeCycle';
 import { printDestroyForm } from './lib/expiryDispositionForm';
@@ -424,6 +425,9 @@ export default function AppRoot() {
         break;
       case 'dead-stock':
         content = <DeadStockApp key={subKey} onOpenDrug={openDrug} onRefresh={refreshPage} onGoBack={goBack} canGoBack={canGoBack} auth={auth} />;
+        break;
+      case 'head-reports':
+        content = <ReportsHubApp key={subKey} openView={openView} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       case 'temperature':
         content = <TemperatureLogApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
