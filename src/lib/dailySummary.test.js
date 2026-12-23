@@ -2,11 +2,11 @@
 // รัน: node src/lib/dailySummary.test.js  (npm run test:dailysummary)
 // กฎ: ต้องผ่าน 100% ก่อน commit
 //
-// ครอบ: ขั้นอายุคงเหลือ · diffSnapshot (เฉพาะที่แย่ลง) · เวลาไทย · ข้อความสรุปรายวัน + ใบเบิกใหม่
+// ครอบ: ขั้นอายุคงเหลือ · diffSnapshot (เฉพาะที่แย่ลง) · เวลาไทย · ข้อความสรุปรายวัน + ใบเบิกใหม่ + แก้ใบเบิก
 
 import {
   STAGE_DAYS, stageOf, stageRank, diffSnapshot, bangkokDateTimeLabel,
-  REQ_TYPE_LABELS, limitLines, buildSummaryText, buildRequisitionText,
+  REQ_TYPE_LABELS, limitLines, buildSummaryText, buildRequisitionText, buildRequisitionEditText,
 } from '../../supabase/functions/_shared/dailySummary.js'
 import { REQ_TYPES } from './reqType.js'
 
@@ -200,6 +200,30 @@ section('Test 6: buildRequisitionText')
   const blank = buildRequisitionText({ items: 0, createdAt: null })
   assertEq(blank.split('\n')[0], '📝 ใบเบิกออนไลน์ใหม่ — -', 'ไม่มีหน่วยงาน = -')
   assertEq(blank.split('\n')[1], '- · 0 รายการ', 'ไม่มีประเภท = ไม่ขึ้น "ใบเบิก…"')
+}
+
+// ────────────────────────────────────────────────────────────────────
+section('Test 7: buildRequisitionEditText')
+// ────────────────────────────────────────────────────────────────────
+{
+  const t = buildRequisitionEditText({
+    department: 'ห้องยา G', reqNumber: 'REQ-20261222-4042', reqType: 'drug', items: 69,
+    editor: 'jeab', editedAt: '2026-12-23T01:47:37.082378+00:00',
+    added: ['Amiodarone 150mg/3ml'], removed: ['Para 500mg'],
+  })
+  assertEq(t, [
+    '✏️ แก้ไขใบเบิกออนไลน์ — ห้องยา G',
+    'REQ-20261222-4042 · ใบเบิกยา · ตอนนี้ 69 รายการ',
+    '+ เพิ่ม Amiodarone 150mg/3ml',
+    '− ตัด Para 500mg',
+    'ผู้แก้ jeab · แก้ 23/12/2026 08:47',
+  ].join('\n'), 'ข้อความเต็ม (เพิ่ม + ตัด)')
+  const qtyOnly = buildRequisitionEditText({ items: 3, editedAt: null })
+  assertEq(qtyOnly.split('\n')[0], '✏️ แก้ไขใบเบิกออนไลน์ — -', 'ไม่มีหน่วยงาน = -')
+  assertEq(qtyOnly.split('\n')[2], 'แก้จำนวน/หมายเหตุ (ดูรายละเอียดในแอป)', 'ไม่มีเพิ่ม/ตัด = แก้จำนวน/หมายเหตุ')
+  const many = buildRequisitionEditText({ items: 20, added: Array.from({ length: 12 }, (_, i) => `ยา${i}`) })
+  assertTrue(many.includes('+ เพิ่ม ยา9') && !many.includes('+ เพิ่ม ยา10'), 'เพิ่มแสดง 10 รายการ')
+  assertTrue(many.includes('…และอีก 2 รายการ (ดูในแอป)'), 'ตัดรายการเพิ่มที่เหลือ')
 }
 
 // ────────────────────────────────────────────────────────────────────

@@ -79,6 +79,51 @@ CREATE TRIGGER trg_notify_new_requisition_line
   AFTER INSERT ON public.requisitions
   FOR EACH ROW EXECUTE FUNCTION public.notify_new_requisition_line();
 
+-- 1c. ผู้เบิกแก้ใบเบิกที่ส่งแล้ว → ยิง {"channel":"requisition_edit","id":<audit_logs.id>} ทันที (user สั่ง 23/12/2569)
+--     ผูกกับแถว audit requester_edit_requisition ไม่ใช่ UPDATE ON requisitions — แอปเขียนแถวนี้
+--     หลังผ่านด่านยอดจองซ้ำแล้วเท่านั้น (รอบที่ถอยเพราะชนไม่มีแถวนี้) และ requisitions ถูก UPDATE
+--     จากขั้นคลังอีกหลายจุด (ลงชีท/จัดยา/จ่าย) · กติกาเดียวกับ 1b: SECURITY DEFINER + error = WARNING
+--     (trigger ล้ม = audit แก้ใบหาย — การแก้ใบยังสำเร็จเพราะ insertAuditLog แยกคำขอ)
+CREATE OR REPLACE FUNCTION public.notify_requisition_edit_line()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_url  text;
+  v_auth text;
+BEGIN
+  BEGIN
+    SELECT decrypted_secret INTO v_url  FROM vault.decrypted_secrets WHERE name = 'expiry_alert_url';
+    SELECT decrypted_secret INTO v_auth FROM vault.decrypted_secrets WHERE name = 'requisition_announce_auth';
+    IF v_url IS NULL OR v_auth IS NULL THEN
+      RAISE WARNING 'notify_requisition_edit_line: vault ไม่ครบ — ข้ามแจ้ง LINE audit %', NEW.id;
+      RETURN NEW;
+    END IF;
+    PERFORM net.http_post(
+      url := v_url,
+      headers := pg_catalog.jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || v_auth
+      ),
+      body := pg_catalog.jsonb_build_object('channel', 'requisition_edit', 'id', NEW.id),
+      timeout_milliseconds := 60000
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'notify_requisition_edit_line: % — ข้ามแจ้ง LINE audit %', SQLERRM, NEW.id;
+  END;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_notify_requisition_edit_line ON public.audit_logs;
+CREATE TRIGGER trg_notify_requisition_edit_line
+  AFTER INSERT ON public.audit_logs
+  FOR EACH ROW
+  WHEN (NEW.action = 'requester_edit_requisition')
+  EXECUTE FUNCTION public.notify_requisition_edit_line();
+
 
 -- ── PART 2: หลังสรุปรายวันออกจริงวันแรกแล้ว — ยกเลิก LINE รายสัปดาห์ (ก่อนจันทร์ถัดไป) ──
 -- job 'expiry-alert-line-weekly' (body {"channel":"line"}) แยกจากอีเมล 'expiry-alert-weekdays' (body {}) — ตรวจ 11/12/2569
@@ -89,8 +134,9 @@ CREATE TRIGGER trg_notify_new_requisition_line
 
 -- ── ตรวจสอบ / ถอย ──────────────────────────────────────────
 -- ผลยิงล่าสุด:       SELECT id, status_code, left(content, 300), created FROM net._http_response ORDER BY created DESC LIMIT 5;
--- audit:             SELECT created_at, action, details - 'snapshot' FROM audit_logs WHERE action IN ('line_daily_summary','line_new_requisition') ORDER BY created_at DESC LIMIT 10;
+-- audit:             SELECT created_at, action, details - 'snapshot' FROM audit_logs WHERE action IN ('line_daily_summary','line_new_requisition','line_edit_requisition') ORDER BY created_at DESC LIMIT 10;
 -- ปิดแจ้งใบเบิก:     DROP TRIGGER IF EXISTS trg_notify_new_requisition_line ON public.requisitions;
+-- ปิดแจ้งแก้ใบเบิก:  DROP TRIGGER IF EXISTS trg_notify_requisition_edit_line ON public.audit_logs;
 -- ปิดสรุปรายวัน:     SELECT cron.unschedule('expiry-alert-line-daily');
--- ทดสอบมือ (ไม่ส่ง): body {"channel":"summary","dryRun":true} · {"channel":"requisition","id":<id>,"dryRun":true}
+-- ทดสอบมือ (ไม่ส่ง): body {"channel":"summary","dryRun":true} · {"channel":"requisition","id":<id>,"dryRun":true} · {"channel":"requisition_edit","id":<audit id>,"dryRun":true}
 -- ส่งซ้ำวันเดียวกัน:  body {"channel":"summary","force":true}

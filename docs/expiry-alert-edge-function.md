@@ -99,6 +99,7 @@ Edge Function เดียวกันส่งได้ทั้ง email + LIN
 | `{"channel":"line"}` | LINE รายสัปดาห์ (รายการหมดอายุเต็ม) | ~~cron `expiry-alert-line-weekly`~~ **ยกเลิกแล้ว 11/12/2569** (แทนด้วยสรุปรายวัน) — เรียกมือยังได้ |
 | `{"channel":"summary"}` | LINE สรุปคลังยาประจำวัน | cron `expiry-alert-line-daily` (11/12/2569) |
 | `{"channel":"requisition","id":<id>}` | LINE + อีเมล ใบเบิกออนไลน์ใหม่ | trigger `trg_notify_new_requisition_line` (11/12/2569) |
+| `{"channel":"requisition_edit","id":<audit id>}` | LINE ผู้เบิกแก้ใบเบิก (ไม่มีอีเมล) | trigger `trg_notify_requisition_edit_line` บน `audit_logs` (23/12/2569) |
 | `{"channel":"both"}` | ทั้งคู่ | ทดสอบ manual |
 
 ### สรุปรายวัน + ใบเบิกใหม่ (บอท "คลังยา" — user ตั้ง 09/12/2569 · deploy + เปิดใช้ 11/12/2569)
@@ -113,8 +114,14 @@ Edge Function เดียวกันส่งได้ทั้ง email + LIN
   - ⚠️ trigger = `SECURITY DEFINER` + `search_path ''` + จับทุก error เป็น WARNING — `submit_requisition` เป็น INVOKER (anon อ่าน vault ไม่ได้) และ trigger ล้ม = หน่วยงานส่งใบไม่ได้ · ทดสอบ 11/12 ด้วย DO-block `SET LOCAL ROLE anon` + rollback: ส่งใบผ่าน คิว pg_net +1
   - ⚠️ **ทุก INSERT ลง `requisitions` ยิงบอท** รวม E2E test ที่เขียนลงระบบจริง
   - **อีเมลด้วย (user สั่ง 11/12/2569)** — ผู้รับจาก secret `REQ_ALERT_EMAILS` (แยกจาก `ALERT_EMAILS` ของอีเมลหมดอายุ) · ส่งอีเมลก่อน LINE เนื้อหาเดียวกับข้อความ LINE (`buildRequisitionText`) · subject `[ใบเบิกออนไลน์ใหม่] <หน่วยงาน> <เลขใบ> · N รายการ` · ผลลง audit แถวเดียวกับ LINE (`email_sent` / `email_error` / `email_recipients`) · **อีเมลล้มไม่ throw** (LINE ยังออก) · secret ว่าง = ข้ามอีเมล · กันซ้ำยังดูแค่ LINE `sent=true` → `force` ส่งซ้ำทั้งอีเมลและ LINE · dryRun คืน `emailRecipients`
+- **`requisition_edit`** (user สั่ง 23/12/2569 — ห้องยา G แก้ใบ REQ-20261222-4042 เพิ่มยา คลังรู้แค่จากกระดิ่ง) — trigger AFTER INSERT ON `audit_logs` `WHEN action = 'requester_edit_requisition'` ส่ง `id` = **audit id** (ไม่ใช่ id ใบเบิก)
+  - ผูกกับแถว audit ไม่ใช่ UPDATE ON `requisitions` เพราะแอปเขียนแถวนี้หลังผ่านด่านยอดจองซ้ำแล้วเท่านั้น (รอบที่ถอยเพราะชนไม่มีแถวนี้) และ `requisitions` ถูก UPDATE จากขั้นคลังอีกหลายจุด
+  - ข้อความ `buildRequisitionEditText` (golden test Test 7): เลขใบ · ประเภท · จำนวนรายการตอนนี้ · `+ เพิ่ม …` / `− ตัด …` จาก `added_items`/`removed_items` (แสดงสูงสุด 10) · ไม่มีทั้งคู่ = "แก้จำนวน/หมายเหตุ" (audit ไม่เก็บรายละเอียดจำนวน) · ผู้แก้ + เวลา
+  - ทุกหน่วยงาน (ไม่ใช่แค่ห้องยา G) ทุกเวลา · LINE อย่างเดียว · กันซ้ำด้วย audit `line_edit_requisition` `details->>audit_id` · ข้ามใบที่ลบแล้ว/rejected/cancelled
+  - ความถี่: ~3 ครั้ง/30 วัน (ตรวจ 23/12/2569) — โควตาไม่กระทบ
+  - deploy + เปิด trigger 23/12/2569 · ทดสอบ: dryRun audit 6475 ได้ข้อความถูก · DO-block `SET LOCAL ROLE anon` insert audit แล้ว rollback → trigger ผ่าน คิว pg_net +1 body `{"id","channel":"requisition_edit"}` ไม่มีแถวทดสอบค้าง
 - โควตา: กลุ่ม 3 คน × (~22 สรุป + ~30 ใบเบิก) ≈ 160/300 ต่อเดือน · helper `pushWithQuota` กติกาเดียวกับบล็อก LINE รายสัปดาห์ (โควตาไม่พอ = ไม่ยิง + `line_quota_low`)
-- ทดสอบ: `{"channel":"summary","dryRun":true}` คืน `summaryText` (+ `summarySkip` ถ้าวันนี้จะไม่ส่ง) · `{"channel":"requisition","id":<id>,"dryRun":true}`
+- ทดสอบ: `{"channel":"summary","dryRun":true}` คืน `summaryText` (+ `summarySkip` ถ้าวันนี้จะไม่ส่ง) · `{"channel":"requisition","id":<id>,"dryRun":true}` · `{"channel":"requisition_edit","id":<audit id>,"dryRun":true}`
 
 ### รอบการส่ง — ฟังก์ชันตัดสินเอง ไม่ใช่ cron (สำคัญ)
 

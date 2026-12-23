@@ -138,3 +138,23 @@ export function buildRequisitionText(r) {
     `ผู้เบิก ${r.requester || '-'} · ส่ง ${bangkokDateTimeLabel(r.createdAt)}`,
   ].join('\n')
 }
+
+/**
+ * ข้อความผู้เบิกแก้ใบเบิกออนไลน์ — r = { department, reqNumber, reqType, items, editor, editedAt, added, removed }
+ * added/removed = ชื่อยาจาก audit requester_edit_requisition (editAuditDetails) · ไม่มีทั้งคู่ = แก้จำนวน/หมายเหตุ
+ */
+export function buildRequisitionEditText(r) {
+  const type = REQ_TYPE_LABELS[r.reqType]
+  const added = Array.isArray(r.added) ? r.added : []
+  const removed = Array.isArray(r.removed) ? r.removed : []
+  const change = []
+  if (added.length) change.push(...limitLines(added.map(n => `+ เพิ่ม ${n}`), 10))
+  if (removed.length) change.push(...limitLines(removed.map(n => `− ตัด ${n}`), 10))
+  if (!change.length) change.push('แก้จำนวน/หมายเหตุ (ดูรายละเอียดในแอป)')
+  return [
+    `✏️ แก้ไขใบเบิกออนไลน์ — ${r.department || '-'}`,
+    `${r.reqNumber || '-'}${type ? ` · ใบเบิก${type}` : ''} · ตอนนี้ ${r.items} รายการ`,
+    ...change,
+    `ผู้แก้ ${r.editor || '-'} · แก้ ${bangkokDateTimeLabel(r.editedAt)}`,
+  ].join('\n')
+}

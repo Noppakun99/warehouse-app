@@ -14,7 +14,7 @@
 
 import nodemailer from "npm:nodemailer@6.9.16";
 import { isUsageRow } from "../_shared/usageRow.js";
-import { stageOf, diffSnapshot, buildSummaryText, buildRequisitionText } from "../_shared/dailySummary.js";
+import { stageOf, diffSnapshot, buildSummaryText, buildRequisitionText, buildRequisitionEditText } from "../_shared/dailySummary.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -860,6 +860,8 @@ async function sendLine(text: string): Promise<{ ok: boolean; error?: string }> 
 // บอท "คลังยา" สรุปรายวัน + ใบเบิกออนไลน์ใหม่ (user ตั้ง 09/12/2569)
 //   channel "summary"     — cron 08:00 ทุกวัน ฟังก์ชันข้ามวันที่คลังปิดเอง (closedReason)
 //   channel "requisition" — trigger AFTER INSERT ON requisitions ยิง {channel, id} ทันทีทุกเวลา
+//   channel "requisition_edit" — trigger AFTER INSERT ON audit_logs (action requester_edit_requisition)
+//                                ยิง {channel, id: <audit id>} ทันที (user สั่ง 23/12/2569 · LINE อย่างเดียว ไม่มีอีเมล)
 // logic ล้วนอยู่ _shared/dailySummary.js (golden test: npm run test:dailysummary)
 // ============================================================
 const JSON_HEADERS = { ...CORS, "Content-Type": "application/json" };
@@ -972,6 +974,46 @@ async function runNewRequisition(idRaw: unknown, dryRun: boolean, force: boolean
   return result;
 }
 
+/**
+ * ผู้เบิกแก้ใบเบิกที่ส่งแล้ว → ข้อความเข้ากลุ่มทันที (ทุกเวลา รวมวันหยุด เหมือนใบใหม่)
+ * id = audit_logs.id ของแถว requester_edit_requisition (1 รอบแก้ = 1 แถว — ถอยรอบเพราะชนไม่เขียนแถวนี้)
+ * กันซ้ำด้วย audit line_edit_requisition details->>audit_id · ไม่ส่งอีเมล (user สั่งแค่ LINE)
+ */
+async function runRequisitionEdit(idRaw: unknown, dryRun: boolean, force: boolean): Promise<Record<string, unknown>> {
+  const result: Record<string, unknown> = { ok: true, channel: "requisition_edit" };
+  const auditId = Number(idRaw);
+  if (!Number.isInteger(auditId) || auditId <= 0) return { ...result, ok: false, error: "id ต้องเป็นตัวเลข (audit_logs.id)" };
+  const logs = await fetchTable("audit_logs", "id,action,user_name,details,created_at", `id=eq.${auditId}`);
+  const a = logs[0];
+  if (!a) return { ...result, skip: `ไม่พบ audit id ${auditId}` };
+  if (a.action !== "requester_edit_requisition") return { ...result, skip: `audit ${auditId} ไม่ใช่การแก้ใบเบิก (${a.action})` };
+  const d = a.details || {};
+  const reqId = Number(d.requisition_id);
+  const rows = Number.isInteger(reqId) && reqId > 0
+    ? await fetchTable("requisitions", "id,req_number,department,req_type,status,requisition_items(id)", `id=eq.${reqId}`)
+    : [];
+  const q = rows[0];
+  if (!q) return { ...result, skip: `ไม่พบใบเบิก ${d.req_number || reqId} (ลบใบแล้ว?)` };
+  if (q.status === "rejected" || q.status === "cancelled") return { ...result, skip: `ใบสถานะ ${q.status}` };
+  if (!force && !dryRun) {
+    const sent = await fetchTable("audit_logs", "id", `action=eq.line_edit_requisition&details->>audit_id=eq.${auditId}&details->>sent=eq.true&limit=1`);
+    if (sent.length > 0) return { ...result, skip: `การแก้ใบ ${q.req_number} (audit ${auditId}) แจ้งไปแล้ว` };
+  }
+  const items = Array.isArray(q.requisition_items) ? q.requisition_items.length : 0;
+  const text = buildRequisitionEditText({
+    department: q.department || d.req_department, reqNumber: q.req_number || d.req_number, reqType: q.req_type,
+    items, editor: a.user_name, editedAt: a.created_at, added: d.added_items, removed: d.removed_items,
+  });
+  if (dryRun) return { ...result, dryRun: true, text };
+  result.line = await pushWithQuota(text, "line_edit_requisition", {
+    audit_id: auditId, req_id: q.id, req_number: q.req_number, req_department: q.department, items,
+    added: Array.isArray(d.added_items) ? d.added_items.length : 0,
+    removed: Array.isArray(d.removed_items) ? d.removed_items.length : 0,
+    forced: force || undefined,
+  }, items);
+  return result;
+}
+
 // ============================================================
 // Main handler
 // ============================================================
@@ -981,6 +1023,7 @@ Deno.serve(async (req) => {
   try {
     // 0. อ่าน channel จาก body — "email" (default, cron รายวัน) | "line" (cron สัปดาห์ละครั้ง) | "both" (manual)
     //    | "summary" (สรุปรายวัน LINE 08:00) | "requisition" + id (ใบเบิกออนไลน์ใหม่ — trigger)
+    //    | "requisition_edit" + id = audit_logs.id (ผู้เบิกแก้ใบ — trigger)
     //    body {} → email (backward-compat กับ cron เดิม + ปุ่มในแอป)
     let channel = "email";
     let force = false;
@@ -998,6 +1041,7 @@ Deno.serve(async (req) => {
 
     // ใบเบิกใหม่ไม่ต้องใช้ข้อมูลคลัง — แยกทางก่อนดึง inventory
     if (channel === "requisition") return jsonResponse(await runNewRequisition(reqId, dryRun, force));
+    if (channel === "requisition_edit") return jsonResponse(await runRequisitionEdit(reqId, dryRun, force));
 
     const doEmail = channel === "email" || channel === "both";
     let   doLine  = channel === "line"  || channel === "both";
