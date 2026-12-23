@@ -1,5 +1,5 @@
 # เช็คครบ — งานเอกสารคลังที่ทำค้างไว้ครบหรือยัง (อ่านอย่างเดียว ไม่เขียนไฟล์ใด)
-# ใช้: python scripts/check-complete.py          (ย่อ: ตัดบรรทัด >160 ตัวอักษร · ข้อที่ผ่านหมดรวมบรรทัดเดียว)
+# ใช้: python scripts/check-complete.py          (ย่อ: ตัดบรรทัด >160 ตัวอักษร · ข้อที่ผ่านหมดรวมบรรทัดเดียว · นัดที่ยังไม่ถึงกำหนดรวมบรรทัดเดียว)
 #      python scripts/check-complete.py --full   (เต็มแบบเดิม — ใช้ตอนจะลงมือแก้เรื่องที่ถูกตัด เช่น นัดเตือน)
 # ตรวจ 17 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
 #            · รูปบิลมีแถวดัชนี / แถวดัชนีมีไฟล์จริง · รูปตรวจรับรอถ่ายซ้ำ · แถวรับยามีแถว Master · บิลซื้อยังไม่ส่งจัดซื้อ
@@ -477,7 +477,10 @@ head('นัดเตือน (Desktop\\ยอดคงคลัง\\_นัด
 if not os.path.exists(REMIND):
     ok('ไม่มีไฟล์นัดเตือน')
 else:
-    later = []
+    # โหมดย่อ (23/12/2569 loop ลด token): นัดเป็นส่วนที่ยาวสุด ~57% ของผล — ยังไม่ถึงกำหนดยุบเป็นบรรทัดเดียว (พรุ่งนี้ก็ขึ้น ✗ เอง)
+    # · ถึงกำหนดแล้วตัดเหลือ 90 ตัว · ลงมือแก้นัดไหน → --full
+    brief = '--full' not in sys.argv
+    later, soon = [], []
     for r in read_csv(REMIND):
         if (r.get('เสร็จแล้ว') or '').strip():
             continue
@@ -488,11 +491,16 @@ else:
         start = datetime.date(int(m.group(3)) - 543, int(m.group(2)), int(m.group(1)))
         what = f"{r.get('เรื่อง', '')} ({r.get('รหัส', '')}) — {r.get('รายละเอียด', '')}"
         if start <= today:
-            bad(f'ถึงกำหนด {be(start)}: {what}')
+            bad(f'ถึงกำหนด {be(start)}: {what[:89] + "…" if brief and len(what) > 90 else what}')
         elif (start - today).days <= 30:
-            print(f'  … อีก {(start - today).days} วัน ({be(start)}): {what}')
+            if brief:
+                soon.append(start)
+            else:
+                print(f'  … อีก {(start - today).days} วัน ({be(start)}): {what}')
         else:
             later.append(start)
+    if soon:
+        print(f'  … ใน 30 วัน {len(soon)} รายการ · ใกล้สุด {be(min(soon))} ({soon.count(min(soon))} รายการ) — ดูทีละรายการ: --full')
     if later:
         ok(f'นัดล่วงหน้า {len(later)} รายการ · ใกล้สุด {be(min(later))}')
 
