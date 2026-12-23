@@ -199,14 +199,16 @@ export default function AppRoot() {
   // ช่องค้นหารวม → ระบบรอง (แท็บ/โมดอลในหน้า — lib/subViews.js): หน้าอ่าน initialView ตอน mount แล้ว <OnMount> ล้างให้
   // ไม่ใส่มุมมองใน page key เพราะจะค้างใน navStack: กดโหลดใหม่/ย้อนกลับมาแล้วโมดอลเด้งซ้ำ
   // ห้ามล้างด้วย effect ใน AppRoot — AnimatePresence mode="wait" mount หน้าใหม่ช้ากว่า state (ล้างก่อนหน้าได้อ่าน)
-  const [viewTarget, setViewTarget] = useState(null); // { page, view }
-  const openView = (target, view) => {
+  // params = ตัวกรองจากคำค้นภาษาพูด (lib/searchIntents.js) เช่น { withinDays: 90 } · { dateFrom, dateTo } — ล้างพร้อม view
+  const [viewTarget, setViewTarget] = useState(null); // { page, view, params }
+  const openView = (target, view, params = null) => {
     if (target === 'return-policy') { setPolicySelection({ mode: view }); setPage(target); return; }
-    if (!view) { setPage(target); return; }
-    setViewTarget({ page: target, view });
+    if (!view && !params) { setPage(target); return; }
+    setViewTarget({ page: target, view, params });
     openFresh(target);
   };
   const viewFor = (target) => (viewTarget?.page === target ? viewTarget.view : null);
+  const viewParamsFor = (target) => (viewTarget?.page === target ? viewTarget.params || null : null);
 
   const dismissToast = (id) => setToasts(prev => prev.filter(t => t.id !== id));
 
@@ -356,7 +358,7 @@ export default function AppRoot() {
         break;
       case 'dispense':
         content = <DispenseLogApp key={subKey} onBack={() => setPage('dashboard')} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack}
-          initialView={viewFor('dispense')} initialDrug={historyDrugFor('dispense')} onInitialDrugUsed={clearHistoryTarget} />;
+          initialView={viewFor('dispense')} initialRange={viewParamsFor('dispense')} initialDrug={historyDrugFor('dispense')} onInitialDrugUsed={clearHistoryTarget} />;
         break;
       // ปุ่ม "ประวัติเบิก" บนแถบล่างของผู้เบิก — หน้าเดียวกัน ตั้งตัวกรองหน่วยงานตัวเองไว้ก่อน (เปลี่ยนได้)
       // แยก page key แทน state ที่ต้องล้าง → เมนู "ประวัติเบิกจ่าย" ใน sidebar ยังเปิดแบบไม่กรองเหมือนเดิม
@@ -427,7 +429,7 @@ export default function AppRoot() {
         content = <TemperatureLogApp key={subKey} onRefresh={refreshPage} auth={auth} onGoBack={goBack} canGoBack={canGoBack} />;
         break;
       default:
-        content = <Dashboard key={subKey} initialView={viewFor('dashboard')} auth={auth} onNavigate={setPage} onOpenDrug={openDrug} />;
+        content = <Dashboard key={subKey} initialView={viewFor('dashboard')} initialParams={viewParamsFor('dashboard')} auth={auth} onNavigate={setPage} onOpenDrug={openDrug} />;
     }
   }
 
@@ -867,7 +869,7 @@ function OnMount({ run }) {
 
 const DASHBOARD_ALERT_VIEWS = ['expiry', 'lowStock', 'stock', 'pending'];
 
-function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null }) {
+function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null, initialParams = null }) {
   const isStaff = auth.role === 'staff' || auth.role === 'admin';
   const [alerts, setAlerts] = useState({ expiring: [], lowStock: [], pendingReceive: [] });
   const [alertsLoaded, setAlertsLoaded] = useState(false);
@@ -876,6 +878,8 @@ function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null }) {
   const [extraLoaded, setExtraLoaded] = useState(false);
   const [charts, setCharts] = useState(null);
   const [alertModal, setAlertModal] = useState(DASHBOARD_ALERT_VIEWS.includes(initialView) ? initialView : null); // null | 'expiry' | 'lowStock' | 'stock' | 'pending'
+  // ตัวกรองโมดอลหมดอายุจากช่องค้นหา ("ยา exp 90 วัน") — ใช้ครั้งเดียว ปิดโมดอลแล้วเปิดจากการ์ดใหม่ = ทั้งหมด
+  const [expiryParams, setExpiryParams] = useState(initialView === 'expiry' ? initialParams : null);
   const [swapDue, setSwapDue] = useState([]);          // ยาต้องคืนบริษัทก่อนพ้นกำหนด
   const [swapPopupRows, setSwapPopupRows] = useState(null);       // null = ปิด · rows ที่แสดงในโมดอลคืนบริษัท
   const [expiredPopupRows, setExpiredPopupRows] = useState(null); // popup ยาหมดอายุค้างคลัง (เฉพาะ lot ใหม่)
@@ -1114,7 +1118,8 @@ function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null }) {
 
       {/* Alert modals */}
       {alertModal === 'expiry' && alertsLoaded && (
-        <ExpiryAlertSection expiring={alerts.expiring} onClose={() => setAlertModal(null)} auth={auth} onOpenDrug={onOpenDrug} />
+        <ExpiryAlertSection expiring={alerts.expiring} onClose={() => { setAlertModal(null); setExpiryParams(null); }} auth={auth} onOpenDrug={onOpenDrug}
+          withinDays={expiryParams?.withinDays || null} initialFilter={expiryParams?.expFilter || null} />
       )}
       {alertModal === 'lowStock' && alertsLoaded && (
         <LowStockAlertSection lowStock={alerts.lowStock} onClose={() => setAlertModal(null)}
@@ -1676,8 +1681,9 @@ function ReceiveHistoryDetail({ details = [], scope = 'code_lot' }) {
   );
 }
 
-function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
-  const [filter, setFilter]     = React.useState('all'); // all | expired | soon30 | soon90 | soon180 | soon16m
+// withinDays / initialFilter = เปิดจากช่องค้นหารวม (lib/searchIntents.js) เช่น "ยา exp 90 วัน" → ยังไม่หมดอายุและเหลือ ≤ 90 วัน
+function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug, withinDays = null, initialFilter = null }) {
+  const [filter, setFilter]     = React.useState(withinDays ? 'within' : (initialFilter || 'all')); // all | expired | soon30 | soon90 | soon180 | soon16m | within (ภายใน withinDays วัน)
   const [zoneFilter, setZoneFilter] = React.useState('all'); // โซนที่เก็บ A/B/C ... (จาก location prefix)
   const [search, setSearch]     = React.useState('');
   const [expanded, setExpanded] = React.useState(false);
@@ -1796,6 +1802,7 @@ function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
     if (filter === 'soon90')  return r.daysLeft >= 30 && r.daysLeft < 90;
     if (filter === 'soon180') return r.daysLeft >= 90 && r.daysLeft < 180;
     if (filter === 'soon16m') return r.daysLeft >= 180;
+    if (filter === 'within')  return r.daysLeft >= 0 && r.daysLeft <= withinDays;
     return true;
   });
 
@@ -1806,6 +1813,7 @@ function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
   const soon90Count  = zoneScoped.filter(r => r.daysLeft >= 30 && r.daysLeft < 90).length;
   const soon180Count = zoneScoped.filter(r => r.daysLeft >= 90 && r.daysLeft < 180).length;
   const soon16mCount = zoneScoped.filter(r => r.daysLeft >= 180).length;
+  const withinCount  = withinDays ? zoneScoped.filter(r => r.daysLeft >= 0 && r.daysLeft <= withinDays).length : 0;
 
   const fmtExp = (raw) => {
     if (!raw || raw === '-') return '-';
@@ -1870,7 +1878,7 @@ function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
   const handleExport = async () => {
     setExporting(true);
     try {
-      const tabLabel = filter === 'all' ? 'ทั้งหมด' : filter === 'expired' ? 'หมดอายุแล้ว' : filter === 'soon30' ? '30วัน' : filter === 'soon90' ? '1-3เดือน' : filter === 'soon180' ? '3-6เดือน' : '6-16เดือน';
+      const tabLabel = filter === 'all' ? 'ทั้งหมด' : filter === 'expired' ? 'หมดอายุแล้ว' : filter === 'soon30' ? '30วัน' : filter === 'soon90' ? '1-3เดือน' : filter === 'soon180' ? '3-6เดือน' : filter === 'within' ? `ภายใน${withinDays}วัน` : '6-16เดือน';
       await exportToExcel(filtered, EXPIRY_EXCEL_COLS, 'ยาใกล้หมดอายุ', `expiry_alert_${tabLabel}_${new Date().toISOString().slice(0,10)}.xlsx`, auth);
     } finally { setExporting(false); }
   };
@@ -1882,7 +1890,7 @@ function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
     if (search) notes.push(`คำค้น "${search}"`);
     if (zoneFilter !== 'all') notes.push(`โซน ${zoneFilter}`);
     if (filter !== 'all') {
-      notes.push(`ช่วงเวลา ${({ expired: 'หมดอายุแล้ว', soon30: 'ภายใน 30 วัน', soon90: '1–3 เดือน', soon180: '3–6 เดือน', soon16m: '6–16 เดือน' })[filter] || filter}`);
+      notes.push(`ช่วงเวลา ${({ expired: 'หมดอายุแล้ว', soon30: 'ภายใน 30 วัน', soon90: '1–3 เดือน', soon180: '3–6 เดือน', soon16m: '6–16 เดือน', within: `ภายใน ${withinDays} วัน (ยังไม่หมดอายุ)` })[filter] || filter}`);
     }
     // แปลง label ที่นี่ — trackingPrint.js ใช้ร่วมกับ App.jsx จึงไม่ควร import ค่าคงที่จาก db เข้าไป
     const forPrint = filtered.map(r => ({
@@ -2014,6 +2022,7 @@ function ExpiryAlertSection({ expiring = [], onClose, auth, onOpenDrug }) {
           { key: 'soon90',  label: '1–3 เดือน',          count: soon90Count,      active: 'bg-yellow-500 text-white' },
           { key: 'soon180', label: '3–6 เดือน',          count: soon180Count,     active: 'bg-lime-500 text-white' },
           { key: 'soon16m', label: '6–16 เดือน',         count: soon16mCount,     active: 'bg-blue-500 text-white' },
+          ...(withinDays ? [{ key: 'within', label: `ภายใน ${withinDays} วัน`, count: withinCount, active: 'bg-rose-600 text-white' }] : []),
         ];
         const curTime = TIME_TABS.find(t => t.key === filter) || TIME_TABS[0];
         return (

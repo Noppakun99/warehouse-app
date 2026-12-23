@@ -71,6 +71,7 @@ export function visibleSubViews(role, canSeePage) {
 }
 
 // ไม่สนช่องว่าง/ตัวใหญ่ ("5แฟ้ม" = "5 แฟ้ม") · ขึ้นต้นด้วยคำค้น > มีในชื่อ > ตรงคำเรียกอื่น (≥ 2 ตัวอักษร)
+//   > คำค้นยาวแบบภาษาพูดที่มีชื่อ/คำเรียกอยู่ข้างใน ("ดึงข้อมูล 5แฟ้ม เดือนนี้" · "ยาexp 90วัน") — คำเรียก ≥ 3 ตัวอักษร (23/12/2569)
 export function searchSubViews(views, q, limit = 6) {
   const nq = norm(q);
   if (!nq) return [];
@@ -78,7 +79,8 @@ export function searchSubViews(views, q, limit = 6) {
     const t = norm(v.title);
     if (t.startsWith(nq)) return 0;
     if (t.includes(nq)) return 1;
-    return nq.length >= 2 && v.keywords.some(k => norm(k).includes(nq)) ? 2 : -1;
+    if (nq.length >= 2 && v.keywords.some(k => norm(k).includes(nq))) return 2;
+    return [v.title, ...v.keywords].some(k => { const nk = norm(k); return nk.length >= 3 && nq.includes(nk); }) ? 3 : -1;
   };
   return views.map(v => ({ v, s: score(v) })).filter(x => x.s >= 0).sort((a, b) => a.s - b.s).slice(0, limit).map(x => x.v);
 }

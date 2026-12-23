@@ -9,17 +9,20 @@
 //   แทนรายการเมนูยาว · การ์ดกดแล้วเปลี่ยนคำใบ้ในช่องเท่านั้น ห้ามใส่คำค้นแทนผู้ใช้
 //   · เปิดล่าสุดจำในเครื่อง แยกตามชื่อผู้ใช้ (ไม่จำเมนู — ค้นชื่อหน้าได้เร็วอยู่แล้ว)
 // Enter ตอนรายการยายังโหลด = รอโหลดเสร็จแล้วเปิดผลแรก (เดิมได้ผลแรกเป็นบิลเพราะกลุ่มยายังว่าง)
+// คำค้นภาษาพูด (23/12/2569 · lib/searchIntents.js): "ยา exp 90 วัน" "เบิกยา ปีงบ 68 69" → กลุ่ม "คำสั่งด่วน" บนสุด เปิดหน้าพร้อมตัวกรอง
+//   · "lot para" / "para เหลือเท่าไหร่" → ค้นยาด้วยชื่อที่ตัดคำเติมแล้ว
 //
 // สิทธิ์เมนู: ใช้ canSee เดียวกับ AppShell — ห้ามให้ค้นเจอหน้าที่ role ตัวเองเข้าไม่ได้
 // ยา: ทุก role ค้นได้ (บัตรยาเลือกเองว่าแต่ละ role เห็นอะไร — CONTEXT §บัตรยา)
 // ============================================================
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Search, CornerDownLeft, ArrowUp, ArrowDown, X, Pill, Loader2, Building2, FileText, ClipboardList, LayoutGrid } from 'lucide-react';
+import { Search, CornerDownLeft, ArrowUp, ArrowDown, X, Pill, Loader2, Building2, FileText, ClipboardList, LayoutGrid, Zap } from 'lucide-react';
 import { NAV_GROUPS, COLOR } from './navConfig';
 import { fetchDrugSearchIndex, fetchReceiveSearchIndex } from './lib/db';
 import { searchDrugs, searchCompanies, searchBills, searchPOs } from './lib/drugProfile';
 import { fmtThaiDate } from './lib/usageReport';
 import { visibleSubViews, searchSubViews, subViewId } from './lib/subViews';
+import { parseSearchIntents } from './lib/searchIntents';
 
 // normalize สำหรับ match: ตัดช่องว่าง + lowercase (ไทยไม่มี case แต่ชื่อระบบมีอังกฤษปน เช่น Stockcard)
 const norm = (s) => (s || '').toLowerCase().replace(/\s+/g, '');
@@ -31,6 +34,7 @@ const KINDS = [
   { k: 'bill',    title: 'บิล',             what: 'เลขที่บิล',                          gets: 'เปิดประวัติรับยาของบิลนั้น', hint: 'พิมพ์เลขที่บิล' },
   { k: 'company', title: 'บริษัท',          what: 'ชื่อบริษัท',                         gets: 'นโยบายคืนบริษัท + lot คงเหลือของบริษัทนั้น', hint: 'พิมพ์ชื่อบริษัท' },
   { k: 'menu',    title: 'เมนู',            what: 'ชื่อหน้า แท็บ หรือรายงานข้างใน',      gets: 'ไปหน้านั้นทันที', hint: 'พิมพ์ชื่อหน้า แท็บ หรือรายงาน' },
+  { k: 'ask',     title: 'พิมพ์แบบภาษาพูด',  what: 'ดู lot para · ยา exp 90 วัน · เบิกยา ปีงบ 68 69', gets: 'เปิดหน้าพร้อมตั้งตัวกรองให้', hint: 'เช่น ยา exp 90 วัน หรือ เบิกยา ปีงบ 68 69' },
 ];
 const KIND_STYLE = {
   drug:    { Icon: Pill,          cls: 'bg-sky-100 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300' },
@@ -38,6 +42,7 @@ const KIND_STYLE = {
   bill:    { Icon: FileText,      cls: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300' },
   company: { Icon: Building2,     cls: 'bg-violet-100 text-violet-600 dark:bg-violet-950/60 dark:text-violet-300' },
   menu:    { Icon: LayoutGrid,    cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  ask:     { Icon: Zap,           cls: 'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-300' },
 };
 
 // เปิดล่าสุด — localStorage อาจถูกบล็อก (โหมดส่วนตัว/WebView) → ทุกจุดห่อ try แล้วทำงานต่อแบบไม่มีประวัติ
@@ -114,7 +119,17 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
       .map(r => r.it);
   }, [q, items]);
 
-  const drugResults = useMemo(() => (drugIndex ? searchDrugs(drugIndex, q, 8) : []), [drugIndex, q]);
+  // คำค้นภาษาพูด → คำสั่งด่วน (เฉพาะหน้าที่ตัวเองเข้าได้) + คำค้นยาที่ตัดคำเติมแล้ว
+  const parsed = useMemo(() => parseSearchIntents(q), [q]);
+  const intentResults = useMemo(() => parsed.intents.filter(it => it.page === 'dashboard' || items.some(x => x.page === it.page)), [parsed, items]);
+  // ยา: "lot para" ค้น "para" · คำค้นเต็มไม่เจอ → ลองแบบตัดคำเติม ("para เหลือเท่าไหร่") · drugQ = คำที่ใช้จริง (โชว์บนหัวกลุ่ม)
+  const { rows: drugResults, drugQ } = useMemo(() => {
+    if (!drugIndex) return { rows: [], drugQ: q };
+    if (parsed.drugQuery) return { rows: searchDrugs(drugIndex, parsed.drugQuery, 8), drugQ: parsed.drugQuery };
+    const rows = searchDrugs(drugIndex, q, 8);
+    if (rows.length || !parsed.fallbackQuery) return { rows, drugQ: q };
+    return { rows: searchDrugs(drugIndex, parsed.fallbackQuery, 8), drugQ: parsed.fallbackQuery };
+  }, [drugIndex, q, parsed]);
   const canSearchCompany = items.some(it => it.page === 'return-policy');
   const canSearchBill = items.some(it => it.page === 'receive');
   const poResults = useMemo(() => (canSearchBill && receiveIndex ? searchPOs(receiveIndex.bills, q, 5) : []), [canSearchBill, receiveIndex, q]);
@@ -131,18 +146,19 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
   const recentShown = useMemo(() => recent.filter(r => r.kind === 'drug'
     || ((r.kind === 'po' || r.kind === 'bill') && canSearchBill)
     || (r.kind === 'company' && canSearchCompany)), [recent, canSearchBill, canSearchCompany]);
-  const kindCards = KINDS.filter(x => x.k === 'drug' || x.k === 'menu'
+  const kindCards = KINDS.filter(x => x.k === 'drug' || x.k === 'menu' || x.k === 'ask'
     || ((x.k === 'po' || x.k === 'bill') && canSearchBill) || (x.k === 'company' && canSearchCompany));
 
-  // รายการเดียวสำหรับลูกศรขึ้น/ลง — ยังไม่พิมพ์ = เปิดล่าสุด · พิมพ์แล้ว = ยา → PO → บิล → บริษัท → เมนู
+  // รายการเดียวสำหรับลูกศรขึ้น/ลง — ยังไม่พิมพ์ = เปิดล่าสุด · พิมพ์แล้ว = คำสั่งด่วน → ยา → PO → บิล → บริษัท → เมนู → ระบบย่อย
   const entries = useMemo(() => (!hasQ ? recentShown.map(r => ({ kind: 'recent', key: `recent:${r.kind}:${r.id}`, r })) : [
+    ...intentResults.map(it => ({ kind: 'intent', key: `intent:${it.id}`, it })),
     ...drugResults.map(d => ({ kind: 'drug', key: `drug:${d.code}`, d })),
     ...poResults.map(p => ({ kind: 'po', key: `po:${p.key}`, p })),
     ...billResults.map(b => ({ kind: 'bill', key: `bill:${b.key}`, b })),
     ...companyResults.map(name => ({ kind: 'company', key: `company:${name}`, name })),
     ...menuResults.map(it => ({ kind: 'menu', key: `menu:${it.page || it.action}`, it })),
     ...viewResults.map(v => ({ kind: 'view', key: `view:${subViewId(v)}`, v })),
-  ]), [hasQ, recentShown, drugResults, poResults, billResults, companyResults, menuResults, viewResults]);
+  ]), [hasQ, recentShown, intentResults, drugResults, poResults, billResults, companyResults, menuResults, viewResults]);
 
   // เปิดใหม่ทุกครั้ง = เริ่มจากศูนย์ + โหลดรายการยาสด
   useEffect(() => {
@@ -185,6 +201,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
     if (!entry) return;
     onClose();
     if (entry.kind === 'recent') { remember(entry.r); openItem(entry.r.kind, entry.r.id); return; }
+    if (entry.kind === 'intent') { onOpenView?.(entry.it.page, entry.it.view, entry.it.params); return; }
     if (entry.kind === 'drug') { remember({ kind: 'drug', id: entry.d.code, label: entry.d.name || entry.d.code, sub: `รหัส ${entry.d.code}` }); openItem('drug', entry.d.code); return; }
     if (entry.kind === 'po') {
       const p = entry.p;
@@ -209,7 +226,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
     else if (e.key === 'Enter') {
       e.preventDefault();
       // รายการยายังโหลด + ยังไม่ได้เลื่อนเลือกเอง → รอให้กลุ่มยาขึ้นก่อน ไม่งั้นผลแรกคือบิล/PO ที่เลขบังเอิญมีคำค้น
-      if (hasQ && drugIndex === null && active === 0) { setPendingEnter(true); return; }
+      if (hasQ && drugIndex === null && active === 0 && intentResults.length === 0) { setPendingEnter(true); return; }
       run(entries[active]);
     }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
@@ -231,6 +248,13 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
   if (!open) return null;
 
   const drugLoading = hasQ && drugIndex === null;
+  // ตำแหน่งเริ่มของแต่ละกลุ่มใน entries (ลำดับเดียวกับ entries ด้านบน)
+  const offDrug = intentResults.length;
+  const offPo = offDrug + drugResults.length;
+  const offBill = offPo + poResults.length;
+  const offCompany = offBill + billResults.length;
+  const offMenu = offCompany + companyResults.length;
+  const offView = offMenu + menuResults.length;
   const rowCls = (on) => `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-colors ${on ? 'bg-slate-100 dark:bg-slate-800' : ''}`;
   const groupLabel = (text) => (
     <p className="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">{text}</p>
@@ -309,7 +333,21 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
           )}
           {hasQ && (
             <>
-              {groupLabel('ยา')}
+              {intentResults.length > 0 && groupLabel('คำสั่งด่วน')}
+              {intentResults.map((it, i) => {
+                const on = i === active;
+                return (
+                  <button key={`intent:${it.id}`} data-active={on} onMouseEnter={() => setActive(i)} onClick={() => run(entries[i])} className={rowCls(on)}>
+                    <span className={`p-1 rounded-md shrink-0 ${KIND_STYLE.ask.cls}`}><Zap size={15} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-slate-700 dark:text-slate-200">{it.title}</span>
+                      {it.sub && <span className="block truncate text-[11px] text-slate-400 dark:text-slate-500">{it.sub}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+              {/* มีคำสั่งด่วนแล้วไม่เจอยา = ซ่อนกลุ่มยา (ไม่ต้องบอก "ไม่พบยา" กับประโยคที่ไม่ใช่ชื่อยา) */}
+              {(intentResults.length === 0 || drugLoading || drugResults.length > 0) && groupLabel(drugQ !== q ? `ยา · ค้น "${drugQ}"` : 'ยา')}
               {drugLoading ? (
                 <p className={`flex items-center gap-2 px-2.5 py-2 text-sm ${pendingEnter ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400 dark:text-slate-500'}`}>
                   <Loader2 size={14} className="animate-spin" /> {pendingEnter ? 'กำลังโหลดรายการยา — จะเปิดผลแรกเมื่อโหลดเสร็จ' : 'กำลังโหลดรายการยา…'}
@@ -317,9 +355,10 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
               ) : drugError ? (
                 <p className="px-2.5 py-2 text-sm text-red-600 dark:text-red-400">โหลดรายการยาไม่สำเร็จ — ปิดแล้วเปิดช่องค้นหาใหม่</p>
               ) : drugResults.length === 0 ? (
-                <p className="px-2.5 py-2 text-sm text-slate-400 dark:text-slate-500">ไม่พบยาที่ตรงกับ &quot;{q}&quot;</p>
+                intentResults.length === 0 && <p className="px-2.5 py-2 text-sm text-slate-400 dark:text-slate-500">ไม่พบยาที่ตรงกับ &quot;{drugQ}&quot;</p>
               ) : (
-                drugResults.map((d, i) => {
+                drugResults.map((d, j) => {
+                  const i = offDrug + j;
                   const on = i === active;
                   return (
                     <button key={`drug:${d.code}`} data-active={on} onMouseEnter={() => setActive(i)} onClick={() => run(entries[i])} className={rowCls(on)}>
@@ -339,7 +378,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
               )}
               {poResults.length > 0 && groupLabel('ใบสั่งซื้อ (PO)')}
               {poResults.map((p, j) => {
-                const i = drugResults.length + j;
+                const i = offPo + j;
                 const on = i === active;
                 const allDone = p.pendingBills === 0;
                 return (
@@ -361,7 +400,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
               })}
               {billResults.length > 0 && groupLabel('บิล')}
               {billResults.map((b, j) => {
-                const i = drugResults.length + poResults.length + j;
+                const i = offBill + j;
                 const on = i === active;
                 return (
                   <button key={`bill:${b.key}`} data-active={on} onMouseEnter={() => setActive(i)} onClick={() => run(entries[i])} className={rowCls(on)}>
@@ -379,7 +418,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
               })}
               {companyResults.length > 0 && groupLabel('บริษัท')}
               {companyResults.map((name, j) => {
-                const i = drugResults.length + poResults.length + billResults.length + j;
+                const i = offCompany + j;
                 const on = i === active;
                 return (
                   <button key={`company:${name}`} data-active={on} onMouseEnter={() => setActive(i)} onClick={() => run(entries[i])} className={rowCls(on)}>
@@ -396,7 +435,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
           )}
           {/* ค้นแล้วไม่เจอเมนู = ซ่อนกลุ่มเมนูทั้งกลุ่ม (กลุ่มยาบอกผลการค้นอยู่แล้ว ไม่ต้องมี "ไม่พบ" ซ้ำ 2 บรรทัด) */}
           {hasQ && menuResults.map((it, j) => {
-            const i = drugResults.length + poResults.length + billResults.length + companyResults.length + j;
+            const i = offMenu + j;
             const Icon = it.icon;
             const col = COLOR[it.c] || COLOR.slate;
             const on = i === active;
@@ -418,7 +457,7 @@ export default function CommandPalette({ open, onClose, onNavigate, onFormAction
           })}
           {viewResults.length > 0 && groupLabel('ระบบย่อย · แท็บ · รายงาน')}
           {viewResults.map((v, j) => {
-            const i = drugResults.length + poResults.length + billResults.length + companyResults.length + menuResults.length + j;
+            const i = offView + j;
             const Icon = v.nav?.icon || LayoutGrid;
             const col = COLOR[v.nav?.c] || COLOR.slate;
             const on = i === active;

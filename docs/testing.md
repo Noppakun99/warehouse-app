@@ -85,6 +85,7 @@ npm run test:usagerow      # Golden tests สำหรับ supabase/functions/
 npm run test:workqueue     # Golden tests สำหรับ src/lib/workQueue.js — คิวงานวันนี้บนหน้าหลัก (เกณฑ์/สี/ลำดับความเร่ง/คืนบริษัทแยกเลยเส้นตาย) + แถว "ยาเข้าใหม่ / ตัดออก" ท้ายคิว (ไม่หายเมื่อ 0) + แถวรายงานแจ้งซื้อยา 2 แถว + ป้ายแจ้งซื้อบนยาหมดสต็อก + บรรทัดรอบเบิก-รับถัดไป + คิวแบบย่อ 3 เรื่อง/ปักหมุด (58 assertions)
 npm run test:formulary     # Golden tests สำหรับ src/lib/formularyChange.js — ยาเข้าใหม่ (รหัสใหม่ · ตัดของยกยอดที่เบิกก่อนรับ · มติรอของ) · ยาตัดออก (มติที่ Master ยังไม่ตั้งธง) · ทะเบียนมติ PTC + ข้อความไลน์ (34 assertions)
 npm run test:subviews     # Golden tests สำหรับ src/lib/subViews.js — ค้นระบบรองในช่องค้นหารวม: คำเรียก "5แฟ้ม" · สิทธิ์ผู้เบิก/grant · ทุกแถวมีหน้าใน AppRoot (68 assertions)
+npm run test:intents      # Golden tests สำหรับ src/lib/searchIntents.js — คำค้นภาษาพูด: exp N วัน/เดือน · เบิก ปีงบ/ปี/ย้อนหลัง N เดือน · lot + ชื่อยา · ตัดคำเติม
 npm run test:po            # Golden tests สำหรับ src/lib/purchaseOrder.js — หน้า "จัดตาม PO": normalizePo · สถานะจากยอดเงิน · ยังไม่มาเป็นชื่อในคลัง · ค้นเลข PO เต็มเทียบตรงตัว · แปลงแถวระบบจัดซื้อ (67 assertions)
 npm run test:popupseen     # Golden tests สำหรับ src/lib/popupSeen.js — popup เฉพาะ lot ที่คนนั้นยังไม่เคยเห็น วันละครั้ง (16 assertions)
 npm run test:reservecheck  # Golden tests สำหรับ src/lib/reservationCheck.js — ตรวจยอดจองซ้ำหลังส่งใบเบิก + จำลองทุกลำดับ 2 ใบพร้อมกันต้องไม่จองเกิน (17 assertions, ADR-0028)

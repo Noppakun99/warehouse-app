@@ -166,7 +166,8 @@ const DISPENSE_EXCEL_COLS = [
 // initialDept = ตั้งตัวกรองหน่วยงานไว้ก่อน (ปุ่ม "ประวัติเบิก" บนแถบล่างของผู้เบิก — page 'dispense-mine')
 // เป็นแค่ค่าเริ่มต้น เปลี่ยน/ล้างได้ ไม่ใช่การจำกัดสิทธิ์
 // initialDrug = เลือกยาไว้ก่อน (ลิงก์ "ดูทั้งหมด" บนบัตรยา) · onInitialDrugUsed = ให้ AppRoot ล้างหลังอ่านแล้ว
-export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialDept = '', initialDrug = null, onInitialDrugUsed, initialView = null }) {
+// initialRange = { dateFrom, dateTo } ISO จากช่องค้นหารวม ("เบิกยา ปีงบ 68" — lib/searchIntents.js) · ค่าเริ่มต้นเท่านั้น แก้/ล้างได้
+export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBack, initialDept = '', initialDrug = null, onInitialDrugUsed, initialView = null, initialRange = null }) {
   const [showSummary, setShowSummary] = useState(initialView === 'summary');
   // ตัวกรองที่ตั้งอยู่ในหน้า → ส่งให้โมดอลสรุปเป็นค่าเริ่มต้น (เดิมเปิดมาทุกหน่วยงาน/ทุกช่วงเสมอ ไม่ตรงตารางที่ดูอยู่)
   const [viewFilters, setViewFilters] = useState({});
@@ -176,7 +177,7 @@ export default function DispenseLogApp({ onRefresh, auth = {}, onGoBack, canGoBa
   return (
     <div className="min-h-screen bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-100 font-sans">
       {/* title bar อยู่ใน DispenseView — ปุ่มส่งออก Excel ต้องใช้ตัวกรองของ view */}
-      <DispenseView isAdmin={isAdmin} isStaff={isStaff} auth={auth} initialDept={initialDept} initialDrug={initialDrug} onInitialDrugUsed={onInitialDrugUsed} onFiltersChange={setViewFilters}
+      <DispenseView isAdmin={isAdmin} isStaff={isStaff} auth={auth} initialDept={initialDept} initialRange={initialRange} initialDrug={initialDrug} onInitialDrugUsed={onInitialDrugUsed} onFiltersChange={setViewFilters}
         onRefresh={onRefresh} onGoBack={onGoBack} canGoBack={canGoBack} onOpenSummary={() => setShowSummary(true)} />
       {showSummary      && <DispenseSummaryModal initial={viewFilters} onClose={() => setShowSummary(false)} />}
     </div>
@@ -328,7 +329,7 @@ function groupByDayDept(rows) {
   }));
 }
 
-function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept = '', initialDrug = null, onInitialDrugUsed, onFiltersChange, onRefresh, onGoBack, canGoBack, onOpenSummary }) {
+function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept = '', initialRange = null, initialDrug = null, onInitialDrugUsed, onFiltersChange, onRefresh, onGoBack, canGoBack, onOpenSummary }) {
   const [rows, setRows]             = useState([]);
   const [loading, setLoading]       = useState(true);
   const [exportLoading, setExportLoading] = useState(false);
@@ -339,8 +340,8 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   const [deptReady, setDeptReady]   = useState(!initialDept);
   const [typeFilter, setTypeFilter] = useState('');   // '' = ทุกชนิดยา (dispense_logs.drug_type เช่น Tablet/Herb)
   const [drugTypes, setDrugTypes]   = useState([]);
-  const [dateFrom, setDateFrom]     = useState('');
-  const [dateTo, setDateTo]         = useState('');
+  const [dateFrom, setDateFrom]     = useState(isoToThai(initialRange?.dateFrom || ''));
+  const [dateTo, setDateTo]         = useState(isoToThai(initialRange?.dateTo || ''));
   const [departments, setDepts]     = useState([]);
   const [expanded, setExpanded]     = useState(null);
   const [expandedDrug, setExpandedDrug] = useState(null);
