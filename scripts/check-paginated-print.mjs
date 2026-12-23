@@ -26,7 +26,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null }
-const SIZES = (opt('--sizes') || '1,6,7,12,20,25,30,40,46,50,55').split(',').map(Number)
+// --metric = loop RSI หน้าว่างใบเบิก (user สั่ง 23/12/2569): วัดใบ 1–120 รายการ ไม่พิมพ์รายขนาด รายงานตัวเลขก่อน/หลังแก้
+//   M1 ใบที่มีหน้าไม่ใช่หน้าสุดท้ายใช้พื้นที่ < 60% · M2 ใบที่หน้าสุดท้ายมีรายการเดียว · หน้ารวม — ✗ ต้องเป็น 0 เสมอ
+const METRIC = args.includes('--metric')
+const SIZES = METRIC ? Array.from({ length: 120 }, (_, i) => i + 1)
+  : (opt('--sizes') || '1,6,7,12,20,25,30,40,46,50,55,69,80,100').split(',').map(Number)
 const pdfSizes = opt('--pdf') ? opt('--pdf').split(',').map(Number) : []
 const SIMULATE = Number(opt('--simulate') || 0)
 const OUT = opt('--out') || fs.mkdtempSync(path.join(os.tmpdir(), 'pagchk-'))
@@ -69,6 +73,10 @@ const { buildPaginatedHtml, fitTextColMm } = await import(pathToFileURL(path.joi
 const { chromium } = await import(pathToFileURL(path.join(REPO, 'node_modules/playwright/index.mjs')).href)
 
 const fixture = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts/fixtures/cover-req-0098.json'), 'utf8'))
+// ใบ > 55 รายการ = แถว 0098 ต่อด้วยใบจริงห้องยา G 69 รายการ (ชื่อยายาว 2 บรรทัดปน) เลขลำดับใหม่ · โหมด G69 = ใบ G อย่างเดียว
+const g69 = JSON.parse(fs.readFileSync(path.join(REPO, 'scripts/fixtures/cover-req-g69.json'), 'utf8')).rows
+const renum = (rows) => rows.map((r, i) => r.replace(/^<tr><td class="c">\d+<\/td>/, `<tr><td class="c">${i + 1}</td>`))
+const POOL = renum([...fixture.rows, ...g69])
 const app = fs.readFileSync(path.join(REPO, 'src/RequisitionApp.jsx'), 'utf8')
 const fn = app.slice(app.indexOf('async function buildCoverHtml'))
 const cssStart = fn.indexOf('const css = `') + 'const css = `'.length
@@ -84,7 +92,7 @@ const unitCol = (rows) => fitTextColMm(rows.map(r => (r.match(/<td class="c">([^
 // 'ชื่อยาว' = หัวใบใช้ชื่อใบที่ยาวที่สุด (ถุง / ขวด / ตลับ) — .snug เคยดึงชื่อ รพ. ขึ้นมาทับชื่อใบ 17px (บย.70/0126 · 04/12/2569)
 const longTitle = [...fs.readFileSync(path.join(REPO, 'src/lib/printedReqForm.js'), 'utf8').matchAll(/\n    title: '([^']+)'/g)].map(m => m[1]).sort((a, b) => b.length - a.length)[0]
 const htmlFor = (n, mode = 'print') => {
-  const rows = wideUnits(fixture.rows.slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0)
+  const rows = wideUnits((mode === 'G69' ? g69 : POOL).slice(0, n), mode.startsWith('ลัง') ? Number(mode.slice(3)) : 0)
   const table = fixture.table.replace(/(<col><col style="width:)\d+(mm">)/, `$1${unitCol(rows)}$2`)
   if (table === fixture.table && unitCol(rows) !== 22) throw new Error('แทนความกว้างช่องหน่วยนับใน fixture.table ไม่ได้')
   return buildPaginatedHtml({ ...fixture, css, table, rows, autoPrint: false,
@@ -93,6 +101,7 @@ const htmlFor = (n, mode = 'print') => {
 
 const browser = await chromium.launch()
 let fails = 0
+const stats = []
 const measure = async (n, mode) => {
   const page = await browser.newPage({ viewport: { width: 820, height: 1200 } })
   const file = path.join(OUT, `chk_${mode}_${n}.html`)
@@ -109,7 +118,7 @@ const measure = async (n, mode) => {
     return { clash,
       nums: [...p.querySelectorAll('tbody tr:not(.blank)')].map(r => r.children[0].textContent.trim()),
       slack: br.bottom - bottom, fill: (bottom - br.top) / br.height,
-      overflow: b.scrollHeight - b.clientHeight, snug: p.classList.contains('snug'), tight: p.classList.contains('tight'), tail: !!tl.innerHTML,
+      overflow: b.scrollHeight - b.clientHeight, snug: p.classList.contains('snug'), tight: p.classList.contains('tight'), compact: p.classList.contains('compact'), tail: !!tl.innerHTML,
     }
   }))
   await page.close()
@@ -125,14 +134,31 @@ const measure = async (n, mode) => {
   if (!pages[pages.length - 1].tail) probs.push('หน้าสุดท้ายไม่มีส่วนลายเซ็น')
   if (n <= 6 && pages.length > 1) probs.push(`ใบ ${n} รายการได้ ${pages.length} หน้า`)
   if (probs.length) fails++
-  const split = pages.map(p => p.nums.length + (p.snug ? 's' : '') + (p.tight ? 't' : '')).join('/')
-  console.log(`${probs.length ? '✗' : warns.length ? '⚠' : '✓'} ${String(n).padStart(2)} รายการ ${mode.padEnd(5)} ${pages.length} หน้า [${split}] ${[...probs, ...warns].join(' · ')}`)
+  const split = pages.map(p => p.nums.length + (p.snug ? 's' : '') + (p.tight ? 't' : '') + (p.compact ? 'c' : '')).join('/')
+  stats.push({ n, mode, pages: pages.length, split, probs,
+    low: pages.slice(0, -1).map((p, i) => [i + 1, p.fill]).filter(([, f]) => f < 0.6),
+    lone: pages.length > 1 && pages[pages.length - 1].nums.length === 1 })
+  if (!METRIC) console.log(`${probs.length ? '✗' : warns.length ? '⚠' : '✓'} ${String(n).padStart(2)} รายการ ${mode.padEnd(5)} ${pages.length} หน้า [${split}] ${[...probs, ...warns].join(' · ')}`)
 }
 
-console.log('แถวต่อหน้า [n/n/n] · s = หัวใบแบบชิด (.snug) · t = หน้าสุดท้ายใช้ระยะลายเซ็นแบบแน่น (.tight)')
-for (const n of SIZES.filter(n => n <= fixture.rows.length)) await measure(n, 'print')
+console.log('แถวต่อหน้า [n/n/n] · s = หัวใบแบบชิด (.snug) · t = หน้าสุดท้ายใช้ระยะลายเซ็นแบบแน่น (.tight) · c = ลายเซ็นตัวเล็ก (.compact)')
+for (const n of SIZES.filter(n => n <= POOL.length)) await measure(n, 'print')
+if (METRIC) {
+  await measure(69, 'G69')
+  const st = stats.filter(s => s.mode === 'print')
+  const m1 = st.filter(s => s.low.length), m2 = st.filter(s => s.lone)
+  const g = stats.find(s => s.mode === 'G69')
+  console.log(`METRIC ✗=${stats.filter(s => s.probs.length).length} · M1 หน้าไม่ใช่หน้าสุดท้าย < 60% = ${m1.length}/${st.length} ใบ · M2 หน้าสุดท้ายรายการเดียว = ${m2.length}/${st.length} ใบ · หน้ารวม ${st.reduce((a, s) => a + s.pages, 0)}`)
+  console.log(`  ใบจริง G69: ${g.pages} หน้า [${g.split}]${g.low.length ? ' · ' + g.low.map(([i, f]) => `หน้า ${i} ใช้ ${Math.round(f * 100)}%`).join(' ') : ''}${g.probs.length ? ' ✗ ' + g.probs.join(' · ') : ''}`)
+  console.log(`  M1: ${m1.map(s => s.n).join(',') || '-'}`)
+  console.log(`  M2: ${m2.map(s => s.n).join(',') || '-'}`)
+  for (const s of stats.filter(s => s.probs.length)) console.log(`  ✗ ${s.n} ${s.mode}: ${s.probs.join(' · ')}`)
+  if (opt('--json')) fs.writeFileSync(opt('--json'), JSON.stringify(stats.map(({ n, mode, pages, split }) => ({ n, mode, pages, split }))))
+} else {
+  if (SIZES.includes(69)) await measure(69, 'G69')
 for (const [n, k] of [[6, 2], [6, 3], [5, 5]]) if (SIZES.includes(6)) await measure(n, `ลัง${k}`)
 for (const n of [1, 6, 7]) if (SIZES.includes(n)) await measure(n, 'ชื่อยาว')
+}
 
 if (pdfSizes.length) {
   const bundle = path.join(OUT, 'rse.js')

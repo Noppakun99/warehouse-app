@@ -131,7 +131,11 @@ export function buildPaginatedHtml(o) {
     // .snug (หัวใบชิด) ก่อน .tight (ช่องเซ็นแน่น): ใบ 6 รายการที่หน่วยลังตัด 2 บรรทัด 2 แถว เกินหน้าแค่ ~1px
     // แต่ลายเซ็นตกหน้า 2 ว่างครึ่งหน้าทั้งคู่ (ใบ บย.70/0116 · user แจ้ง 03/12/2569)
     if (over(pg) && C.tail) pg.classList.add('snug');
-    if (over(pg) && C.tail) { pg.classList.add('tight'); if (over(pg)) pg.classList.remove('snug', 'tight'); }
+    // .compact (ช่องเซ็นตัวเล็ก บรรทัดชิด · ใบไหนไม่กำหนดก็ไม่มีผล) เป็นขั้นสุดท้าย — ใบห้องยา G 69 รายการ หน้า 3 ว่าง 42%
+    // รายการ 69 ไปหน้า 4 คนเดียว (user แจ้ง 23/12/2569 · วัดด้วย check-paginated-print.mjs --metric)
+    if (over(pg) && C.tail) pg.classList.add('tight');
+    if (over(pg) && C.tail) pg.classList.add('compact');
+    if (over(pg) && C.tail) pg.classList.remove('snug', 'tight', 'compact');
     if (over(pg) && C.tail) {
       pg.querySelector('.ptail').innerHTML = '';
       if (sign) pg.insertBefore(sign, pg.querySelector('.pfoot'));

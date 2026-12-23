@@ -2220,6 +2220,9 @@ async function buildCoverHtml(req, autoPrint = true) {
     .sum { font-size: 14px; margin: 26px 0 0; }
     /* user 17/12/2569 (ใบ REQ-20261214-3875): ข้อความในช่องอยู่กลางแนวตั้ง (หมายเหตุคงชิดบน) · เว้น 1 บรรทัดใต้หัวหน้าต่อ และใต้เส้นปิดตารางก่อน "รวม …" */
     table.grid td:not(:last-child) { vertical-align: middle; }
+    /* หมายเหตุตัวเล็กกว่ารายการ — "ได้ยาไปแล้ว 20/11/2569 จำนวน 2 × 50amp (บย.70/0090)" ในช่อง 36mm ตัด 5 บรรทัด แถวสูงเกิน (user แจ้ง 23/12/2569)
+       ลองขยายช่องตามหมายเหตุยาวสุด (สูงสุด 50mm) แล้วช่องชื่อยาแคบ ชื่อตัด 2 บรรทัดหลายแถว หน้าละ 22 → 20 แถว จึงไม่ขยาย */
+    table.grid td:last-child { font-size: 13.5px; line-height: 1.3; }
     .cont { margin-bottom: 26px; }
     .cols { display: flex; gap: 8mm; margin-top: 10px; }
     .col { flex: 1 1 0; min-width: 0; font-size: 15px; }
@@ -2260,7 +2263,8 @@ async function buildCoverHtml(req, autoPrint = true) {
     .compact .col .ln { margin-bottom: 3px; }
     .compact .col p { margin-bottom: 2px; }
     .compact .ln.dt { margin-top: 6px; }
-    .compact .blk { margin-bottom: 12px; }
+    /* วันที่ของช่องบน ถึง (ลงชื่อ) ช่องล่าง เว้น 1 บรรทัดให้มีที่เซ็น (user 23/12/2569: 12px ชิดไป) */
+    .compact .blk { margin-bottom: 30px; }
     .compact .sum { margin-top: 8px; }
     .compact .cols { margin-top: 4px; }
     .step { display: inline-block; min-width: 1.35em; height: 1.35em; line-height: 1.3em; border: 1px solid #000; border-radius: 50%; text-align: center; font-size: 13px; font-weight: 700; margin-right: 3px; }`;
