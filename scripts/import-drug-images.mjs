@@ -41,9 +41,15 @@ const items = rows.map(r => {
 })
 
 const codes = [...new Set(items.map(i => i.row.drug_code))]
-const inv = await supabase.from('inventory').select('code').in('code', codes)
-if (inv.error) die(inv.error.message)
-const missing = codes.filter(c => !inv.data.some(r => r.code === c))
+// inventory มีหลายแถวต่อรหัส (ราย lot) — ทะเบียน 200+ รหัสเกิน 1000 แถว ต้องไล่หน้า (CLAUDE.md rule #2 · ล้ม 23/12/2569)
+const invCodes = new Set()
+for (let from = 0; ; from += 1000) {
+  const inv = await supabase.from('inventory').select('code').in('code', codes).order('code').range(from, from + 999)
+  if (inv.error) die(inv.error.message)
+  inv.data.forEach(r => invCodes.add(r.code))
+  if (inv.data.length < 1000) break
+}
+const missing = codes.filter(c => !invCodes.has(c))
 if (missing.length) die(`รหัสไม่มีในคลัง: ${missing.join(', ')}`)
 const old = await supabase.from('drug_image').select('path').in('drug_code', codes)
 if (old.error) die(old.error.message)
