@@ -4787,6 +4787,26 @@ export async function fetchLatestLedgerPeriod() {
   return data?.[0] || null
 }
 
+// ทุกงวด เฉพาะคอลัมน์ที่การ์ดเดือนสำรองคลัง (ReportsHubApp · headReports.summarizeStockMonths) ใช้ · ~1,500 แถว/งวด → โหลดเมื่อกดปุ่มเท่านั้น
+export async function fetchLedgerStockMonthsRows() {
+  if (!supabase) return []
+  const rows = []
+  let off = 0
+  while (true) {
+    const { data, error } = await supabase
+      .from('stock_ledger')
+      .select('period, status, drug_code, drug_name, drug_type, item_type, in_value, out_value, closing_value')
+      .order('id')
+      .range(off, off + 1000 - 1)
+    if (error) throw error
+    if (!data || data.length === 0) break
+    rows.push(...data)
+    if (data.length < 1000) break
+    off += 1000
+  }
+  return rows
+}
+
 // นำเข้างวดจาก master sheet (rows มาจาก ledgerSeed.seedFromMasterCsv / seedFromMasterGrid) — ADR-0007 (upload รายเดือน)
 // upload ได้ทุกงวด: งวด open ที่มีข้อมูลอยู่แล้ว → replace (ลบก่อน insert); งวด closed → กัน (freeze)
 // ยกเว้นส่ง replaceClosedReason (ADR-0031: นำเข้าชีท snapshot Master_<เดือน> ซ้ำหลังแก้ยอดงวดที่ส่งบัญชีแล้ว) → ลงเหตุผลใน audit

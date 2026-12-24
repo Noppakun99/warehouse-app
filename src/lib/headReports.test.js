@@ -4,6 +4,7 @@ import {
   isRealDispense, isCommunityDept, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText,
   dispenseExcelSheets, dispensePrice, dispenseUnit, purchaseWaiting, purchaseLineText, purchaseExcelSheets,
   isoToBE, DEPT_MODES, receiveGroupOf, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets,
+  summarizeStockMonths, stockMonthsLineText, stockMonthsExcelSheets, stockMonthsSummaryLines,
 } from './headReports.js';
 import { buildLedgerReport } from './ledgerReport.js';
 
@@ -194,6 +195,53 @@ eq('receive excel แถวรวมรายเดือน = ยอดรว�
 eq('receive excel รายการรับไม่มีร่าง AI', rx[2].rows.length - 1, 6);
 const rm = summarizeReceive(rv.filter(r => r.receive_date < '2026-11-01'), { ...receivePeriod({ kind: 'month', yearBE: 2569, month: 10 }), today: '2026-12-23' });
 eq('receive เดือนเดียว ไม่มีตารางรายเดือนในข้อความ', receiveLineText(rm, receivePeriod({ kind: 'month', yearBE: 2569, month: 10 })).includes('แยกรายเดือน'), false);
+
+// ── การ์ด 6 เดือนสำรองคลัง (SR-MMS-0201) ──
+const L = (period, status, drug_code, closing_value, out_value, extra = {}) =>
+  ({ period, status, drug_code, drug_name: `ยาทดสอบ ${drug_code}`, drug_type: 'Tablet', item_type: 'ซื้อยา', in_value: 0, out_value, closing_value, ...extra });
+const smRows = [
+  L('2026-08', 'open', 'A1', 1000, 100),
+  L('2026-09', 'closed', 'A1', 300, 200), L('2026-09', 'closed', 'B1', 100, 0),
+  L('2026-10', 'closed', 'A1', 300, 100), L('2026-10', 'closed', 'B1', 100, 0),
+  L('2026-11', 'closed', 'A1', 450, 200, { in_value: 350 }), L('2026-11', 'closed', 'B1', 100, 0),
+  L('2026-11', 'closed', 'C1', 999, 999, { drug_type: 'เวชภัณฑ์มิใช่ยา' }),
+  L('2026-11', 'closed', 'D1', 500, 0, { item_type: 'ยาโครงการ' }),
+  L('2026-11', 'closed', 'E1', 50, 10, { drug_type: 'Herb_สสจ' }),
+  L('2026-12', 'open', 'A1', 400, 50),
+];
+const sm = summarizeStockMonths(smRows);
+eq('stockmonths: รายเดือน คงคลัง/เบิก/ค่า (ตัดมิใช่ยา ยาโครงการ Herb_สสจ)', sm.months.map(m => [m.label, m.closed, m.stock, m.usage, m.ratio, m.meets]), [
+  ['ส.ค. 69', false, 1000, 100, 10, false], ['ก.ย. 69', true, 400, 200, 2, false], ['ต.ค. 69', true, 400, 100, 4, false],
+  ['พ.ย. 69', true, 550, 200, 2.75, false], ['ธ.ค. 69', false, 400, 50, 8, false]]);
+eq('stockmonths: ปีงบ = เฉลี่ยงวดปิดแล้ว ไม่นับงวดเปิด', sm.fiscalYears.map(f => [f.fy, f.count, f.avg]), [[2569, 1, 2], [2570, 2, 3.38]]);
+eq('stockmonths: ค่าเริ่มต้น = งวดปิดล่าสุด + ต้องลดถึงเป้า', [sm.current.period, sm.current.targetStock, sm.current.reduceBy], ['2026-11', 300, 250]);
+eq('stockmonths: ยาเกินเป้า เทียบเบิกเฉลี่ย 3 งวด', sm.current.drugs.map(d => [d.code, d.usages, d.excess, d.months, d.group]),
+  [['A1', [200, 100, 200], 200, 2.7, 'received'], ['B1', [0, 0, 0], 100, null, 'none']]);
+eq('stockmonths: รวมส่วนเกิน · ไม่มีเบิก', [sm.current.excessTotal, sm.current.noneCount, sm.current.noneExcess, sm.current.avgPeriodLabels], [300, 1, 100, ['ก.ย. 69', 'ต.ค. 69', 'พ.ย. 69']]);
+const smSep = summarizeStockMonths(smRows, { selectedPeriod: '2026-09' });
+eq('stockmonths: เลือกงวดที่งวดก่อนหน้าไม่มีในทะเบียน', [smSep.current.period, smSep.current.missingAvgPeriods], ['2026-09', ['ก.ค. 69']]);
+eq('stockmonths: เลือกงวดเปิดได้', [summarizeStockMonths(smRows, { selectedPeriod: '2026-12' }).current.closed], [false]);
+eq('stockmonths: ผ่านเป้าเมื่อ ≤ 1.5', summarizeStockMonths([L('2026-11', 'closed', 'A1', 150, 100)]).months[0].meets, true);
+eq('stockmonths: เบิกสุทธิติดลบ → ส่วนเกิน = คงคลัง ไม่เกิน', summarizeStockMonths([L('2026-11', 'closed', 'A1', 100, -60)]).current.drugs.map(d => [d.excess, d.keepValue ?? null, d.group]), [[100, null, 'none']]);
+eq('stockmonths: ไม่มีแถว → current null', summarizeStockMonths([]).current, null);
+const smTxt = stockMonthsLineText(sm);
+eq('stockmonths ไลน์: สูตรพร้อมตัวเลข', smTxt.includes('งวด พ.ย. 69: 550.00 ÷ 200.00 = 2.75 เดือน (เกินเป้า 1.5)'), true);
+eq('stockmonths ไลน์: ต้องลด + ปีงบ', [smTxt.includes('ต้องลดมูลค่าคงคลังลง 250.00 บาท'), smTxt.includes('ปีงบ 2570 เฉลี่ย 3.38 เดือน (2 งวด)')], [true, true]);
+eq('stockmonths ไลน์: ไม่ใส่งวดเปิดในรายเดือน', [smTxt.includes('- ส.ค. 69'), smTxt.includes('- ธ.ค. 69'), smTxt.includes('- ต.ค. 69 4.00 เดือน')], [false, false, true]);
+const smX = stockMonthsExcelSheets(sm);
+eq('stockmonths excel ชีท', smX.map(x => x.name), ['สรุป', 'แนะนำลดมูลค่า', 'ยาเกินเป้า']);
+eq('stockmonths excel แนะนำลด แถวแรก', smX[1].rows[4].slice(0, 10), [1, 'A1', 'ยาทดสอบ A1', 450, 166.67, 250, 200, 200, 1.2, 'รับเข้างวดนี้แล้วเกิน']);
+eq('stockmonths: แผนลด = เรียงส่วนเกินจนถึงยอดที่ต้องลด', [sm.current.plan.map(d => [d.code, d.cumulative, d.noBuyMonths]), sm.current.planTotal, sm.current.planReaches],
+  [[['A1', 200, 1.2], ['B1', 300, null]], 300, true]);
+eq('stockmonths: แผนหยุดเมื่อถึงยอด', summarizeStockMonths([L('2026-11', 'closed', 'A1', 400, 100), L('2026-11', 'closed', 'B1', 300, 100), L('2026-11', 'closed', 'C1', 100, 200)]).current.plan.map(d => d.code), ['A1']);
+eq('stockmonths: ข้อแนะนำตามกลุ่ม', sm.current.plan.map(d => d.action.split(':')[0]), ['เพิ่งรับเข้างวดนี้', 'ไม่มีการเบิก 3 งวด']);
+const smSl = stockMonthsSummaryLines(sm);
+eq('stockmonths สรุป: เกินเป้า · เทียบงวดก่อน · ต้องลด · ถึงเป้า', smSl.slice(0, 5), [
+  'งวด พ.ย. 69 ได้ 2.75 เดือน — เกินเป้า 1.5 อยู่ 1.25 เดือน', 'เทียบงวดก่อน (ต.ค. 69 4.00 เดือน) ดีขึ้น 1.25 เดือน',
+  'ต้องลดมูลค่าคงคลังลง 250.00 บาท (เหลือไม่เกิน 300.00 บาท) ถ้ายอดเบิกเท่างวดนี้', 'ลดตามรายการแนะนำ 2 รายการแรก รวม 300.00 บาท ก็ถึงเป้า 1.5',
+  'ยาไม่มีการเบิกเลย 3 งวด 1 รายการ 100.00 บาท — ลดได้โดยไม่กระทบการจ่าย']);
+eq('stockmonths ไลน์: มีสรุป + แผน', [smTxt.includes('\nสรุป\n- งวด พ.ย. 69'), smTxt.includes('1) ยาทดสอบ A1 ลด 200.00 บาท (สะสม 200.00)')], [true, true]);
+eq('stockmonths excel แถวยาแรก (เบิกเรียงเก่า→ใหม่)', smX[2].rows[3], [1, 'A1', 'ยาทดสอบ A1', 450, 200, 100, 200, 166.67, 2.7, 350, 200, 200, 'รับเข้างวดนี้แล้วเกิน']);
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 process.exit(fail ? 1 : 0);

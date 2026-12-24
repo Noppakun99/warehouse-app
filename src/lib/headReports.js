@@ -6,9 +6,10 @@
 //   2 ยาใกล้หมดอายุ      = fetchDashboardAlerts().expiring · เงื่อนไขเดียวกับโมดอลหมดอายุบน Dashboard (Rule #6)
 //   3 สรุปเบิก            = dispense_logs ช่วงวันที่ + หน่วยงาน · กฎแถวเดียวกับแฟ้มจ่าย 5 แฟ้ม (CONTEXT §แฟ้มจ่าย)
 //   4 แจ้งซื้อรอของ       = purchase_request → summarizePurchaseStatus (ตัวเดียวกับแท็บ "แจ้งซื้อแล้ว (รอ N)")
+//   6 เดือนสำรองคลังยา    = stock_ledger ทุกงวด → summarizeStockMonths (SR-MMS-0201 มูลค่าคงคลัง ÷ มูลค่าเบิก · เป้า ≤ 1.5 หัวหน้าแจ้ง 24/12/2569)
 //   5 สรุปการรับยา        = receive_logs ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน (user สั่ง 23/12/2569)
 // ข้อความไลน์: ไม่มี "เรียน…/ขอบคุณ…" · จำนวนผ่าน qtyWithUnit · ไม่ใส่ " ครอบค่า (memory line-message-polite)
-import { reportHeader } from './ledgerReport.js'
+import { reportHeader, NON_DRUG_TYPE, EXCLUDED_ITEM_TYPES, EXCLUDED_DRUG_TYPE } from './ledgerReport.js'
 import { NON_DISTRIBUTION_DEPTS, deptGroupOf } from './dmsicReport.js'
 import { summarizePurchaseStatus, todayIso } from './purchaseReportSheet.js'
 import { qtyWithUnit } from './drugProfile.js'
@@ -425,5 +426,227 @@ export function receiveExcelSheets(sum, period, rows = []) {
     { name: 'สรุปตามประเภท', rows: summary, cols: [28, 16, 14, 12, 12, 14, 40] },
     { name: 'รายยา', rows: byDrug, cols: [12, 12, 40, 14, 14, 12, 14] },
     { name: 'รายการรับ', rows: detail, cols: [12, 10, 18, 18, 30, 10, 40, 12, 14, 12, 10, 12, 14] },
+  ]
+}
+
+// ── การ์ด 6 จำนวนเดือนสำรองคลังยา (SR-MMS-0201) ─────────────────────────
+// หัวหน้าแจ้ง 24/12/2569 "ต้องได้ 1.5 เท่า ตอนนี้ได้ 1.8" = งวด พ.ย.69 ฐานบัญชี (ตัวเลขจริงไม่ลง repo public — memory inventory-turn-kpi)
+// a = มูลค่าคงคลังสิ้นงวด (closing_value = Master AB ฐานบัญชี) · b = มูลค่าเบิกในงวด (out_value = Master Z)
+// คัดแถวเหมือนแบบรายงานผลการตรวจสอบพัสดุ (buildLedgerReport) + เฉพาะยา · ฐาน "ของจริงบนชั้น" (Master Y) ไม่มีใน stock_ledger
+// ปีงบ = เฉลี่ยค่ารายเดือนของงวดที่ปิดแล้ว (เหมือนไฟล์ SR-MMS-0201 เดิม) · งวดยังไม่ปิดแสดงแต่ไม่นับ
+export const STOCK_MONTHS_TARGET = 1.5
+export const STOCK_MONTHS_NAME = 'จำนวนเดือนสำรองคลังยา (SR-MMS-0201)'
+export const STOCK_MONTHS_FORMULA = 'มูลค่าคงคลังสิ้นงวด ÷ มูลค่าเบิกในงวด'
+export const STOCK_MONTHS_RULE_NOTE = 'ฐานบัญชี (ทะเบียนคงคลัง) ไม่รวมของรอตรวจรับ/ยังไม่ส่งบัญชี · เฉพาะยา ไม่รวมเวชภัณฑ์มิใช่ยา ยาโครงการ ยาสนับสนุน/บริจาค · ปีงบ = เฉลี่ยงวดที่ปิดแล้ว'
+export const STOCK_MONTHS_AVG_PERIODS = 3
+export const STOCK_MONTHS_GROUPS = { none: 'ไม่มีการเบิก 3 งวด', received: 'รับเข้างวดนี้แล้วเกิน', slow: 'ของเดิมค้าง ใช้น้อย' }
+// วิธีคิดที่แสดงในการ์ด/Excel (user สั่ง 24/12/2569 ให้อธิบายในแอป)
+export const STOCK_MONTHS_EXPLAIN = [
+  'ความหมาย: ยาที่มีอยู่ในคลังพอจ่ายได้กี่เดือน ถ้ายอดเบิกเท่าเดือนนั้น — ค่ายิ่งสูง = ของค้างคลังมาก เงินจมในคลังมาก',
+  'a มูลค่าคงคลังสิ้นงวด = คงเหลือ × ราคาทุน ตามทะเบียนคงคลัง (Master คอลัมน์ AB "มูลค่าคงคลัง" = ยอดบัญชี)',
+  'b มูลค่าเบิกในงวด = จำนวนเบิก × ราคาทุน ของงวดเดียวกัน (Master คอลัมน์ Z) · งวดตัดตามวันขึ้นเดือน ไม่ใช่สิ้นเดือนปฏิทิน',
+  'นับเฉพาะยา — ไม่รวมเวชภัณฑ์มิใช่ยา ยาโครงการ ยาสนับสนุน/บริจาค และยาสมุนไพร สสจ. (ชุดเดียวกับแบบรายงานผลการตรวจสอบพัสดุ)',
+  'ปีงบ = ค่าเฉลี่ยของค่ารายเดือน เฉพาะงวดที่ปิดแล้ว · งวดที่ยังไม่ปิดแสดงไว้ดูแต่ไม่นับ',
+  'ยาเกินเป้า = มูลค่าคงคลังมากกว่า 1.5 เท่าของมูลค่าเบิกเฉลี่ย 3 งวดล่าสุด · ส่วนเกิน = คงคลัง − 1.5 × เบิกเฉลี่ย',
+  'ต้องลดคงคลัง = a − 1.5 × b · รายการแนะนำเรียงจากส่วนเกินมากสุด ลดตามลำดับจนผลรวมถึงยอดที่ต้องลด',
+]
+// ฐานบัญชี vs ของจริงบนชั้น — stock_ledger ไม่มีคอลัมน์ B "ส่งบัญชี" จึงคิดส่วนต่างสดไม่ได้ (ตัวเลขจริงของ พ.ย.69 อยู่ใน memory inventory-turn-kpi ไม่ลง repo public)
+export const STOCK_MONTHS_SHELF_NOTE = 'ทำไมไม่ตรงกับของจริงบนชั้น: ยอดบัญชีไม่นับของที่อยู่บนชั้นแล้วแต่ยังไม่ส่งบัญชี (Master คอลัมน์ B = "ยังไม่ได้ส่ง" คือบิลที่ยังรอตรวจรับ หรือตรวจรับแล้วแต่ยังไม่ส่งบัญชี) — ค่าที่คิดจากของจริงบนชั้นจึงสูงกว่าค่าในการ์ดนี้ (ยอดบัญชี = ฐานที่หัวหน้าใช้) · ส่วนต่างดูได้จากแถว "ยังไม่ได้ส่ง" ในชีท Master งวดนั้น · ของเหล่านี้จะเข้ายอดบัญชีงวดที่ส่ง ตรวจรับช้า = ค่างวดถัดไปกระโดดขึ้น'
+const planAction = (d, target) => {
+  if (d.group === 'none') return 'ไม่มีการเบิก 3 งวด: งดซื้อ · หาหน่วยงานที่ใช้/โอนให้ รพ.สต. · ขอคืน/แลกเปลี่ยนบริษัทก่อนหมดอายุ'
+  const m = d.noBuyMonths == null ? '' : ` ประมาณ ${d.noBuyMonths.toFixed(1)} เดือน`
+  return d.group === 'received'
+    ? `เพิ่งรับเข้างวดนี้: งดซื้อรอบถัดไป${m} · รอบหน้าสั่งไม่เกิน ${target} เดือนของยอดเบิก`
+    : `ของเดิมค้าง: งดซื้อ${m} จนคงคลังเหลือไม่เกิน ${target} เดือนของยอดเบิก`
+}
+
+const isStockMonthsRow = (r) => clean(r.drug_code) && r.drug_type !== NON_DRUG_TYPE
+  && r.drug_type !== EXCLUDED_DRUG_TYPE && !EXCLUDED_ITEM_TYPES.has(r.item_type)
+const periodFy = (p) => { const [y, m] = String(p).split('-').map(Number); return y + 543 + (m >= 10 ? 1 : 0) }
+const periodLabel = (p) => ymLabel(String(p).slice(0, 7))
+const prevPeriod = (p) => { let [y, m] = String(p).split('-').map(Number); if (--m < 1) { m = 12; y-- } return `${y}-${String(m).padStart(2, '0')}` }
+const ratioOf = (stock, usage) => (usage > 0.004 ? Math.round((stock / usage) * 100) / 100 : null)
+export const fmtMonths = (r) => (r == null ? '-' : r.toFixed(2))
+
+// rows = แถว stock_ledger หลายงวด (period,status,drug_code,drug_name,drug_type,item_type,in_value,out_value,closing_value)
+// selectedPeriod ว่าง = งวดปิดล่าสุด (ไม่มีงวดปิด → งวดล่าสุด)
+export function summarizeStockMonths(rows = [], { target = STOCK_MONTHS_TARGET, selectedPeriod = '' } = {}) {
+  const byPeriod = new Map()
+  for (const r of rows) {
+    if (!isStockMonthsRow(r)) continue
+    const p = clean(r.period)
+    if (!p) continue
+    let e = byPeriod.get(p)
+    if (!e) { e = { period: p, status: clean(r.status), stock: 0, usage: 0, drugs: new Map() }; byPeriod.set(p, e) }
+    const code = clean(r.drug_code)
+    let d = e.drugs.get(code)
+    if (!d) { d = { code, name: clean(r.drug_name), stock: 0, usage: 0, received: 0 }; e.drugs.set(code, d) }
+    if (!d.name) d.name = clean(r.drug_name)
+    d.stock += num(r.closing_value); d.usage += num(r.out_value); d.received += num(r.in_value)
+    e.stock += num(r.closing_value); e.usage += num(r.out_value)
+  }
+  const months = [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period)).map(e => {
+    const stock = round2(e.stock), usage = round2(e.usage), ratio = ratioOf(stock, usage)
+    return { period: e.period, label: periodLabel(e.period), fy: periodFy(e.period), closed: e.status === 'closed',
+      stock, usage, ratio, meets: ratio != null && ratio <= target }
+  })
+
+  const fyMap = new Map()
+  for (const m of months) {
+    if (!m.closed || m.ratio == null) continue
+    if (!fyMap.has(m.fy)) fyMap.set(m.fy, [])
+    fyMap.get(m.fy).push(m)
+  }
+  const fiscalYears = [...fyMap.entries()].sort((a, b) => a[0] - b[0]).map(([fy, ms]) => {
+    const avg = Math.round((ms.reduce((s, m) => s + m.ratio, 0) / ms.length) * 100) / 100
+    return { fy, count: ms.length, labels: ms.map(m => m.label), avg, meets: avg <= target }
+  })
+
+  const closedMonths = months.filter(m => m.closed && m.ratio != null)
+  const sel = months.find(m => m.period === selectedPeriod)
+    || closedMonths[closedMonths.length - 1] || months[months.length - 1] || null
+  let current = null
+  if (sel) {
+    const targetStock = round2(target * sel.usage)
+    const avgPeriods = [sel.period]
+    while (avgPeriods.length < STOCK_MONTHS_AVG_PERIODS) avgPeriods.push(prevPeriod(avgPeriods[avgPeriods.length - 1]))
+    const cur = byPeriod.get(sel.period)
+    const drugs = []
+    for (const d of cur.drugs.values()) {
+      if (d.stock <= 0.004) continue
+      const usages = avgPeriods.map(p => round2(byPeriod.get(p)?.drugs.get(d.code)?.usage))
+      // เบิกสุทธิติดลบ (คืนยามากกว่าเบิก) = ถือว่าไม่มีเบิก — ไม่ให้ส่วนเกินเกินคงคลังจริง
+      const avgUsage = Math.max(0, usages.reduce((s, x) => s + x, 0) / usages.length)
+      const excess = round2(d.stock - target * avgUsage)
+      if (excess <= 0.004) continue
+      const group = avgUsage <= 0.004 ? 'none' : d.received > 0.004 ? 'received' : 'slow'
+      drugs.push({ code: d.code, name: d.name, stock: round2(d.stock), usages, avgUsage: round2(avgUsage),
+        months: ratioOf(d.stock, avgUsage), received: round2(d.received), excess, group, groupLabel: STOCK_MONTHS_GROUPS[group] })
+    }
+    drugs.sort((a, b) => b.excess - a.excess || a.code.localeCompare(b.code))
+    const reduceBy = round2(Math.max(0, sel.stock - targetStock))
+    const plan = []
+    let cum = 0
+    for (const d of drugs) {
+      if (cum >= reduceBy - 0.004) break
+      cum += d.excess
+      const noBuyMonths = d.avgUsage > 0.004 ? Math.round((d.excess / d.avgUsage) * 10) / 10 : null
+      const it = { ...d, keepValue: round2(d.stock - d.excess), cumulative: round2(cum), noBuyMonths }
+      plan.push({ ...it, action: planAction(it, target) })
+    }
+    current = {
+      ...sel, targetStock, reduceBy, plan, planTotal: round2(cum), planReaches: cum >= reduceBy - 0.004,
+      avgPeriods: [...avgPeriods].reverse(), avgPeriodLabels: [...avgPeriods].reverse().map(periodLabel),
+      missingAvgPeriods: avgPeriods.filter(p => !byPeriod.has(p)).map(periodLabel),
+      drugs, excessTotal: round2(drugs.reduce((s, d) => s + d.excess, 0)),
+      noneCount: drugs.filter(d => d.group === 'none').length,
+      noneExcess: round2(drugs.filter(d => d.group === 'none').reduce((s, d) => s + d.excess, 0)),
+    }
+  }
+  return { target, months, fiscalYears, current }
+}
+
+// ส่วนสรุป (user สั่ง 24/12/2569) — ประโยคอ่านจบในตัว ใช้ทั้งการ์ด · ข้อความไลน์ · Excel
+export function stockMonthsSummaryLines(s) {
+  const c = s?.current
+  if (!c) return []
+  const t = s.target
+  const out = []
+  if (c.ratio == null) out.push(`งวด ${c.label} ไม่มีการเบิก คิดค่าไม่ได้`)
+  else out.push(`งวด ${c.label} ได้ ${fmtMonths(c.ratio)} เดือน — ${c.meets ? `ผ่านเป้า ${t}` : `เกินเป้า ${t} อยู่ ${(c.ratio - t).toFixed(2)} เดือน`}${c.closed ? '' : ' (งวดยังไม่ปิด)'}`)
+  const prev = s.months.filter(m => m.closed && m.ratio != null && m.period < c.period).pop()
+  if (prev && c.ratio != null) {
+    const d = c.ratio - prev.ratio
+    out.push(`เทียบงวดก่อน (${prev.label} ${fmtMonths(prev.ratio)} เดือน) ${Math.abs(d) < 0.005 ? 'เท่าเดิม' : d < 0 ? `ดีขึ้น ${Math.abs(d).toFixed(2)} เดือน` : `แย่ลง ${d.toFixed(2)} เดือน`}`)
+  }
+  if (c.reduceBy > 0) {
+    out.push(`ต้องลดมูลค่าคงคลังลง ${fmtBaht(c.reduceBy)} บาท (เหลือไม่เกิน ${fmtBaht(c.targetStock)} บาท) ถ้ายอดเบิกเท่างวดนี้`)
+    out.push(c.planReaches
+      ? `ลดตามรายการแนะนำ ${fmtInt(c.plan.length)} รายการแรก รวม ${fmtBaht(c.planTotal)} บาท ก็ถึงเป้า ${t}`
+      : `ยาเกินเป้าทุกรายการรวม ${fmtBaht(c.planTotal)} บาท ยังไม่ถึงยอดที่ต้องลด — ต้องเพิ่มยอดเบิกหรือลดยาที่ไม่เกินเป้าด้วย`)
+  }
+  if (c.noneCount) out.push(`ยาไม่มีการเบิกเลย 3 งวด ${fmtInt(c.noneCount)} รายการ ${fmtBaht(c.noneExcess)} บาท — ลดได้โดยไม่กระทบการจ่าย`)
+  const f = s.fiscalYears.find(x => x.fy === c.fy)
+  if (f) out.push(`ปีงบ ${f.fy} เฉลี่ย ${fmtMonths(f.avg)} เดือน (${fmtInt(f.count)} งวด: ${f.labels.join(' · ')})`)
+  out.push('ยาฉุกเฉิน/ยาต้านพิษ/เซรุ่ม ต้องสำรองแม้ใช้น้อย — พิจารณาแยกก่อนตัดสินใจลด')
+  return out
+}
+
+const meetsText = (m, target) => (m.ratio == null ? 'ไม่มีเบิก' : m.meets ? 'ผ่านเป้า' : `เกินเป้า ${target}`)
+
+export function stockMonthsLineText(s) {
+  const c = s?.current
+  if (!c) return ''
+  const out = [
+    `${STOCK_MONTHS_NAME} = ${STOCK_MONTHS_FORMULA} · เป้าไม่เกิน ${s.target} เดือน`,
+    `งวด ${c.label}${c.closed ? '' : ' (ยังไม่ปิดงวด)'}: ${fmtBaht(c.stock)} ÷ ${fmtBaht(c.usage)} = ${fmtMonths(c.ratio)} เดือน (${meetsText(c, s.target)})`,
+    '', 'สรุป', ...stockMonthsSummaryLines(s).map(x => `- ${x}`),
+  ]
+  const closed = s.months.filter(m => m.closed && m.ratio != null)
+  if (closed.length) {
+    out.push('', 'รายเดือน (งวดที่ปิดแล้ว)')
+    closed.forEach(m => out.push(`- ${m.label} ${fmtMonths(m.ratio)} เดือน`))
+  }
+  s.fiscalYears.forEach(f => out.push(`ปีงบ ${f.fy} เฉลี่ย ${fmtMonths(f.avg)} เดือน (${fmtInt(f.count)} งวด)`))
+  if (c.plan.length) {
+    out.push('', `รายการแนะนำลดมูลค่า ${fmtInt(c.plan.length)} รายการ (ส่วนเกินเทียบเบิกเฉลี่ย ${c.avgPeriodLabels.join(' · ')})`)
+    c.plan.forEach((d, i) => out.push(`${i + 1}) ${d.name} ลด ${fmtBaht(d.excess)} บาท (สะสม ${fmtBaht(d.cumulative)}) — ${d.action}`))
+  }
+  out.push('', STOCK_MONTHS_RULE_NOTE)
+  return out.join('\n')
+}
+
+export function stockMonthsExcelSheets(s) {
+  const c = s.current
+  const summary = [
+    [STOCK_MONTHS_NAME],
+    [`สูตร: ${STOCK_MONTHS_FORMULA} · เป้าไม่เกิน ${s.target} เดือน`],
+    [STOCK_MONTHS_RULE_NOTE],
+    [],
+    ['สรุป'],
+    ...stockMonthsSummaryLines(s).map(x => [x]),
+    [],
+    [`งวด ${c.label}${c.closed ? '' : ' (ยังไม่ปิดงวด)'}`],
+    ['มูลค่าคงคลังสิ้นงวด (บาท)', c.stock],
+    ['มูลค่าเบิกในงวด (บาท)', c.usage],
+    ['จำนวนเดือนสำรอง (เดือน)', c.ratio],
+    [`มูลค่าคงคลังที่ไม่เกินเป้า ${s.target} เดือน (บาท)`, c.targetStock],
+    ['ต้องลดมูลค่าคงคลังลง (บาท)', c.reduceBy],
+    [`ยาที่เกินเป้า (รายการ · มูลค่าส่วนเกินรวม บาท)`, c.drugs.length, c.excessTotal],
+    [`ในนั้น ${STOCK_MONTHS_GROUPS.none} (รายการ · บาท)`, c.noneCount, c.noneExcess],
+    [],
+    ['งวด', 'ปีงบ', 'สถานะงวด', 'มูลค่าคงคลังสิ้นงวด (บาท)', 'มูลค่าเบิกในงวด (บาท)', 'จำนวนเดือนสำรอง (เดือน)', 'ผล'],
+    ...s.months.map(m => [m.label, m.fy, m.closed ? 'ปิดแล้ว' : 'ยังไม่ปิด (ไม่นับในปีงบ)', m.stock, m.usage, m.ratio ?? '', meetsText(m, s.target)]),
+    [],
+    ['ปีงบ', 'จำนวนงวด', 'งวด', 'เฉลี่ย (เดือน)', 'ผล'],
+    ...s.fiscalYears.map(f => [f.fy, f.count, f.labels.join(' · '), f.avg, f.meets ? 'ผ่านเป้า' : `เกินเป้า ${s.target}`]),
+    [],
+    ['วิธีคิด'],
+    ...STOCK_MONTHS_EXPLAIN.map(x => [x]),
+    [STOCK_MONTHS_SHELF_NOTE],
+  ]
+  const plan = [
+    [`รายการแนะนำลดมูลค่าคงคลังให้ได้ ${s.target} เดือน — งวด ${c.label} ต้องลด ${fmtBaht(c.reduceBy)} บาท`],
+    [c.planReaches ? `ลดตามลำดับ ${c.plan.length} รายการ รวม ${fmtBaht(c.planTotal)} บาท ถึงเป้า` : `รวมทุกรายการ ${fmtBaht(c.planTotal)} บาท ยังไม่ถึงยอดที่ต้องลด`],
+    [],
+    ['ลำดับ', 'รหัส', 'รายการ', `คงคลัง ${c.label} (บาท)`, 'เบิกเฉลี่ย/งวด (บาท)', `ควรเหลือไม่เกิน (บาท)`, 'ลดลง (บาท)', 'ลดสะสม (บาท)', 'งดซื้อประมาณ (เดือน)', 'กลุ่ม', 'แนะนำ'],
+    ...c.plan.map((d, i) => [i + 1, d.code, d.name, d.stock, d.avgUsage, d.keepValue, d.excess, d.cumulative, d.noBuyMonths ?? '', d.groupLabel, d.action]),
+  ]
+  const [p1, p2, p3] = c.avgPeriodLabels
+  const drugs = [
+    [`ยาที่มูลค่าคงคลังเกิน ${s.target} เท่าของมูลค่าเบิกเฉลี่ย ${c.avgPeriodLabels.join(' · ')} — เรียงจากส่วนเกินมากสุด`],
+    [],
+    ['ลำดับ', 'รหัส', 'รายการ', `คงคลัง ${c.label} (บาท)`, `เบิก ${p1}`, `เบิก ${p2}`, `เบิก ${p3}`, 'เบิกเฉลี่ย/งวด', 'คงคลัง ÷ เบิกเฉลี่ย (เดือน)',
+      `รับเข้า ${c.label}`, `ส่วนเกิน ${s.target} เดือน (บาท)`, 'ส่วนเกินสะสม (บาท)', 'กลุ่ม'],
+  ]
+  let cum = 0
+  c.drugs.forEach((d, i) => {
+    cum += d.excess
+    drugs.push([i + 1, d.code, d.name, d.stock, ...d.usages.slice().reverse(), d.avgUsage, d.months ?? 'ไม่มีเบิก', d.received, d.excess, round2(cum), d.groupLabel])
+  })
+  return [
+    { name: 'สรุป', rows: summary, cols: [34, 10, 24, 20, 20, 18, 16] },
+    { name: 'แนะนำลดมูลค่า', rows: plan, cols: [7, 10, 40, 16, 16, 16, 14, 14, 12, 20, 70] },
+    { name: 'ยาเกินเป้า', rows: drugs, cols: [7, 10, 40, 16, 13, 13, 13, 14, 14, 13, 16, 16, 22] },
   ]
 }

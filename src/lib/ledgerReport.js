@@ -5,7 +5,7 @@
 export const NON_DRUG_TYPE = 'เวชภัณฑ์มิใช่ยา';
 // ไม่นับเป็นพัสดุซื้อ — ตรงตัว ไม่ใช่ includes (ยืมยา/คืนยา/แลกเปลี่ยน/แก้ไขระบบ/ซื้อยา(2) ยังนับ)
 export const EXCLUDED_ITEM_TYPES = new Set(['สนับสนุน', 'สนับสนุน2', 'บริจาค', 'บริจาค-ยกยอด', 'บริจาค-ซื้อยา', 'ยาโครงการ']);
-const EXCLUDED_DRUG_TYPE = 'Herb_สสจ';
+export const EXCLUDED_DRUG_TYPE = 'Herb_สสจ';
 // มูลค่า (1) ยกมา (2) จัดซื้อ (3) ใช้ไป (4) คงเหลือ
 export const VALUE_KEYS = ['carry_in_value', 'in_value', 'out_value', 'closing_value'];
 

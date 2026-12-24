@@ -2,6 +2,7 @@
 // ReportsHubApp — รายงานส่งหัวหน้า (page key head-reports · staff/admin)
 // user สั่ง 23/12/2569: รวมรายงานที่ส่งพี่โบว์บ่อยไว้หน้าเดียว — ดึงจากแอป → ดาวน์โหลดไฟล์ + คัดลอกข้อความไลน์ (user ส่งไลน์เอง)
 // ตัวเลข/ข้อความ/ชีท Excel อยู่ใน lib/headReports.js (golden test: npm run test:headreports)
+// การ์ด 6 จำนวนเดือนสำรองคลังยา SR-MMS-0201 (user สั่ง 24/12/2569 · หัวหน้าเป้า ≤ 1.5): stock_ledger ทุกงวด โหลดเมื่อกดปุ่ม — รายเดือน · ปีงบ · สูตร · ยาเกินเป้า
 // การ์ด 5 สรุปการรับยา (user สั่ง 23/12/2569): ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน — โหลดเองเมื่อเปลี่ยนช่วง
 // ใช้หน้าที่มีปุ่ม Excel/พิมพ์อยู่แล้วแทนการทำซ้ำ: แบบรายงานส่งบัญชี (ledger·report) · โมดอลหมดอายุ (dashboard·expiry) · แจ้งซื้อแล้ว (reorder·purchase)
 // อ่านอย่างเดียว · Excel ลง audit export_excel ผ่าน exportSheetsToExcel (Rule #1)
@@ -9,13 +10,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers, CalendarClock, TrendingDown, ShoppingCart, Copy, Check, X, FileDown, ArrowRight,
-  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck,
+  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck, Gauge,
 } from 'lucide-react';
 import BackButton from './BackButton';
 import Toast from './Toast';
 import { Stat } from './HistorySummary';
 import {
   fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs, fetchReceiveLogsRange,
+  fetchLedgerStockMonthsRows,
 } from './lib/db';
 import { buildLedgerReport } from './lib/ledgerReport';
 import { exportSheetsToExcel } from './lib/exportExcel';
@@ -27,6 +29,8 @@ import {
   isRealDispense, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText, dispenseExcelSheets,
   DISPENSE_RULE_NOTE, purchaseWaiting, purchaseLineText, purchaseExcelSheets, LONG_WAIT_DAYS, fmtBaht, fmtInt, isoToBE,
   fiscalYearBE, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets, RECEIVE_RULE_NOTE, TH_MONTH_FULL,
+  summarizeStockMonths, stockMonthsLineText, stockMonthsExcelSheets, stockMonthsSummaryLines, fmtMonths, STOCK_MONTHS_NAME, STOCK_MONTHS_FORMULA, STOCK_MONTHS_RULE_NOTE,
+  STOCK_MONTHS_EXPLAIN, STOCK_MONTHS_SHELF_NOTE,
 } from './lib/headReports';
 
 const DISPENSE_SELECT = 'dispense_date,department,item_type,drug_code,drug_name,drug_type,drug_unit,price_per_unit,qty_out,lot,exp';
@@ -88,6 +92,7 @@ const ICON_TONE = {
   rose: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300',
   orange: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300',
   emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300',
+  sky: 'bg-sky-50 text-sky-600 dark:bg-sky-950/50 dark:text-sky-300',
 };
 
 function ReportCard({ icon: Icon, tone, title, sub, className = '', children, actions }) {
@@ -227,10 +232,24 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
   const fyOptions = Array.from({ length: curFy - RECEIVE_FIRST_BE + 1 }, (_, i) => curFy - i);
   const yearOptions = Array.from({ length: curYearBE - RECEIVE_FIRST_BE + 1 }, (_, i) => curYearBE - i);
 
+  // ── การ์ด 6 เดือนสำรองคลัง: ทุกงวด ~8,000 แถว → โหลดเมื่อกดปุ่ม (ไม่ถ่วงตอนเปิดหน้า) ──
+  const [sm, setSm] = useState({ rows: null, loading: false, error: null });
+  const [smPeriod, setSmPeriod] = useState('');
+  const loadStockMonths = async () => {
+    setSm({ rows: null, loading: true, error: null });
+    try {
+      setSm({ rows: await fetchLedgerStockMonthsRows(), loading: false, error: null });
+    } catch (e) {
+      setSm({ rows: null, loading: false, error: errText(e) });
+    }
+  };
+  const smSum = useMemo(() => (sm.rows ? summarizeStockMonths(sm.rows, { selectedPeriod: smPeriod }) : null), [sm.rows, smPeriod]);
+  const smCur = smSum?.current;
+
   const runExport = async (kind, sheets, fileName, details) => {
     setExporting(kind);
     try {
-      const tableName = { dispense: 'dispense_logs', receive: 'receive_logs' }[kind] || 'purchase_request';
+      const tableName = { dispense: 'dispense_logs', receive: 'receive_logs', stockmonths: 'stock_ledger' }[kind] || 'purchase_request';
       await exportSheetsToExcel(sheets, fileName, auth, { tableName, details: { report: `head-${kind}`, ...details } });
     } catch (e) {
       setToast({ tone: 'error', title: 'ส่งออก Excel ไม่สำเร็จ', message: errText(e) });
@@ -297,6 +316,142 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Stat tone="emerald" label={`ภายใน ${withinDays} วัน`} value={fmtInt(expiry.withinLots)} unit="lot" sub={`${fmtInt(expiry.withinCodes)} รายการ`} />
               <Stat tone={expiry.expiredLots ? 'rose' : 'slate'} label="หมดอายุแล้ว ยังอยู่ในคลัง" value={fmtInt(expiry.expiredLots)} unit="lot" sub={`${fmtInt(expiry.expiredCodes)} รายการ`} />
+            </div>
+          )}
+        </ReportCard>
+
+        {/* การ์ด 6 จำนวนเดือนสำรองคลังยา (SR-MMS-0201) */}
+        <ReportCard icon={Gauge} tone="sky" title={STOCK_MONTHS_NAME} className="lg:col-span-2"
+          sub={`${STOCK_MONTHS_FORMULA} · เป้าไม่เกิน ${smSum?.target ?? 1.5} เดือน · ${STOCK_MONTHS_RULE_NOTE}`}
+          actions={<>
+            <ExcelButton busy={exporting === 'stockmonths'} disabled={!smCur}
+              onClick={() => runExport('stockmonths', stockMonthsExcelSheets(smSum), `เดือนสำรองคลัง_${smCur.label.replace(/\s+/g, '')}_${stamp}.xlsx`, { period: smCur.period })} />
+            <CopyButton text={smCur ? stockMonthsLineText(smSum) : ''} />
+            <button type="button" onClick={loadStockMonths} disabled={sm.loading} className={`${BTN_GO} disabled:opacity-60`}>
+              {sm.loading ? <Loader2 size={15} className="animate-spin" /> : <Gauge size={15} />}
+              {sm.rows ? 'คำนวณใหม่' : 'คำนวณจากทะเบียนคงคลัง'}
+            </button>
+          </>}>
+          {!sm.rows && !sm.loading && !sm.error && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">กดปุ่ม "คำนวณจากทะเบียนคงคลัง" เพื่อดึงทุกงวดมาคิดรายเดือน รายปีงบ และยาที่ทำให้เกินเป้า</p>
+          )}
+          {sm.loading && <Loading text="กำลังดึงทะเบียนคงคลังทุกงวด…" />}
+          {sm.error && <ErrorLine error={sm.error} />}
+          {smSum && !smCur && <p className="text-sm text-slate-500 dark:text-slate-400">ยังไม่มีงวดในทะเบียนคงคลัง</p>}
+          {smCur && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={smCur.period} onChange={e => setSmPeriod(e.target.value)} className={SELECT} aria-label="งวด">
+                  {[...smSum.months].reverse().map(m => (
+                    <option key={m.period} value={m.period}>งวด {m.label}{m.closed ? '' : ' (ยังไม่ปิด)'}</option>
+                  ))}
+                </select>
+                {!smCur.closed && <span className="text-xs text-amber-700 dark:text-amber-300">งวดยังไม่ปิด ตัวเลขอาจยังไม่ครบ</span>}
+              </div>
+
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 px-4 py-3 min-w-0">
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">ชื่อตัวชี้วัด: {STOCK_MONTHS_NAME}</p>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">สูตร: {STOCK_MONTHS_FORMULA} (เป้าไม่เกิน {smSum.target} เดือน)</p>
+                <p className="mt-1 text-sm sm:text-base tabular-nums text-slate-800 dark:text-slate-100 break-words">
+                  {fmtBaht(smCur.stock)} ÷ {fmtBaht(smCur.usage)} = <span className={`font-black ${smCur.meets ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>{fmtMonths(smCur.ratio)} เดือน</span>
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-900/60 px-4 py-3 min-w-0">
+                <p className="text-sm font-bold text-sky-800 dark:text-sky-200">สรุป</p>
+                <ul className="mt-1 space-y-1 list-disc pl-5 text-sm text-slate-700 dark:text-slate-200 break-words">
+                  {stockMonthsSummaryLines(smSum).map(x => <li key={x}>{x}</li>)}
+                </ul>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                <Stat tone={smCur.meets ? 'emerald' : 'rose'} label={`เดือนสำรอง งวด ${smCur.label}`} value={fmtMonths(smCur.ratio)} unit="เดือน"
+                  sub={smCur.ratio == null ? 'ไม่มีเบิกในงวด' : smCur.meets ? `ผ่านเป้า ${smSum.target}` : `เกินเป้า ${smSum.target}`} />
+                <Stat tone={smCur.reduceBy > 0 ? 'rose' : 'slate'} label={`ต้องลดคงคลังถึงเป้า ${smSum.target}`} value={fmtBaht(smCur.reduceBy)} unit="บาท"
+                  sub={`คงคลังไม่เกิน ${fmtBaht(smCur.targetStock)} บาท ถ้ายอดเบิกเท่างวดนี้`} />
+                {smSum.fiscalYears.length > 0 && (() => {
+                  const f = smSum.fiscalYears.find(x => x.fy === smCur.fy) || smSum.fiscalYears[smSum.fiscalYears.length - 1];
+                  return <Stat tone={f.meets ? 'emerald' : 'amber'} label={`ปีงบ ${f.fy} เฉลี่ย`} value={fmtMonths(f.avg)} unit="เดือน" sub={`${fmtInt(f.count)} งวด: ${f.labels.join(' · ')}`} />;
+                })()}
+              </div>
+
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">รายเดือน · ปีงบ (งวดยังไม่ปิดไม่นับในค่าเฉลี่ยปีงบ)</p>
+                <ul className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                  {smSum.months.map(m => (
+                    <ListRow key={m.period} name={`${m.label}${m.closed ? '' : ' (ยังไม่ปิด)'}`}
+                      meta={`คงคลัง ${fmtBaht(m.stock)} · เบิก ${fmtBaht(m.usage)}`}
+                      right={<p className={`font-semibold ${m.closed ? (m.meets ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300') : 'text-slate-400 dark:text-slate-500'}`}>{fmtMonths(m.ratio)} เดือน</p>} />
+                  ))}
+                  {smSum.fiscalYears.map(f => (
+                    <ListRow key={f.fy} name={`ปีงบ ${f.fy} เฉลี่ย`} meta={`${fmtInt(f.count)} งวด: ${f.labels.join(' · ')}`}
+                      right={<p className={`font-black ${f.meets ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>{fmtMonths(f.avg)} เดือน</p>} />
+                  ))}
+                </ul>
+                <div className="hidden md:block mt-2 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                  <table className="w-full text-sm tabular-nums">
+                    <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
+                      <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        <th className="text-left px-4 py-2.5">งวด</th>
+                        <th className="text-left px-4 py-2.5">ปีงบ</th>
+                        <th className="text-right px-4 py-2.5">มูลค่าคงคลังสิ้นงวด</th>
+                        <th className="text-right px-4 py-2.5">มูลค่าเบิกในงวด</th>
+                        <th className="text-right px-4 py-2.5">เดือนสำรอง</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                      {smSum.months.map(m => (
+                        <tr key={m.period} className={`hover:bg-slate-50 dark:hover:bg-slate-800/60 ${m.closed ? '' : 'text-slate-400 dark:text-slate-500'}`}>
+                          <td className="px-4 py-2 font-medium whitespace-nowrap">{m.label}{m.closed ? '' : <span className="ml-1.5 text-xs font-normal">ยังไม่ปิด</span>}</td>
+                          <td className="px-4 py-2">{m.fy}</td>
+                          <td className="px-4 py-2 text-right">{fmtBaht(m.stock)}</td>
+                          <td className="px-4 py-2 text-right">{fmtBaht(m.usage)}</td>
+                          <td className={`px-4 py-2 text-right font-semibold ${m.closed ? (m.meets ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300') : ''}`}>{fmtMonths(m.ratio)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100">
+                      {smSum.fiscalYears.map(f => (
+                        <tr key={f.fy}>
+                          <td className="px-4 py-2" colSpan={4}>ปีงบ {f.fy} เฉลี่ย {fmtInt(f.count)} งวด ({f.labels.join(' · ')})</td>
+                          <td className={`px-4 py-2 text-right ${f.meets ? 'text-emerald-600 dark:text-emerald-300' : 'text-rose-600 dark:text-rose-300'}`}>{fmtMonths(f.avg)}</td>
+                        </tr>
+                      ))}
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              {smCur.plan.length > 0 && (
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-700 dark:text-slate-200">รายการแนะนำลดมูลค่าให้ได้ {smSum.target} เดือน</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                    ลดตามลำดับ {fmtInt(smCur.plan.length)} รายการ รวม {fmtBaht(smCur.planTotal)} บาท{smCur.planReaches ? ` ถึงยอดที่ต้องลด ${fmtBaht(smCur.reduceBy)} บาท` : ` ยังไม่ถึงยอดที่ต้องลด ${fmtBaht(smCur.reduceBy)} บาท`}
+                    {' '}· เทียบเบิกเฉลี่ย {smCur.avgPeriodLabels.join(' · ')} · ยาเกินเป้าทั้งหมด {fmtInt(smCur.drugs.length)} รายการ ครบใน Excel
+                  </p>
+                  {smCur.missingAvgPeriods.length > 0 && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">ไม่มีงวด {smCur.missingAvgPeriods.join(' · ')} ในทะเบียน — นับเบิกงวดนั้นเป็น 0</p>
+                  )}
+                  <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {smCur.plan.map((d, i) => (
+                      <ListRow key={d.code} name={`${i + 1}. ${d.name}`}
+                        meta={<>
+                          <span className="block">{d.code} · คงคลัง {fmtBaht(d.stock)} → ควรเหลือไม่เกิน {fmtBaht(d.keepValue)}{d.avgUsage > 0 ? ` · เบิกเฉลี่ย ${fmtBaht(d.avgUsage)}/งวด` : ''}</span>
+                          <span className="block text-slate-600 dark:text-slate-300">{d.action}</span>
+                        </>}
+                        right={<><p className="font-semibold text-rose-600 dark:text-rose-300">−{fmtBaht(d.excess)}</p><p className="text-xs text-slate-500 dark:text-slate-400">สะสม {fmtBaht(d.cumulative)}</p></>} />
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              <details className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3">
+                <summary className="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">วิธีคิด จำนวนเดือนสำรองคลังยา</summary>
+                <ul className="mt-2 space-y-1 list-disc pl-5 text-sm text-slate-600 dark:text-slate-300 break-words">
+                  {STOCK_MONTHS_EXPLAIN.map(x => <li key={x}>{x}</li>)}
+                </ul>
+                <p className="mt-2 text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-lg px-3 py-2 break-words">{STOCK_MONTHS_SHELF_NOTE}</p>
+              </details>
             </div>
           )}
         </ReportCard>
