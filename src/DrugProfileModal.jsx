@@ -8,7 +8,7 @@ import React, { useState, useEffect } from 'react';
 import {
   X, Pill, Database, MapPin, Layers, Hourglass, AlertTriangle, CircleCheck, PackageX, Ban, ScrollText,
   TrendingDown, Loader2, CalendarClock, Receipt, ChevronDown, Activity, History, Truck, Info, RotateCcw, ShoppingCart,
-  ChevronRight, Copy, Check,
+  ChevronRight, Copy, Check, PackagePlus,
 } from 'lucide-react';
 import { fetchDrugProfile } from './lib/db';
 import DrugImages from './DrugImages';
@@ -288,10 +288,17 @@ function LotRow({ l }) {
     else expNote = `อีก ${fmtNum(l.daysLeft)} วัน`;
   }
   return (
-    <li className="px-4 py-3">
+    <li className={`px-4 py-3 ${l.newestReceived ? 'border-l-4 border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30' : ''}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">lot {l.lot}</p>
+          <p className="text-sm font-bold text-slate-800 dark:text-slate-100 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>lot {l.lot}</span>
+            {l.newestReceived && (
+              <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300">
+                <PackagePlus size={11} /> รับเข้าล่าสุด {fmtIsoTh(l.lastReceived)}
+              </span>
+            )}
+          </p>
           <p className={`text-xs mt-0.5 inline-flex items-center gap-1 ${expTone}`}>
             <CalendarClock size={12} className="shrink-0" /> หมดอายุ {expLabel(l.exp)}{expNote && ` · ${expNote}`}
           </p>

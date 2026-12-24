@@ -223,6 +223,26 @@ section('บัตรยา')
   assertEq(p.useFirst, null, 'lot เดียว ไม่ต้องบอกใช้ก่อน')
   assertEq(buildDrugProfile({ rows: [] }), null, 'ไม่มีแถว = null')
 }
+
+section('lot รับเข้าล่าสุด (newestReceived — user สั่ง 24/12/2569)')
+{
+  // Para 1000227 แบบบัตรยาจริง: 2 lot มาบิลเดียวกัน 16/11 · lot ใหม่มาบิล 15/12
+  const rcv = (lot, bill, date) => ({ drug_code: '1000227', lot, bill_number: bill, receive_date: date, supplier_current: 'บูรพา', drug_unit: '1000เม็ด', price_per_unit: 230, qty_received: 10, purchase_type: 'การซื้อ' })
+  const row = (lot, exp, inv) => ({ code: '1000227', name: 'Para 500', unit: '1000เม็ด', lot, exp, qty: 10, invoice: inv })
+  const rows = [row('194700', '01/09/2031', 'B1'), row('194705', '01/10/2031', 'B1'), row('194711', '31/10/2031', 'B2')]
+  const recvAll = [rcv('194700', 'B1', '2026-11-16'), rcv('194705', 'B1', '2026-11-16'), rcv('194711', 'B2', '2026-12-15')]
+  const p = buildDrugProfile({ rows, receiveRows: recvAll, today: TODAY })
+  assertDeep(p.lots.map(l => [l.lot, l.lastReceived, l.newestReceived]),
+    [['194700', '2026-11-16', false], ['194705', '2026-11-16', false], ['194711', '2026-12-15', true]], 'วันรับมากสุด = lot ล่าสุด')
+  const tie = buildDrugProfile({ rows: rows.slice(0, 2), receiveRows: recvAll, today: TODAY })
+  assertDeep(tie.lots.map(l => l.newestReceived), [true, true], 'รับวันเดียวกัน → ติดป้ายทุก lot')
+  const one = buildDrugProfile({ rows: rows.slice(2), receiveRows: recvAll, today: TODAY })
+  assertEq(one.lots[0].newestReceived, false, 'lot เดียว ไม่ต้องบอก')
+  const none = buildDrugProfile({ rows, receiveRows: [], today: TODAY })
+  assertDeep(none.lots.map(l => l.newestReceived), [false, false, false], 'ไม่มีวันรับเลย → ไม่ติดป้าย')
+  const fb = buildDrugProfile({ rows, receiveRows: [], receiveDates: { '1000227|194700': '2026-12-01' }, today: TODAY })
+  assertDeep(fb.lots.map(l => l.newestReceived), [true, false, false], 'ไม่มีบิล → ใช้ receiveDates')
+}
 {
   // lot '-' หลายแถว (เวชภัณฑ์) รวมเป็นบรรทัดเดียว
   const rows = [

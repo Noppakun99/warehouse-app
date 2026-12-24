@@ -305,6 +305,8 @@ export function buildDrugProfile({
       pending: L.pending, pendingQty: round2(L.pendingQty), waitDays,
       caseUnits: L.caseUnits,
       ...billInfo,
+      // วันรับเข้าล่าสุดของ lot = บิลล่าสุด (bills เรียงวันรับใหม่ก่อน) · ไม่มีบิล → วันรับจาก receiveDates
+      lastReceived: String(billInfo.bills[0]?.receiveDate || recv || '').slice(0, 10) || null,
     }
   }).sort((a, b) => {
     if (a.expDate && b.expDate) return a.expDate - b.expDate
@@ -316,6 +318,10 @@ export function buildDrugProfile({
   // นโยบายคืนบริษัทราย lot — ฟังก์ชันเดียวกับโมดอลใกล้หมดอายุ (deadline = popup คืนบริษัท)
   const policies = buildLotReturnPolicies({ lots: lots.map(l => ({ code, lot: l.lot, expDate: l.expDate })), receiveRows, companyPolicies, companyBillPolicies, today: t0 })
   lots.forEach((l, i) => { l.returnPolicy = policies[i] })
+
+  // lot รับเข้าล่าสุด (user สั่ง 24/12/2569) — วันรับมากสุด · วันเดียวกันหลาย lot ติดป้ายทุก lot · lot เดียวไม่ต้องบอก
+  const newestDate = lots.length > 1 ? lots.reduce((m, l) => (l.lastReceived && l.lastReceived > m ? l.lastReceived : m), '') : ''
+  lots.forEach(l => { l.newestReceived = !!newestDate && l.lastReceived === newestDate })
 
   const readyLots = lots.filter(l => !l.pending && !l.expired)
   const useFirst = readyLots.length > 1 ? readyLots[0] : null   // lot เดียวไม่ต้องบอก "ใช้ก่อน"
