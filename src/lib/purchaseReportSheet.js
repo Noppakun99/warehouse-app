@@ -199,10 +199,17 @@ export function purchaseDatesByCode(receiveRows = []) {
  *  - มีบิลซื้อวันรับ ≥ วันที่แจ้ง → arrived (แม้ Excel ยังไม่ติ๊ก) · arrivedOn = บิลแรกหลังแจ้ง
  *  - Excel ติ๊กมาส่งแล้วแต่ไม่เจอบิล → arrived (arrivedOn null)
  *  - นอกนั้น → waiting · waitDays = วันนี้ − วันที่แจ้ง
- *  แจ้งซ้ำหลังของมาแล้ว (แถว "แจ้งซ้ำ: ของมาแล้ว …") = บิลก่อนวันแจ้งไม่นับ → ยังรออยู่ */
+ *  แจ้งซ้ำหลังของมาแล้ว (แถว "แจ้งซ้ำ: ของมาแล้ว …") = บิลก่อนวันแจ้งไม่นับ → ยังรออยู่
+ *  หมายเหตุ "แจ้งซ้ำ: ของมาแล้ว <วันแจ้ง d/m/yy>" = แถวนี้เกิดจากบิลวันนั้นเอง → บิลวันเดียวกันไม่นับด้วย
+ *  (กฎเดียวกับ pr.py `after` — ไม่ตรงกันแล้วแอปนับว่ามาส่งแล้ว ทั้งที่ Excel ยังรอ) */
+const beShort = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return `${d}/${m}/${String((y + 543) % 100).padStart(2, '0')}`
+}
 export function requestState(req, purchaseDates = [], today = todayIso()) {
   if (req.status === PR_STATUS.CANCELLED) return { state: 'cancelled', arrivedOn: null, waitDays: null, leadDays: null }
-  const arrivedOn = purchaseDates.find(d => d >= req.notified_on) || null
+  const sameDayIsCause = !!req.note && txt(req.note).includes(`แจ้งซ้ำ: ของมาแล้ว ${beShort(req.notified_on)}`)
+  const arrivedOn = purchaseDates.find(d => sameDayIsCause ? d > req.notified_on : d >= req.notified_on) || null
   if (arrivedOn) return { state: 'arrived', arrivedOn, waitDays: null, leadDays: daysBetween(req.notified_on, arrivedOn) }
   if (req.status === PR_STATUS.ARRIVED) return { state: 'arrived', arrivedOn: null, waitDays: null, leadDays: null }
   return { state: 'waiting', arrivedOn: null, waitDays: Math.max(0, daysBetween(req.notified_on, today)), leadDays: null }

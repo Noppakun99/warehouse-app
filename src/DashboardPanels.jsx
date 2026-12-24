@@ -501,11 +501,11 @@ function PurchaseArrivals({ row }) {
   const [state, setState] = useState({ loading: true, error: '', rows: [] });
   useEffect(() => {
     let alive = true;
-    fetchPurchaseArrivals(row.code, row.notified_on)
+    fetchPurchaseArrivals(row.code, row.arrivedOn || row.notified_on)
       .then(rows => { if (alive) setState({ loading: false, error: '', rows }); })
       .catch(e => { if (alive) setState({ loading: false, error: e.message || 'โหลดไม่สำเร็จ', rows: [] }); });
     return () => { alive = false; };
-  }, [row.code, row.notified_on]);
+  }, [row.code, row.arrivedOn, row.notified_on]);
 
   if (state.loading) return <p className="text-xs text-slate-400 dark:text-slate-500 inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" /> กำลังโหลดบิลรับเข้า…</p>;
   if (state.error) return <p className="text-xs text-red-600 dark:text-red-400">โหลดบิลรับเข้าไม่สำเร็จ: {state.error}</p>;

@@ -134,6 +134,17 @@ eq(requestState(req(), ['2026-11-09'], TODAY).leadDays, 8, 'ระยะรอ =
 eq(requestState(req({ status: PR_STATUS.ARRIVED }), [], TODAY), { state: 'arrived', arrivedOn: null, waitDays: null, leadDays: null }, 'Excel ติ๊กมาแล้วแต่ไม่เจอบิล → มาแล้ว ไม่มีวันที่')
 eq(requestState(req({ status: PR_STATUS.CANCELLED }), ['2026-11-09'], TODAY).state, 'cancelled', 'ยกเลิกชนะบิล')
 eq(requestState(req({ notified_on: '2026-11-20' }), [], TODAY).waitDays, 0, 'วันที่แจ้งอนาคต → 0 ไม่ติดลบ')
+// แถว "แจ้งซ้ำ: ของมาแล้ว <วันแจ้ง>" สร้างเพราะบิลวันนั้นเอง → บิลวันเดียวกันไม่นับ (กฎเดียวกับ pr.py) — เคสจริง Ismo 05/11 · 1540032 20/11
+{
+  const again = (notified_on, tag) => req({ notified_on, note: `แจ้งซ้ำ: ของมาแล้ว ${tag} แต่ยังต่ำกว่า ROP` })
+  eq(requestState(again('2026-11-05', '5/11/69'), ['2026-11-05'], TODAY).state, 'waiting', 'แจ้งซ้ำเพราะบิลวันเดียวกัน → บิลนั้นไม่นับ ยังรอ')
+  eq(requestState(again('2026-11-05', '5/11/69'), ['2026-11-05'], '2026-12-24').waitDays, 49, 'รอนับจากวันแจ้ง')
+  eq(requestState(again('2026-11-05', '5/11/69'), ['2026-11-05', '2026-11-09'], TODAY).arrivedOn, '2026-11-09', 'บิลหลังวันแจ้ง → มาแล้ว (บิลถัดไป)')
+  eq(requestState(again('2026-11-20', '9/11/69'), ['2026-11-20'], TODAY).state, 'arrived', 'แจ้งซ้ำของบิลวันอื่น → บิลวันแจ้งยังนับ')
+  eq(requestState(again('2027-01-05', '5/1/70'), ['2027-01-05'], '2027-01-10').state, 'waiting', 'วันที่ในหมายเหตุ d/m/yy พ.ศ. ไม่เติม 0 (5/1/70)')
+  eq(requestState({ ...again('2026-10-02', '2/10/69'), status: PR_STATUS.ARRIVED }, ['2026-10-02'], TODAY),
+    { state: 'arrived', arrivedOn: null, waitDays: null, leadDays: null }, 'ประวัติติ๊กแล้ว ไม่มีบิลหลังแจ้ง → มาแล้ว ไม่มีวันที่')
+}
 
 section('pendingRequestFor — ป้ายบนบัตรยา')
 {

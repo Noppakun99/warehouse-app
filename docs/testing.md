@@ -58,6 +58,7 @@ TEST_STAFF_USER=test2 TEST_STAFF_PASS=555555 npx playwright test
 ## Golden tests (node ไม่ใช้ Playwright)
 
 ```bash
+npm run test:reorderinputs # Golden tests สำหรับ src/lib/reorderInputs.js — คงเหลือ/ยอดเบิกเข้าหน้าวิเคราะห์สั่งซื้อ + การ์ด 7 · รหัสมีตัวอักษร (S003) ต้อง re-key ยอดเบิกด้วย codeKey (23 assertions)
 npm run test:reorder   # Golden tests สำหรับ src/lib/reorder.js (35 assertions)
 npm run test:billgroup # Golden tests สำหรับ src/lib/billGroup.js — AP bill grouping (24 assertions)
 npm run test:unit      # Golden tests สำหรับ src/lib/unitParser.js — แปลงหน่วยซื้อ/เบิก (test อยู่ที่ src/unitParser.test.js)
@@ -78,7 +79,7 @@ npm run test:receivesheet  # Golden tests สำหรับ src/lib/receiveShee
 npm run test:mastersheet   # Golden tests สำหรับ src/lib/masterSheet.js — อ่านชีท Master + ชีทขนาดลัง รวม เรียกว่า/หน่วยในลัง (60 assertions)
 npm run test:dispensesheet # Golden tests สำหรับ src/lib/dispenseSheet.js — อ่านชีท 'เบิก ' รวม AD เลขรับใบเบิก (66 assertions)
 npm run test:reordersheet  # Golden tests สำหรับ src/lib/reorderSheet.js — อ่านชีทวิเคราะห์สั่งซื้อ (37 assertions)
-npm run test:purchase      # Golden tests สำหรับ src/lib/purchaseReportSheet.js — อ่านรายงานแจ้งการสั่งซื้อยา 2 ชีท + สถานะสด รอ/มาส่งแล้ว/ยกเลิก + `summarizePurchaseStatus` ให้ Dashboard + จำนวนที่แจ้ง/เรท ณ วันแจ้ง + `qtyValueMismatch` (56 assertions, ADR-0030)
+npm run test:purchase      # Golden tests สำหรับ src/lib/purchaseReportSheet.js — อ่านรายงานแจ้งการสั่งซื้อยา 2 ชีท + สถานะสด รอ/มาส่งแล้ว/ยกเลิก + `summarizePurchaseStatus` ให้ Dashboard + จำนวนที่แจ้ง/เรท ณ วันแจ้ง + `qtyValueMismatch` (62 assertions — รวมแจ้งซ้ำเพราะบิลวันแจ้ง ไม่นับบิลวันนั้น ตรง pr.py, ADR-0030)
 npm run test:importguard   # Golden tests สำหรับ src/lib/importGuard.js — ด่านตรวจก่อนเขียน DB (66 assertions)
 npm run test:excelsync     # Golden tests สำหรับ src/lib/excelSync.js — ปุ่ม "นำเข้าจาก Excel": ส่วนต่างรายช่อง + ด่านไฟล์เก่า/สถานะตรวจรับขัด + ไฟล์รับยา/ยืมยา + ขนาดลัง (84 assertions)
 npm run test:usagerow      # Golden tests สำหรับ supabase/functions/_shared/usageRow.js — กฎแถวเบิกที่นับเป็นการใช้ (4 แบบตามสูตรชีทวิเคราะห์สั่งซื้อ) + localYmd (21 assertions) ⚠️ test อยู่ src/lib/ แต่ source อยู่ _shared (แอป + edge function expiry-alert ใช้ไฟล์เดียวกัน)
@@ -108,7 +109,7 @@ npm run test:deadstock     # Golden tests สำหรับ src/lib/deadStock.j
 npm run test:dmsic         # Golden tests สำหรับ src/lib/dmsicReport.js + dmsicReportHtml.js — รายงาน 5 แฟ้ม DMSIC: แฟ้ม 5 INVENTORY (ตัดยอด 0/บันทึกเท่านั้น/มิใช่ยา · รวม lot คนละราคา · PACK_COST) · แฟ้ม 4 DISTRIBUTION (ตัดแถวไม่ใช่การจ่ายจริง · กลุ่มหน่วยเบิก · จับคู่แถวบัญชี) · problems ไม่เดา · ชนิดเซลล์ตาม PharSend · ชื่อไฟล์ · กลุ่มปัญหา/หัวข้อภาษาคน · ข้อความไลน์ · ใบพิมพ์ escape HTML · totals · แฟ้ม 3 RECEIPT (PK รหัส+lot+exp+บิล · GPO ตรงตัว · ชนิดการรับ · lot นอกทะเบียน · ราคา 0 · TOTAL_VALUE = QTY × PACK_COST ที่ปัดแล้ว) · BASE_UNIT รายรหัสของยาไม่มี TPU · อ่านผล API (`extractRecords` · `periodRecords` · `pageTotal` · `parseApiErrors`) (100 assertions)
 npm run test:drugprofile   # Golden tests สำหรับ src/lib/drugProfile.js — บัตรยา + ค้นหายา: ยอดรวม = โมดอลรายการยาในคลัง, ต่ำกว่า SS = Dashboard, บรรทัด lot+exp, บิลของ lot, เรท/คงอยู่ได้อีก = สูตรหน้าวิเคราะห์สั่งซื้อ, ประวัติเบิกหน่วยงานตัวเอง, โน้ตอธิบายหน่วย, นโยบายคืนราย lot + ค้นหา/จัดกลุ่มตามบริษัท (149 assertions)
 npm run test:locationmove  # Golden tests สำหรับ src/lib/locationMove.js — ใบแจ้งย้ายที่เก็บ: กอง code+lot+ที่เก็บ · MainLog · overlay · ย้ายต่อ/ย้ายกลับ · reconcile (30 assertions)
-npm run test:headreports  # Golden tests สำหรับ src/lib/headReports.js — หน้ารายงานส่งหัวหน้า: ยอดคงคลัง · หมดอายุ · สรุปเบิก · แจ้งซื้อรอของ · สรุปรับยาแยกซื้อ/สนับสนุน/บริจาค/อื่นๆ + รายเดือน · เดือนสำรองคลัง SR-MMS-0201 + แผนลดมูลค่า (71 assertions)
+npm run test:headreports  # Golden tests สำหรับ src/lib/headReports.js — หน้ารายงานส่งหัวหน้า: ยอดคงคลัง · หมดอายุ · สรุปเบิก · แจ้งซื้อรอของ · สรุปรับยาแยกซื้อ/สนับสนุน/บริจาค/อื่นๆ + รายเดือน · เดือนสำรองคลัง SR-MMS-0201 + แผนลดมูลค่า (79 assertions — รวมการ์ด 7 เสนอแจ้งซื้อ)
 npm run test:regulardrugs # Golden tests สำหรับ src/lib/regularDrugs.js — ยาที่หน่วยงานเบิกประจำ + จำนวนแนะนำ + ถึงรอบเบิก (24 assertions)
 npm run test:swapview      # Golden tests สำหรับ src/lib/swapReturnView.js — popup ยาต้องเปลี่ยน/คืนบริษัท: กล่องนับวัน · ควรคืนไหม · กลุ่ม/ตัวกรอง · ข้อความคัดลอกส่งไลน์ · กระดาษพิมพ์ 9 คอลัมน์ (37 assertions)
 npm run test:linechat      # Golden tests สำหรับ src/lib/lineChatImport.js — ⚠️ ยังไม่มี consumer ในแอป (ดู Dead code ด้านล่าง)

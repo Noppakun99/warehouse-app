@@ -3761,8 +3761,8 @@ export async function fetchPoOverview() {
   return { orders, receiveRows, catalog, importedAt: importedAt || null }
 }
 
-// โมดอล "ของมาแล้วแต่ไฟล์ยังไม่ย้าย" กางแถว → บิลซื้อของรหัสนี้ตั้งแต่วันที่แจ้ง
-// เงื่อนไขเดียวกับ arrivedOn (requestState: purchase_type การซื้อ · receive_date ≥ วันที่แจ้ง) → แถวแรก = บิลที่ทำให้ขึ้นว่ามาแล้ว
+// โมดอล "ของมาแล้วแต่ไฟล์ยังไม่ย้าย" กางแถว → บิลซื้อของรหัสนี้ตั้งแต่ since
+// ผู้เรียกส่ง since = arrivedOn (requestState — แจ้งซ้ำเพราะบิลวันแจ้งไม่นับบิลวันนั้น) → แถวแรก = บิลที่ทำให้ขึ้นว่ามาแล้ว
 export async function fetchPurchaseArrivals(code, since) {
   if (!supabase || !code || !since) return []
   const { data, error } = await supabase.from('receive_logs')
@@ -4654,7 +4654,7 @@ export async function fetchSupplyStatus(codes = []) {
     // ไม่กรอง qty — แถว qty 0 ยังถือธงตัดออก (Master A)
     soft(paged(chunk => supabase.from('inventory').select('id, code, lot, qty, invoice, receive_status').in('code', chunk).order('id'))),
     soft(paged(chunk => supabase.from('receive_logs').select('id, drug_code, lot, bill_number, receive_date, purchase_type').in('drug_code', chunk).order('id'))),
-    soft(paged(chunk => supabase.from('purchase_request').select('id, code, notified_on, status').in('code', chunk).order('id'))),
+    soft(paged(chunk => supabase.from('purchase_request').select('id, code, notified_on, status, note').in('code', chunk).order('id'))),
     soft(paged(chunk => supabase.from('formulary_change').select('id, drug_code, change_type, ptc_date').eq('change_type', 'out').in('drug_code', chunk).order('id'))),
   ])
   return buildSupplyStatus({ invRows, receiveRows, requests, ptcRows })
