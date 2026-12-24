@@ -8,11 +8,14 @@
 //   4 แจ้งซื้อรอของ       = purchase_request → summarizePurchaseStatus (ตัวเดียวกับแท็บ "แจ้งซื้อแล้ว (รอ N)")
 //   6 เดือนสำรองคลังยา    = stock_ledger ทุกงวด → summarizeStockMonths (SR-MMS-0201 มูลค่าคงคลัง ÷ มูลค่าเบิก · เป้า ≤ 1.5 หัวหน้าแจ้ง 24/12/2569)
 //   5 สรุปการรับยา        = receive_logs ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน (user สั่ง 23/12/2569)
+//   7 เสนอแจ้งซื้อรอบใหม่  = runReorderAnalysis (ตัวเดียวกับหน้าวิเคราะห์สั่งซื้อ) − ใบแจ้งที่ยังรอของ → summarizePurchaseProposal (user สั่ง 24/12/2569)
 // ข้อความไลน์: ไม่มี "เรียน…/ขอบคุณ…" · จำนวนผ่าน qtyWithUnit · ไม่ใส่ " ครอบค่า (memory line-message-polite)
 import { reportHeader, NON_DRUG_TYPE, EXCLUDED_ITEM_TYPES, EXCLUDED_DRUG_TYPE } from './ledgerReport.js'
 import { NON_DISTRIBUTION_DEPTS, deptGroupOf } from './dmsicReport.js'
 import { summarizePurchaseStatus, todayIso } from './purchaseReportSheet.js'
 import { qtyWithUnit } from './drugProfile.js'
+import { STATUS, NEAR_EXPIRY_DAYS } from './reorder.js'
+import { codeKey } from './reorderInputs.js'
 
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim()
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -648,5 +651,120 @@ export function stockMonthsExcelSheets(s) {
     { name: 'สรุป', rows: summary, cols: [34, 10, 24, 20, 20, 18, 16] },
     { name: 'แนะนำลดมูลค่า', rows: plan, cols: [7, 10, 40, 16, 16, 16, 14, 14, 12, 20, 70] },
     { name: 'ยาเกินเป้า', rows: drugs, cols: [7, 10, 40, 16, 13, 13, 13, 14, 14, 13, 16, 16, 22] },
+  ]
+}
+
+// ── การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (user สั่ง 24/12/2569 แบบ ข) ─────────────────
+// แถวเข้า = runReorderAnalysis(...).rows (reorderInputs.js · ตัวเดียวกับหน้าวิเคราะห์สั่งซื้อ — Rule #13 · user เลือกเกณฑ์นี้ 24/12/2569)
+// เสนอ = หมดสต็อค / สั่งเพิ่ม ใกล้หมดอายุ / สั่งเพิ่ม · รหัสที่แจ้งซื้อแล้วยังรอของ (ตัวเดียวกับการ์ด 4) แยกไว้ ไม่เสนอซ้ำ
+// อ่านอย่างเดียว — ตัวจริงยังเป็นไฟล์รายงานการซื้อยา (ADR-0030 amendment 24/12/2569)
+export const PROPOSAL_STATUSES = [STATUS.OUT_OF_STOCK, STATUS.NEAR_EXPIRY, STATUS.REORDER]
+export const PROPOSAL_WHY = {
+  [STATUS.OUT_OF_STOCK]: 'หมดสต็อค',
+  [STATUS.NEAR_EXPIRY]: `สั่งเพิ่ม ใกล้หมดอายุ (lot ใกล้สุด ≤ ${NEAR_EXPIRY_DAYS} วัน)`,
+  [STATUS.REORDER]: 'สั่งเพิ่ม (คงเหลือ ≤ จุดสั่งซื้อ)',
+}
+export const PROPOSAL_EXPLAIN = [
+  'เกณฑ์เดียวกับหน้าวิเคราะห์สั่งซื้อในแอป: เรท = เฉลี่ยยอดเบิกรายเดือนช่วงที่ระบุ (เดือนที่ปิดงวดแล้ว) · Avg/วัน = Avg/เดือน ÷ 30.4',
+  'Safety Stock = Avg/วัน × 30 × 2 · จุดสั่งซื้อ (ROP) = Safety Stock + Avg/วัน × (Lead Time + 7 วันรอบแจ้งซื้อ)',
+  `เสนอเมื่อ หมดสต็อค · คงเหลือ ≤ จุดสั่งซื้อ · lot ใกล้สุดหมดอายุภายใน ${NEAR_EXPIRY_DAYS} วัน — ไม่รวมยาตัดออก/สั่งเมื่อขอ และยาที่แจ้งซื้อแล้วยังรอของ`,
+  'จำนวนแนะนำ = MIN(Max×3, MAX(Max×2, ROP)) − คงเหลือ (หน่วยซื้อล่าสุด) · มูลค่า = จำนวนแนะนำ × ราคาซื้อล่าสุด',
+  'ด่วน = หมดสต็อค หรือคงอยู่ได้อีก (คงเหลือ ÷ Avg/วัน) ไม่เกิน Lead Time',
+]
+export const PROPOSAL_NOT_INCLUDED = 'ยังไม่รวมกฎที่อยู่นอกแอป: เพดานพื้นที่เก็บ 24 รายการ · ยาสนับสนุนรหัสคู่ · PO ค้าง/หมายเหตุหัวหน้า · ด่วนเพราะหน่วยงานเบิกแล้วได้ไม่ครบ — จึงอาจต่างจากรายงานแจ้งการสั่งซื้อยาบางรายการ'
+
+const PROPOSAL_ORDER = Object.fromEntries(PROPOSAL_STATUSES.map((s, i) => [s, i]))
+
+export function summarizePurchaseProposal(rows = [], { requests = [], purchaseDates = {} } = {}, today = todayIso()) {
+  const { pendingByCode } = summarizePurchaseStatus(requests, purchaseDates, today)
+  const pending = new Map(Object.entries(pendingByCode).map(([c, p]) => [codeKey(c), p]))
+  const items = [], skipped = []
+  for (const r of rows) {
+    if (!PROPOSAL_STATUSES.includes(r.status) || !(r.orderQty > 0)) continue
+    const coverDays = r.avgDay > 0 ? Math.max(0, Math.floor(r.stock / r.avgDay)) : null
+    const it = {
+      code: clean(r.code), name: clean(r.name), unit: clean(r.unit), type: clean(r.type),
+      supplier: clean(r.supplier), pricePerUnit: num(r.pricePerUnit), receiveDate: r.receiveDate || '',
+      leadTimeDays: round2(r.leadTimeDays), ss: num(r.ss), max: round2(r.max), avgMonth: num(r.avgMonth), avgDay: num(r.avgDay),
+      stock: round2(r.stock), rop: num(r.rop), status: r.status, why: PROPOSAL_WHY[r.status], coverDays,
+      orderQty: round2(r.orderQty), amount: round2(r.amount),
+      urgent: r.stock <= 0 || (coverDays != null && coverDays <= num(r.leadTimeDays)),
+      noUsage: !(r.avgMonth > 0),
+    }
+    const p = pending.get(codeKey(r.code))
+    if (p) skipped.push({ ...it, notifiedOn: p.notified_on, waitDays: p.waitDays })
+    else items.push(it)
+  }
+  // ด่วนก่อน → ลำดับสถานะ → คงอยู่ได้อีกน้อยก่อน (ไม่มีเรทไว้ท้าย) → รหัส
+  const cover = (x) => (x.coverDays == null ? Infinity : x.coverDays)
+  items.sort((a, b) => (b.urgent - a.urgent) || (PROPOSAL_ORDER[a.status] - PROPOSAL_ORDER[b.status]) || (cover(a) - cover(b)) || a.code.localeCompare(b.code))
+  skipped.sort((a, b) => b.waitDays - a.waitDays || a.code.localeCompare(b.code))
+  const byStatus = Object.fromEntries(PROPOSAL_STATUSES.map(s => [s, items.filter(x => x.status === s).length]))
+  return {
+    items, skipped, byStatus,
+    urgent: items.filter(x => x.urgent).length,
+    noUsage: items.filter(x => x.noUsage).length,
+    total: round2(items.reduce((t, x) => t + x.amount, 0)),
+  }
+}
+
+const coverText = (x) => (x.coverDays == null ? 'ไม่มีเรท' : `${fmtInt(x.coverDays)} วัน`)
+const qtyText = (v) => (Math.round(num(v) * 100) / 100)
+
+// statsLabel = ช่วงเดือนของเรท เช่น "ส.ค. 69–พ.ย. 69 (4 เดือน)"
+export function proposalSummaryLines(s, statsLabel = '') {
+  if (!s) return []
+  const out = [`เสนอแจ้งซื้อ ${fmtInt(s.items.length)} รายการ มูลค่าประมาณ ${fmtBaht(s.total)} บาท${statsLabel ? ` (เรทเฉลี่ย ${statsLabel})` : ''}`]
+  out.push(`ด่วน ${fmtInt(s.urgent)} รายการ · ${PROPOSAL_STATUSES.map(st => `${st} ${fmtInt(s.byStatus[st])}`).join(' · ')}`)
+  if (s.skipped.length) out.push(`ถึงเกณฑ์แต่แจ้งซื้อแล้วยังรอของ ${fmtInt(s.skipped.length)} รายการ — ไม่เสนอซ้ำ (ดูการ์ดแจ้งซื้อแล้ว ยังไม่มาส่ง)`)
+  if (s.noUsage) out.push(`${fmtInt(s.noUsage)} รายการไม่มีการเบิกในช่วงเรท (จำนวนแนะนำ = Safety Stock ขั้นต่ำ) — ตรวจก่อนว่ายังต้องซื้อไหม`)
+  return out
+}
+
+export function proposalLineText(s, today = todayIso(), statsLabel = '') {
+  if (!s) return ''
+  const out = [`ยาเสนอแจ้งซื้อรอบนี้ (ข้อมูล ${isoToBE(today)})`, ...proposalSummaryLines(s, statsLabel)]
+  const line = (x, i) => `${i + 1}) ${x.name} — ${x.why} · คงเหลือ ${qtyWithUnit(qtyText(x.stock), x.unit)} · อยู่ได้อีก ${coverText(x)} · แนะนำ ${qtyWithUnit(qtyText(x.orderQty), x.unit)} ≈ ${fmtBaht(x.amount)} บาท`
+  const urgent = s.items.filter(x => x.urgent), normal = s.items.filter(x => !x.urgent)
+  if (urgent.length) out.push('', `ด่วน ${fmtInt(urgent.length)} รายการ`, ...urgent.map(line))
+  if (normal.length) out.push('', `ปกติ ${fmtInt(normal.length)} รายการ`, ...normal.map(line))
+  out.push('', PROPOSAL_NOT_INCLUDED)
+  return out.join('\n')
+}
+
+// หัวคอลัมน์ตามชีท "รายงานซื้อยา" ของรายงานการซื้อยา_69.xlsx (เฉพาะคอลัมน์ที่แอปคิดได้)
+export function proposalExcelSheets(s, today = todayIso(), statsLabel = '') {
+  const head = ['ลำดับ', 'ด่วน', 'รหัสHosxp', 'ชนิด', 'รายการยา', 'หน่วย', 'ราคา/หน่วย (ล่าสุด)', 'บริษัทที่เคยซื้อ (ล่าสุด)', 'วันที่รับล่าสุด',
+    'Lead Time (In days)', 'Safety Stock', 'Max/เดือน', 'Avg/เดือน', 'Avg/วัน', `คงเหลือ ${isoToBE(today)} (จำนวน)`, 'จุดสั่งซื้อ (ROP)',
+    'เหตุผลที่แจ้ง', 'คงอยู่ได้อีก (วัน)', 'จำนวนแนะนำสั่งซื้อ (หน่วย)', 'มูลค่าสั่ง (บาท)', 'หมายเหตุ']
+  const row = (x, i, extra = '') => [i + 1, x.urgent ? 'ด่วน' : '', x.code, x.type, x.name, x.unit, x.pricePerUnit, x.supplier, x.receiveDate ? isoToBE(x.receiveDate) : '',
+    x.leadTimeDays, x.ss, x.max, x.avgMonth, x.avgDay, x.stock, x.rop, x.why, x.coverDays ?? '', x.orderQty, x.amount,
+    [x.noUsage ? 'ไม่มีการเบิกในช่วงเรท' : '', extra].filter(Boolean).join(' · ')]
+  const main = [
+    [`รายงานเสนอแจ้งการสั่งซื้อยา (คำนวณจากแอป ข้อมูล ${isoToBE(today)})`],
+    ...proposalSummaryLines(s, statsLabel).map(x => [x]),
+    [],
+    head,
+    ...s.items.map((x, i) => row(x, i)),
+    [],
+    ['', '', '', '', 'รวม', '', '', '', '', '', '', '', '', '', '', '', '', '', '', s.total],
+  ]
+  const skipped = [
+    ['ยาที่ถึงเกณฑ์แต่แจ้งซื้อแล้ว ยังรอของ (ไม่เสนอซ้ำ)'],
+    [],
+    [...head, 'วันที่แจ้ง', 'รอ (วัน)'],
+    ...s.skipped.map((x, i) => [...row(x, i), isoToBE(x.notifiedOn), x.waitDays]),
+  ]
+  const crit = [
+    ['เกณฑ์การเสนอแจ้งซื้อ (ในแอป)'],
+    ...(statsLabel ? [[`ช่วงเรท: ${statsLabel}`]] : []),
+    ...PROPOSAL_EXPLAIN.map(x => [x]),
+    [PROPOSAL_NOT_INCLUDED],
+  ]
+  const cols = [7, 7, 11, 12, 40, 12, 12, 30, 12, 10, 10, 10, 10, 10, 14, 10, 34, 12, 14, 14, 26]
+  return [
+    { name: 'เสนอแจ้งซื้อ', rows: main, cols },
+    { name: 'แจ้งแล้วรอของ', rows: skipped, cols: [...cols, 12, 10] },
+    { name: 'เกณฑ์', rows: crit, cols: [120] },
   ]
 }

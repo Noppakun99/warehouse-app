@@ -4,20 +4,21 @@
 // ตัวเลข/ข้อความ/ชีท Excel อยู่ใน lib/headReports.js (golden test: npm run test:headreports)
 // การ์ด 6 จำนวนเดือนสำรองคลังยา SR-MMS-0201 (user สั่ง 24/12/2569 · หัวหน้าเป้า ≤ 1.5): stock_ledger ทุกงวด โหลดเมื่อกดปุ่ม — รายเดือน · ปีงบ · สูตร · ยาเกินเป้า
 // การ์ด 5 สรุปการรับยา (user สั่ง 23/12/2569): ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน — โหลดเองเมื่อเปลี่ยนช่วง
+// การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (user สั่ง 24/12/2569 แบบ ข): คิดแบบหน้าวิเคราะห์สั่งซื้อ (reorderInputs.js) − ใบแจ้งที่ยังรอของ · โหลดเมื่อกดปุ่ม · อ่านอย่างเดียว
 // ใช้หน้าที่มีปุ่ม Excel/พิมพ์อยู่แล้วแทนการทำซ้ำ: แบบรายงานส่งบัญชี (ledger·report) · โมดอลหมดอายุ (dashboard·expiry) · แจ้งซื้อแล้ว (reorder·purchase)
 // อ่านอย่างเดียว · Excel ลง audit export_excel ผ่าน exportSheetsToExcel (Rule #1)
 // ============================================================
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers, CalendarClock, TrendingDown, ShoppingCart, Copy, Check, X, FileDown, ArrowRight,
-  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck, Gauge,
+  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck, Gauge, ClipboardList,
 } from 'lucide-react';
 import BackButton from './BackButton';
 import Toast from './Toast';
 import { Stat } from './HistorySummary';
 import {
   fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs, fetchReceiveLogsRange,
-  fetchLedgerStockMonthsRows,
+  fetchLedgerStockMonthsRows, fetchInventory, fetchDrugReorderConfig, fetchLatestReceiptInfo, fetchMonthlyDispenseUsage,
 } from './lib/db';
 import { buildLedgerReport } from './lib/ledgerReport';
 import { exportSheetsToExcel } from './lib/exportExcel';
@@ -31,7 +32,10 @@ import {
   fiscalYearBE, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets, RECEIVE_RULE_NOTE, TH_MONTH_FULL,
   summarizeStockMonths, stockMonthsLineText, stockMonthsExcelSheets, stockMonthsSummaryLines, fmtMonths, STOCK_MONTHS_NAME, STOCK_MONTHS_FORMULA, STOCK_MONTHS_RULE_NOTE,
   STOCK_MONTHS_EXPLAIN, STOCK_MONTHS_SHELF_NOTE,
+  summarizePurchaseProposal, proposalSummaryLines, proposalLineText, proposalExcelSheets, PROPOSAL_EXPLAIN, PROPOSAL_NOT_INCLUDED,
 } from './lib/headReports';
+import { DEFAULT_LEAD_TIME, isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel } from './lib/reorder';
+import { codeKey, buildStockInfo, runReorderAnalysis } from './lib/reorderInputs';
 
 const DISPENSE_SELECT = 'dispense_date,department,item_type,drug_code,drug_name,drug_type,drug_unit,price_per_unit,qty_out,lot,exp';
 // ข้อมูลรับยาในแอปเริ่ม ส.ค. 2566 → ตัวเลือกปีงบ/ปี ย้อนถึง 2566
@@ -245,6 +249,29 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
   };
   const smSum = useMemo(() => (sm.rows ? summarizeStockMonths(sm.rows, { selectedPeriod: smPeriod }) : null), [sm.rows, smPeriod]);
   const smCur = smSum?.current;
+
+  // ── การ์ด 7 เสนอแจ้งซื้อ: ช่วงเรท = ค่าตั้งต้นหน้าวิเคราะห์สั่งซื้อ (4 เดือนเต็มล่าสุด) · คลังทั้งก้อน → โหลดเมื่อกดปุ่ม ──
+  const [prop, setProp] = useState({ rows: null, loading: false, error: null });
+  const loadProposal = async () => {
+    setProp({ rows: null, loading: true, error: null });
+    try {
+      const from = isoMonthsAgo(4), to = isoPrevMonthEnd();
+      const months = listMonthYM(from, to);
+      const [inv, cfg, receipt, usage, pr] = await Promise.all([
+        fetchInventory(), fetchDrugReorderConfig(), fetchLatestReceiptInfo(), fetchMonthlyDispenseUsage(from, to),
+        purchase.data ? Promise.resolve(purchase.data) : fetchPurchaseRequests(),
+      ]);
+      const out = runReorderAnalysis({
+        stockInfo: buildStockInfo(inv || {}), usage, receiptInfo: receipt || {}, months, leadDefault: DEFAULT_LEAD_TIME,
+        configMap: Object.fromEntries((cfg || []).map(c => [codeKey(c.code), c])),
+      });
+      const statsLabel = `${thaiMonthLabel(months[0])}–${thaiMonthLabel(months[months.length - 1])} (${months.length} เดือน)`;
+      setProp({ rows: out.rows, purchase: pr, statsLabel, loading: false, error: null });
+    } catch (e) {
+      setProp({ rows: null, loading: false, error: errText(e) });
+    }
+  };
+  const ps = useMemo(() => (prop.rows ? summarizePurchaseProposal(prop.rows, prop.purchase, today) : null), [prop.rows, prop.purchase, today]);
 
   const runExport = async (kind, sheets, fileName, details) => {
     setExporting(kind);
@@ -677,6 +704,68 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
                   </ul>
                 </div>
               )}
+            </div>
+          )}
+        </ReportCard>
+
+        {/* การ์ด 7 เสนอแจ้งซื้อรอบใหม่ */}
+        <ReportCard icon={ClipboardList} tone="emerald" title="เสนอแจ้งซื้อรอบใหม่" className="lg:col-span-2"
+          sub={`คิดจากแอปด้วยเกณฑ์เดียวกับหน้าวิเคราะห์สั่งซื้อ${prop.statsLabel ? ` · เรทเฉลี่ย ${prop.statsLabel}` : ''} · ไม่รวมยาที่แจ้งซื้อแล้วยังรอของ · ตัวจริงยังเป็นไฟล์รายงานแจ้งการสั่งซื้อยา`}
+          actions={<>
+            <ExcelButton busy={exporting === 'proposal'} disabled={!ps?.items.length}
+              onClick={() => runExport('proposal', proposalExcelSheets(ps, today, prop.statsLabel), `เสนอแจ้งซื้อ_${stamp}.xlsx`, { count: ps.items.length })} />
+            <CopyButton text={ps?.items.length ? proposalLineText(ps, today, prop.statsLabel) : ''} />
+            <button type="button" onClick={loadProposal} disabled={prop.loading} className={`${BTN_GO} disabled:opacity-60`}>
+              {prop.loading ? <Loader2 size={15} className="animate-spin" /> : <ClipboardList size={15} />}
+              {prop.rows ? 'คำนวณใหม่' : 'คำนวณจากแอป'}
+            </button>
+          </>}>
+          {!prop.rows && !prop.loading && !prop.error && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">กดปุ่ม "คำนวณจากแอป" เพื่อหายาที่ถึงเกณฑ์แจ้งซื้อตอนนี้ พร้อมจำนวนแนะนำและมูลค่า</p>
+          )}
+          {prop.loading && <Loading text="กำลังคำนวณจากคลังและยอดเบิก…" />}
+          {prop.error && <ErrorLine error={prop.error} />}
+          {ps && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                <Stat tone="emerald" label="เสนอแจ้งซื้อ" value={fmtInt(ps.items.length)} unit="รายการ" sub={`ประมาณ ${fmtBaht(ps.total)} บาท`} />
+                <Stat tone={ps.urgent ? 'rose' : 'slate'} label="ด่วน" value={fmtInt(ps.urgent)} unit="รายการ" sub="หมดสต็อค หรืออยู่ได้ไม่เกิน Lead Time" />
+                <Stat tone="slate" label="ถึงเกณฑ์แต่แจ้งแล้ว รอของ" value={fmtInt(ps.skipped.length)} unit="รายการ" sub="ไม่เสนอซ้ำ" />
+              </div>
+
+              <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 px-4 py-3 min-w-0">
+                <p className="text-sm font-bold text-emerald-800 dark:text-emerald-200">สรุป</p>
+                <ul className="mt-1 space-y-1 list-disc pl-5 text-sm text-slate-700 dark:text-slate-200 break-words">
+                  {proposalSummaryLines(ps, prop.statsLabel).map(x => <li key={x}>{x}</li>)}
+                </ul>
+              </div>
+
+              {ps.items.length > 0 && (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">ด่วนก่อน แล้วเรียงตามอยู่ได้อีกน้อยสุด{ps.items.length > 10 ? ` · 10 จาก ${fmtInt(ps.items.length)} รายการ (ครบใน Excel/ข้อความไลน์)` : ''}</p>
+                  <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {ps.items.slice(0, 10).map((x, i) => (
+                      <ListRow key={x.code} name={`${i + 1}. ${x.name}`}
+                        meta={<>
+                          <span className="block">{x.code} · {x.why}</span>
+                          <span className="block">คงเหลือ {qtyWithUnit(Math.round(x.stock * 100) / 100, x.unit)} · อยู่ได้อีก {x.coverDays == null ? 'ไม่มีเรท' : `${fmtInt(x.coverDays)} วัน`} · LT {fmtInt(x.leadTimeDays)} วัน</span>
+                        </>}
+                        right={<>
+                          <p className={`font-semibold ${x.urgent ? 'text-rose-600 dark:text-rose-300' : ''}`}>{qtyWithUnit(Math.round(x.orderQty * 100) / 100, x.unit)}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">{fmtBaht(x.amount)} บาท</p>
+                        </>} />
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              <details className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3">
+                <summary className="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">เกณฑ์ที่ใช้ และสิ่งที่ยังไม่รวม</summary>
+                <ul className="mt-2 space-y-1 list-disc pl-5 text-sm text-slate-600 dark:text-slate-300 break-words">
+                  {PROPOSAL_EXPLAIN.map(x => <li key={x}>{x}</li>)}
+                </ul>
+                <p className="mt-2 text-sm text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-lg px-3 py-2 break-words">{PROPOSAL_NOT_INCLUDED}</p>
+              </details>
             </div>
           )}
         </ReportCard>

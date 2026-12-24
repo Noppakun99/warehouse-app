@@ -243,5 +243,34 @@ eq('stockmonths สรุป: เกินเป้า · เทียบงว�
 eq('stockmonths ไลน์: มีสรุป + แผน', [smTxt.includes('\nสรุป\n- งวด พ.ย. 69'), smTxt.includes('1) ยาทดสอบ A1 ลด 200.00 บาท (สะสม 200.00)')], [true, true]);
 eq('stockmonths excel แถวยาแรก (เบิกเรียงเก่า→ใหม่)', smX[2].rows[3], [1, 'A1', 'ยาทดสอบ A1', 450, 200, 100, 200, 166.67, 2.7, 350, 200, 200, 'รับเข้างวดนี้แล้วเกิน']);
 
+// ── การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (24/12/2569) ──
+{
+  const { summarizePurchaseProposal, proposalSummaryLines, proposalLineText, proposalExcelSheets } = await import('./headReports.js');
+  const row = (code, status, o = {}) => ({ code, name: `ยา ${code}`, unit: '100เม็ด', type: 'Tablet', supplier: 'บ.ก', pricePerUnit: 10, receiveDate: '2026-12-01',
+    leadTimeDays: 20, ss: 10, max: 10, avgMonth: 5, avgDay: 0.1645, stock: 5, rop: 14, status, orderQty: 15, amount: 150, ...o });
+  const rows = [
+    row('A', 'สั่งเพิ่ม', { stock: 1, avgDay: 0.5 }),               // อยู่ได้ 2 วัน ≤ LT → ด่วน
+    row('B', 'หมดสต็อค', { stock: 0 }),
+    row('C', 'สั่งเพิ่ม ใกล้หมดอายุ', { avgMonth: 0, avgDay: 0, orderQty: 1, amount: 10 }),
+    row('D', 'คงคลังเพียงพอ', { orderQty: 0, amount: 0 }),
+    row('E', 'ตัดออก', { orderQty: 0, amount: 0 }),
+    row('F', 'สั่งเพิ่ม', { stock: 50, avgDay: 0.5 }),             // อยู่ได้ 100 วัน ไม่ด่วน
+    row('S01', 'สั่งเพิ่ม'),                                        // แจ้งแล้วรอของ (รหัสใบแจ้งตัวพิมพ์เล็ก)
+  ];
+  const purchase = { requests: [{ code: 's01', notified_on: '2026-12-10', status: 'รอ' }], purchaseDates: {} };
+  const ps = summarizePurchaseProposal(rows, purchase, '2026-12-24');
+  eq('proposal: เสนอ 4 ตัด เพียงพอ/ตัดออก/รอของ', ps.items.map(x => x.code), ['B', 'A', 'C', 'F']);
+  eq('proposal: ด่วน = หมดสต็อค + อยู่ได้ ≤ LT', [ps.urgent, ps.items.filter(x => x.urgent).map(x => x.code)], [2, ['B', 'A']]);
+  eq('proposal: รอของแยกไว้ (codeKey)', [ps.skipped.map(x => x.code), ps.skipped[0].waitDays], [['S01'], 14]);
+  eq('proposal: ยอดรวม + ไม่มีเรท', [ps.total, ps.noUsage, ps.items.find(x => x.code === 'C').coverDays], [460, 1, null]);
+  eq('proposal: สรุปบรรทัดแรก', proposalSummaryLines(ps, 'ส.ค. 69–พ.ย. 69 (4 เดือน)')[0], 'เสนอแจ้งซื้อ 4 รายการ มูลค่าประมาณ 460.00 บาท (เรทเฉลี่ย ส.ค. 69–พ.ย. 69 (4 เดือน))');
+  const pTxt = proposalLineText(ps, '2026-12-24');
+  eq('proposal ไลน์: ด่วนก่อน + หน่วย', [pTxt.includes('ด่วน 2 รายการ\n1) ยา B — หมดสต็อค · คงเหลือ 0 กล่อง (100 เม็ด)'), pTxt.includes('ปกติ 2 รายการ')], [true, true]);
+  const pX = proposalExcelSheets(ps, '2026-12-24');
+  const head = pX[0].rows.findIndex(r => r[0] === 'ลำดับ');
+  eq('proposal excel: แถวแรก', pX[0].rows[head + 1].slice(0, 6), [1, 'ด่วน', 'B', 'Tablet', 'ยา B', '100เม็ด']);
+  eq('proposal excel: 3 ชีท', pX.map(x => x.name), ['เสนอแจ้งซื้อ', 'แจ้งแล้วรอของ', 'เกณฑ์']);
+}
+
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 process.exit(fail ? 1 : 0);
