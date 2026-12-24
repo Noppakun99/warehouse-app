@@ -50,6 +50,46 @@ export async function fetchAllInventoryRows(selectCols = '*', { orderBy = 'locat
   return rows
 }
 
+// RSI ความเร็ว รอบ 3 (24/12/2569): fetchDashboardAlerts + fetchSwapReturnDue ยิงพร้อมกันตอน login
+// และดึง inventory / receive_logs ชุดเกือบเดียวกันซ้ำ (~1 MB) → ใช้คำขอร่วมเฉพาะระหว่างที่ยังวิ่งอยู่
+// จบแล้วลบทิ้งทันที (ไม่ cache = เรียกรอบหลังได้ข้อมูลใหม่เสมอ) · ผู้เรียกห้ามแก้ array/แถวที่ได้
+const _inflightShared = new Map()
+function shareInflight(key, fn) {
+  let p = _inflightShared.get(key)
+  if (!p) {
+    p = fn().finally(() => _inflightShared.delete(key))
+    _inflightShared.set(key, p)
+  }
+  return p
+}
+
+// Dashboard เป็นเจ้าของคำขอ (คอลัมน์รวม) · fetchSwapReturnDue แค่ขอร่วมถ้ากำลังวิ่ง ไม่งั้นดึงคอลัมน์แคบของตัวเอง
+// (ผู้เบิกไม่โหลด Dashboard alerts — ถ้าให้ swap ดึงคอลัมน์รวมเอง ผู้เบิกจะโหลดเพิ่ม ~170 KB)
+const joinInflight = (key, fn) => _inflightShared.get(key) || fn()
+const ALERT_INV_COLS = 'id, name, code, exp, qty, lot, location, safety_stock, type, unit, receive_status, invoice'
+const RECEIVE_LOT_META_COLS = 'id, drug_code, lot, receive_date, po_number, supplier_current'
+
+// receive_logs ทุกแถว เรียงรับล่าสุดก่อน (id ตัดเสมอ = แบ่งหน้าไม่ซ้ำ/ไม่หาย)
+// error กลางทาง = คืนเท่าที่ได้ (พฤติกรรมเดิมของทั้งสองผู้เรียก)
+async function fetchReceiveLotRows(cols) {
+  const rows = []
+  const PAGE = 1000
+  let from = 0
+  while (true) {
+    const { data, error } = await supabase
+      .from('receive_logs')
+      .select(cols)
+      .order('receive_date', { ascending: false, nullsFirst: false })
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1)
+    if (error || !data || data.length === 0) break
+    rows.push(...data)
+    if (data.length < PAGE) break
+    from += PAGE
+  }
+  return rows
+}
+
 export async function fetchInventory() {
   if (!supabase) return null
 
@@ -628,10 +668,13 @@ export async function importReceiveLogs(csvText, auth = {}) {
 export async function fetchDashboardAlerts() {
   if (!supabase) return { expiring: [], lowStock: [], pendingReceive: [], drugCount: null, discontinued: [] }
 
+  // receive_logs เริ่มพร้อม inventory (ไม่ขึ้นต่อกัน) — ให้ทับซ้อนกับ fetchSwapReturnDue แล้วใช้คำขอร่วม
+  const receiveLotMetaP = shareInflight('receiveLotMeta', () => fetchReceiveLotRows(RECEIVE_LOT_META_COLS)).catch(() => null)
+
   // paginate ครบทุก row — ไม่งั้นยาที่เรียงท้าย (เช่นน้ำเกลือ) หายจาก alert (Critical Rule #2)
   let data
   try {
-    data = await fetchAllInventoryRows('name, code, exp, qty, lot, location, safety_stock, type, unit, receive_status, invoice')
+    data = await shareInflight('alertInventory', () => fetchAllInventoryRows(ALERT_INV_COLS))
   } catch {
     return { expiring: [], lowStock: [], pendingReceive: [], drugCount: null, discontinued: [] }
   }
@@ -644,20 +687,12 @@ export async function fetchDashboardAlerts() {
   const receiveMetaMap = new Map() // key: `${code}|${lot}` → { date, po, supplier } ของแถวรับล่าสุด
   const dashVal = (v) => { const s = String(v ?? '').trim(); return s === '-' ? '' : s }
   try {
-    const PAGE = 1000
-    let from = 0
-    while (true) {
-      const { data: rl } = await supabase.from('receive_logs').select('drug_code, lot, receive_date, po_number, supplier_current').range(from, from + PAGE - 1)
-      if (!rl || rl.length === 0) break
-      for (const r of rl) {
-        const key = `${(r.drug_code || '').toLowerCase()}|${(r.lot || '').toLowerCase()}`
-        const cur = receiveMetaMap.get(key)
-        if (!cur || (r.receive_date && r.receive_date > cur.date)) {
-          receiveMetaMap.set(key, { date: r.receive_date, po: dashVal(r.po_number), supplier: dashVal(r.supplier_current) })
-        }
+    for (const r of (await receiveLotMetaP) || []) {
+      const key = `${(r.drug_code || '').toLowerCase()}|${(r.lot || '').toLowerCase()}`
+      const cur = receiveMetaMap.get(key)
+      if (!cur || (r.receive_date && r.receive_date > cur.date)) {
+        receiveMetaMap.set(key, { date: r.receive_date, po: dashVal(r.po_number), supplier: dashVal(r.supplier_current) })
       }
-      if (rl.length < PAGE) break
-      from += PAGE
     }
   } catch { /* ถ้าโหลด receive_logs ไม่ได้ ก็ปล่อย waitDays = null */ }
 
@@ -1223,6 +1258,29 @@ export async function seedSwapPolicies(auth = {}) {
 }
 
 // หา lot ในคลังที่ "ใกล้/พ้นกำหนดคืนบริษัท" — สำหรับ popup เด้งหน้า Dashboard ตอน login (staff/admin)
+// usageRates (= fetchUsageRates(6)) + monthlyUsage (= fetchMonthlyDispenseUsage(rateFrom, rateTo)) จาก dispense_logs รอบเดียว
+// สองช่วงซ้อนกันเกือบหมด — เดิมดึง 2 รอบ (~1.5 MB ทุก login) · ผลเท่าเดิม (RSI ความเร็ว 24/12/2569 เทียบกับฐานจริงแล้ว)
+export async function fetchSwapUsage(rateFrom, rateTo) {
+  const usageFrom = usageRatesFromDate(6)
+  const dispFrom = usageFrom < rateFrom ? usageFrom : rateFrom
+  const rows = []
+  for (let off = 0; ; off += 1000) {
+    const { data, error } = await supabase.from('dispense_logs')
+      .select('id, drug_code, drug_name, drug_unit, qty_out, dispense_date, item_type, department')
+      .gte('dispense_date', dispFrom)
+      .order('dispense_date', { ascending: true }).order('id', { ascending: true })
+      .range(off, off + 999)
+    if (error) throw error
+    rows.push(...(data || []))
+    if (!data || data.length < 1000) break
+  }
+  const dayOf = (r) => String(r.dispense_date || '').slice(0, 10)
+  return {
+    usageRates: usageRatesFromRows(rows.filter(r => dayOf(r) >= usageFrom), 6),   // avgPerDay ต่อรหัสยา (หน่วยย่อยสุด) — coverage
+    monthlyUsage: monthlyUsageFromRows(rows.filter(r => dayOf(r) >= rateFrom && dayOf(r) <= rateTo)),   // เบิกรายเดือน — เรท/เดือน
+  }
+}
+
 // รวม logic เดียวกับโมดอลใน App.jsx แต่คำนวณครบใน db.js (client ไม่ต้องโหลด drugDetails หนัก)
 // คืน [{ code, name, lot, exp, location, qty, company, returnMonths, status, deadline, daysToDeadline }]
 // เฉพาะ status = 'due' | 'overdue' (เรียง overdue ก่อน แล้วเหลือน้อยสุด)
@@ -1237,11 +1295,11 @@ export async function fetchSwapReturnDue() {
   const rateFrom = localYmd(_from6)
   const rateTo = localYmd(_lastFull)
 
-  const [policies, inv, usageRates, monthlyUsage] = await Promise.all([
+  const [policies, inv, { usageRates, monthlyUsage }, receiveLotMeta] = await Promise.all([
     fetchSwapPolicies(),
-    fetchAllInventoryRows('id, code, name, unit, lot, exp, qty, location, receive_status'),
-    fetchUsageRates(6),   // avgPerDay ต่อรหัสยา (หน่วยย่อยสุด, เม็ด) — สำหรับ coverage
-    fetchMonthlyDispenseUsage(rateFrom, rateTo),   // เบิกรายเดือน (เม็ด) ต่อรหัสยา — สำหรับเรท/เดือน
+    joinInflight('alertInventory', () => fetchAllInventoryRows('id, code, name, unit, lot, exp, qty, location, receive_status')),
+    fetchSwapUsage(rateFrom, rateTo),
+    joinInflight('receiveLotMeta', () => fetchReceiveLotRows('id, drug_code, lot, supplier_current, receive_date')),
   ])
   if (!inv || Object.keys(policies).length === 0) return []
 
@@ -1254,37 +1312,54 @@ export async function fetchSwapReturnDue() {
   const pctByLot = {}          // code|lot → % คืน (col 29) — cross-check
   const condAmByLot = {}       // code|lot → เงื่อนไขบริษัท (col 27) — finding #2: "แตกต่างกัน" → override review
   const receiveDateByLot = {}  // code|lot → วันที่คลังรับล่าสุด (ISO) — แถวเรียง receive_date DESC แถวแรกของ key = ล่าสุด
-  let offset = 0
-  const BATCH = 1000
-  while (true) {
-    const { data, error } = await supabase
-      .from('receive_logs')
-      .select('drug_code, lot, supplier_current, drug_swap_policy, swap_tier_detail, swap_return_pct, swap_condition_am, receive_date')
-      .order('receive_date', { ascending: false, nullsFirst: false })
-      .range(offset, offset + BATCH - 1)
-    if (error || !data || data.length === 0) break
-    for (const r of data) {
-      const code = (r.drug_code || '').trim()
-      if (!code) continue
-      const rKey = lotKey(code, r.lot)
-      if (!(rKey in receiveDateByLot) && r.receive_date) receiveDateByLot[rKey] = r.receive_date
-      const co = (r.supplier_current || '').trim()
-      if (!co || co === '-') continue
-      const key = rKey
-      if (!(key in supplierByLot)) {
-        supplierByLot[key] = co
-        const pol = (r.drug_swap_policy || '').trim()
-        policyTextByLot[key] = (pol && pol !== '-') ? pol : null
-        const td = (r.swap_tier_detail || '').trim()
-        tierDetailByLot[key] = (td && td !== '-') ? td : null
-        pctByLot[key] = (r.swap_return_pct || '').trim() || null
-        condAmByLot[key] = (r.swap_condition_am || '').trim() || null
-      } else if (supplierByLot[key] !== null && supplierByLot[key] !== co) {
-        supplierByLot[key] = null   // lot เดียวกันคนละบริษัท → กำกวม → ไม่ใช้
-      }
+  // 2 ขั้น (RSI ความเร็ว 24/12/2569): เดิมดึงข้อความนโยบายทุกแถว receive_logs (~1.8 MB ทุก login ทุก role)
+  // ขั้น 1 คอลัมน์เบาทุกแถว → บริษัท/วันรับ/แถวแรกของ key · ขั้น 2 ข้อความนโยบายเฉพาะแถวแรกของ lot ที่ยังมีของ
+  const firstIdByLot = {}      // code|lot → id แถวแรก (ล่าสุด) ที่มีบริษัท = แถวที่นโยบายมาจาก
+  for (const r of receiveLotMeta) {
+    const code = (r.drug_code || '').trim()
+    if (!code) continue
+    const rKey = lotKey(code, r.lot)
+    if (!(rKey in receiveDateByLot) && r.receive_date) receiveDateByLot[rKey] = r.receive_date
+    const co = (r.supplier_current || '').trim()
+    if (!co || co === '-') continue
+    const key = rKey
+    if (!(key in supplierByLot)) {
+      supplierByLot[key] = co
+      firstIdByLot[key] = r.id
+    } else if (supplierByLot[key] !== null && supplierByLot[key] !== co) {
+      supplierByLot[key] = null   // lot เดียวกันคนละบริษัท → กำกวม → ไม่ใช้
     }
-    if (data.length < BATCH) break
-    offset += BATCH
+  }
+  // lot ที่ลูปด้านล่างจะพิจารณา (ยังมีของ · ไม่ตัดออก · บริษัท unique) — เงื่อนไขเดียวกับลูปนั้น
+  const needIds = new Set()
+  for (const item of Object.values(inv).flat()) {
+    const q = parseFloat(String(item.qty).replace(/,/g, ''))
+    if (!isNaN(q) && q === 0) continue
+    if (String(item.receive_status || '').includes('ตัดออก')) continue
+    const key = lotKey((item.code || '').trim(), item.lot)
+    if (supplierByLot[key]) needIds.add(firstIdByLot[key])
+  }
+  const idToKey = {}
+  for (const [key, id] of Object.entries(firstIdByLot)) idToKey[id] = key
+  const ids = [...needIds]
+  const chunks = []
+  for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200))
+  const policyRows = (await Promise.all(chunks.map(async chunk => {
+    const { data, error } = await supabase.from('receive_logs')
+      .select('id, drug_swap_policy, swap_tier_detail, swap_return_pct, swap_condition_am')
+      .in('id', chunk)
+    if (error) throw error   // ข้อความนโยบายขาด = สถานะคืนผิด → ไม่แสดงดีกว่าแสดงผิด
+    return data || []
+  }))).flat()
+  for (const r of policyRows) {
+    const key = idToKey[r.id]
+    if (!key) continue
+    const pol = (r.drug_swap_policy || '').trim()
+    policyTextByLot[key] = (pol && pol !== '-') ? pol : null
+    const td = (r.swap_tier_detail || '').trim()
+    tierDetailByLot[key] = (td && td !== '-') ? td : null
+    pctByLot[key] = (r.swap_return_pct || '').trim() || null
+    condAmByLot[key] = (r.swap_condition_am || '').trim() || null
   }
 
   // คงเหลือรวมต่อรหัสยา (แปลงเป็นหน่วยย่อยสุด/เม็ด) — สำหรับ coverage (concept CONTEXT.md §คงอยู่ได้อีก)
@@ -2693,12 +2768,17 @@ export async function applyExcelSync(plan, auth = {}, names = {}) {
 
 // --- Usage Rates (avg qty/day per drug from dispense_logs) ---
 
+// วันเริ่มของ fetchUsageRates (วันนี้ย้อน N เดือน) — แยกออกมาให้ fetchSwapReturnDue ดึงแถวชุดเดียวใช้ร่วม
+function usageRatesFromDate(months) {
+  const from = new Date()
+  from.setMonth(from.getMonth() - months)
+  return localYmd(from)
+}
+
 export async function fetchUsageRates(months = 6) {
   if (!supabase) return {}
 
-  const from = new Date()
-  from.setMonth(from.getMonth() - months)
-  const fromStr = localYmd(from)
+  const fromStr = usageRatesFromDate(months)
 
   const PAGE = 1000
   const allRows = []
@@ -2715,7 +2795,11 @@ export async function fetchUsageRates(months = 6) {
     if (data.length < PAGE) break
     offset += PAGE
   }
+  return usageRatesFromRows(allRows, months)
+}
 
+// แถว dispense_logs (drug_code, qty_out, dispense_date, item_type, department) → { code: avgPerDay }
+function usageRatesFromRows(allRows, months) {
   // normalize ให้ตรงกับ codeKey() ใน App.jsx
   const toKey = (val) => {
     if (!val || val === '-') return ''
@@ -4476,6 +4560,11 @@ export async function fetchMonthlyDispenseUsage(fromDate, toDate, { code: onlyCo
     if (data.length < PAGE) break
     off += PAGE
   }
+  return monthlyUsageFromRows(rows)
+}
+
+// แถว dispense_logs → { [drug_code]: { name, unit, months: { 'YYYY-MM': qty } } }
+function monthlyUsageFromRows(rows) {
   const byCode = {}
   for (const r of rows) {
     const code = (r.drug_code || '').trim()
