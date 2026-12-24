@@ -24,10 +24,11 @@ import { exportToExcel } from './lib/exportExcel';
 import { unitLabel } from './lib/drugProfile';
 import { localYmd } from '../supabase/functions/_shared/usageRow.js';
 import {
-  analyzeBatch, analyzeDrug, STATUS, DEFAULT_LEAD_TIME,
+  analyzeDrug, STATUS, DEFAULT_LEAD_TIME,
   computeSafetyStock, reconcileRows, SS_MIN_MULTIPLIER,
   fmtCoverage, isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel,
 } from './lib/reorder';
+import { codeKey, buildStockInfo, runReorderAnalysis } from './lib/reorderInputs';
 
 // ────────────────────────────────────────────────────────────
 // Constants / lookup
@@ -78,28 +79,6 @@ const EXCLUDE_OPTIONS = [
 // ────────────────────────────────────────────────────────────
 // Helpers
 // ────────────────────────────────────────────────────────────
-const codeKey = (val) => {
-  if (val == null) return '';
-  let s = String(val).trim().toLowerCase();
-  if (/^[\d.]+[eE][+-]?\d+$/.test(s)) {
-    const n = parseFloat(s);
-    if (isFinite(n)) s = BigInt(Math.round(n)).toString();
-  }
-  return s.replace(/^0+(\d)/, '$1');
-};
-
-function parseExpToDate(raw) {
-  if (!raw || raw === '-') return null;
-  const s = String(raw).trim();
-  let m = s.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/);
-  if (m) return new Date(+m[1], +m[2] - 1, +(m[3] || 1));
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) { let y = +m[3]; if (y > 2400) y -= 543; return new Date(y, +m[2] - 1, +m[1]); }
-  m = s.match(/^(\d{1,2})\/(\d{4})$/);
-  if (m) { let y = +m[2]; if (y > 2400) y -= 543; return new Date(y, +m[1] - 1, 1); }
-  return null;
-}
-
 const fmtBaht = (n) => new Intl.NumberFormat('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
 const fmtNum  = (n) => new Intl.NumberFormat('th-TH').format(Math.round(n || 0));
 const todayIso = () => localYmd(new Date());
@@ -497,28 +476,7 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
   }, [purchase]);
 
   // Stock + nearest expiry per code (derived from inventory)
-  const stockInfo = useMemo(() => {
-    const out = {}; // code -> { stock, nearestExpiryDays, name, unit, type }
-    const now = new Date();
-    Object.values(inventory).forEach(items => items.forEach(item => {
-      const ck = codeKey(item.code);
-      if (!ck) return;
-      const qty = (parseFloat(String(item.qty ?? '0').replace(/,/g, '')) || 0) * parseUnitFactor(item.unit).factor; // → เม็ด
-      if (!out[ck]) out[ck] = { stock: 0, nearestExpiryDays: null, name: item.name || '', unit: item.unit || '', type: item.type || '', rawCode: item.code };
-      out[ck].stock += qty;
-      if (qty > 0) {
-        const exp = parseExpToDate(item.exp);
-        if (exp) {
-          const days = Math.floor((exp - now) / 86400000);
-          if (out[ck].nearestExpiryDays == null || days < out[ck].nearestExpiryDays) {
-            out[ck].nearestExpiryDays = days;
-          }
-        }
-      }
-      if (!out[ck].name && item.name) out[ck].name = item.name;
-    }));
-    return out;
-  }, [inventory]);
+  const stockInfo = useMemo(() => buildStockInfo(inventory), [inventory]);
 
   // Month list for selected range
   const monthsInRange = useMemo(() => listMonthYM(statsFrom, statsTo), [statsFrom, statsTo]);
@@ -530,49 +488,7 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
     try {
       const u = await fetchMonthlyDispenseUsage(statsFrom, statsTo);
       setUsage(u);
-      // Build payload again with fresh usage
-      const allCodes = new Set([...Object.keys(stockInfo), ...Object.keys(u)]);
-      // re-key receipt info ด้วย codeKey ให้ตรงกับ stockInfo (กัน sci-notation / leading zero)
-      const receiptByCk = {};
-      for (const [k, v] of Object.entries(receiptInfo)) receiptByCk[codeKey(k)] = v;
-      const arr = [];
-      for (const ck of allCodes) {
-        const info = stockInfo[ck] || {};
-        const ur = u[ck];
-        const cfg = configMap[ck] || {};
-        const rc = receiptByCk[ck] || {};
-        // stock + usage เก็บเป็นเม็ด → แปลงเป็นหน่วยซื้อล่าสุด (pack) ก่อนคำนวณ
-        // ตัวหาร = factor หน่วยซื้อล่าสุด (fallback: หน่วย inventory → pack_size → 1)
-        // ตัวคูณต้องมาจากแหล่งเดียวกับป้ายหน่วย (unit: rc.unit || info.unit ข้างล่าง) — ยาที่มีแต่บิลสนับสนุน/ยืม
-        // ได้ entry ที่ unit=null แต่ factor=1 ค่าตั้งต้น → rc.factor || … ไม่ fallback = ยอดเป็นเม็ดแต่ป้ายว่า "1000เม็ด"
-        const packFactor = (rc.unit ? rc.factor : parseUnitFactor(info.unit).factor) || parseFloat(cfg.pack_size) || 1;
-        const toPack = (qtyBase) => packFactor > 0 ? qtyBase / packFactor : qtyBase;
-        const monthlyUsage = monthsInRange
-          .filter(mm => mm !== excludedMonth)
-          .map(mm => toPack(ur?.months?.[mm] || 0));
-        arr.push({
-          code: info.rawCode || ck,
-          name: cfg.name || info.name || ur?.name || '',
-          monthlyUsage,
-          stock: toPack(info.stock || 0),
-          leadTimeDays: cfg.lead_time_days ?? (rc.leadTimeAvg > 0 ? rc.leadTimeAvg : leadDefault),
-          riskGroup: cfg.risk_group || null,   // ว่าง → null เพื่อให้ถึง default 1.5 (ดู docs/adr/0002)
-          excludeStatus: cfg.exclude_status || null,
-          pricePerUnit: rc.pricePerUnit || parseFloat(cfg.price_per_unit) || 0,
-          supplier: rc.supplier || cfg.supplier || '',
-          nearestExpiryDays: info.nearestExpiryDays,
-          unit: rc.unit || info.unit, type: info.type, _ck: ck,
-          packFactor, receiveDate: rc.receiveDate || null,
-        });
-      }
-      const out = analyzeBatch(arr);
-      // attach unit/type/packFactor/receiveDate back
-      const ckMeta = Object.fromEntries(arr.map(d => [d._ck, d]));
-      out.rows = out.rows.map(r => {
-        const m = ckMeta[codeKey(r.code)] || {};
-        return { ...r, unit: m.unit, type: m.type, nearestExpiryDays: m.nearestExpiryDays, packFactor: m.packFactor || 1, receiveDate: m.receiveDate || null };
-      });
-      out.reorderRows = out.rows.filter(r => r.orderQty > 0).length;
+      const out = runReorderAnalysis({ stockInfo, usage: u, configMap, receiptInfo, months: monthsInRange, excludedMonth, leadDefault });
       setResult(out);
       await logReorderAction('analysis_view', {
         mode: 'normal', stats_from: statsFrom, stats_to: statsTo,

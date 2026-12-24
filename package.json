@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:reorder": "node src/lib/reorder.test.js",
+    "test:reorderinputs": "node src/lib/reorderInputs.test.js",
     "test:billgroup": "node src/lib/billGroup.test.js",
     "test:unit": "node src/unitParser.test.js",
     "test:alloc": "node src/lib/lotAllocation.test.js",
