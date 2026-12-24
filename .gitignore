@@ -61,3 +61,6 @@ csv_file/
 open-setup.mjs
 .line-profile2/
 line-setup.mjs
+
+# handoff มีชื่อคน/ยอดจริง — repo public (user สั่ง 24/12/2569) · ไฟล์ที่ commit ไปแล้วยัง track อยู่
+docs/handoff-*

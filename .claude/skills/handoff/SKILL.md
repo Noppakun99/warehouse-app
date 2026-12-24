@@ -19,6 +19,8 @@ argument-hint: "session ถัดไปจะทำอะไร (ไม่ใส
 | (ไม่ใส่) | temp dir ของ OS + **พิมพ์ "บล็อกวางต่อ" ท้ายคำตอบ** | `/clear` แล้วทำต่อเครื่องเดิม |
 | `git` | `docs/handoff-<ปปปป-ดด-วว>-<หัวข้อสั้น>.md` → เพิ่มแถวในตาราง Topic ของ CLAUDE.md (อ่านเมื่อ = **เริ่มงานต่อจากเครื่องอื่น**) → commit + push | ทำต่อเครื่องอื่น / งานหลายวัน |
 
+**`docs/handoff-*` อยู่ใน `.gitignore`** (repo public · user สั่ง 24/12/2569) → โหมด `git` ต้อง grep ชื่อคน/ยอดเงินในไฟล์ก่อน ไม่มีแล้วจึง `git add -f` · มี = ถาม user
+
 ก่อน commit: `git status` ต้องมีแค่ไฟล์ handoff + CLAUDE.md · **ห้าม add** `scripts/gas*.mjs`, `scripts/.yt-*.mjs`, `.env`, ไฟล์ Excel, รูปเอกสาร
 
 ## โครงที่ต้องมีครบ (ขาดข้อไหน session ถัดไปต้องไล่ถามใหม่)
