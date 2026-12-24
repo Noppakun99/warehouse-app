@@ -2,19 +2,20 @@
 // ReportsHubApp — รายงานส่งหัวหน้า (page key head-reports · staff/admin)
 // user สั่ง 23/12/2569: รวมรายงานที่ส่งพี่โบว์บ่อยไว้หน้าเดียว — ดึงจากแอป → ดาวน์โหลดไฟล์ + คัดลอกข้อความไลน์ (user ส่งไลน์เอง)
 // ตัวเลข/ข้อความ/ชีท Excel อยู่ใน lib/headReports.js (golden test: npm run test:headreports)
+// การ์ด 5 สรุปการรับยา (user สั่ง 23/12/2569): ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน — โหลดเองเมื่อเปลี่ยนช่วง
 // ใช้หน้าที่มีปุ่ม Excel/พิมพ์อยู่แล้วแทนการทำซ้ำ: แบบรายงานส่งบัญชี (ledger·report) · โมดอลหมดอายุ (dashboard·expiry) · แจ้งซื้อแล้ว (reorder·purchase)
 // อ่านอย่างเดียว · Excel ลง audit export_excel ผ่าน exportSheetsToExcel (Rule #1)
 // ============================================================
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers, CalendarClock, TrendingDown, ShoppingCart, Copy, Check, X, FileDown, ArrowRight,
-  Loader2, AlertTriangle, Calendar, Search, Download,
+  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck,
 } from 'lucide-react';
 import BackButton from './BackButton';
 import Toast from './Toast';
 import { Stat } from './HistorySummary';
 import {
-  fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs,
+  fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs, fetchReceiveLogsRange,
 } from './lib/db';
 import { buildLedgerReport } from './lib/ledgerReport';
 import { exportSheetsToExcel } from './lib/exportExcel';
@@ -25,9 +26,13 @@ import {
   ledgerSummary, ledgerLineText, EXPIRY_WINDOWS, expirySummary, expiryLineText, rangePresets, DEPT_MODES,
   isRealDispense, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText, dispenseExcelSheets,
   DISPENSE_RULE_NOTE, purchaseWaiting, purchaseLineText, purchaseExcelSheets, LONG_WAIT_DAYS, fmtBaht, fmtInt, isoToBE,
+  fiscalYearBE, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets, RECEIVE_RULE_NOTE, TH_MONTH_FULL,
 } from './lib/headReports';
 
 const DISPENSE_SELECT = 'dispense_date,department,item_type,drug_code,drug_name,drug_type,drug_unit,price_per_unit,qty_out,lot,exp';
+// ข้อมูลรับยาในแอปเริ่ม ส.ค. 2566 → ตัวเลือกปีงบ/ปี ย้อนถึง 2566
+const RECEIVE_FIRST_BE = 2566;
+const SELECT = 'border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 rounded-xl px-3 py-2 text-base sm:text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500';
 
 function IsoDateInput({ value, onChange, className = '' }) {
   const display = iso => { if (!iso) return null; const [y, m, d] = iso.split('-'); return `${d}/${m}/${Number(y) + 543}`; };
@@ -82,6 +87,7 @@ const ICON_TONE = {
   amber: 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300',
   rose: 'bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300',
   orange: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300',
+  emerald: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300',
 };
 
 function ReportCard({ icon: Icon, tone, title, sub, className = '', children, actions }) {
@@ -127,7 +133,7 @@ const errText = (e) => e?.message || String(e || 'เกิดข้อผิด
 export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefresh, openView }) {
   const isAdmin = auth?.role === 'admin';
   const [toast, setToast] = useState(null);
-  const [exporting, setExporting] = useState(null); // 'dispense' | 'purchase' | null
+  const [exporting, setExporting] = useState(null); // 'dispense' | 'receive' | 'purchase' | null
 
   // ── การ์ด 1 / 2 / 4 โหลดพร้อมกันตอนเปิดหน้า แยก error ต่อการ์ด ──
   const [ledger, setLedger] = useState({ loading: true });
@@ -196,10 +202,36 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
   const scope = disp.range ? `${dispenseScopeText({ deptMode, depts: pickedDepts, rangeLabel: disp.range.label, from: disp.range.from, to: disp.range.to })}${drugQuery.trim() ? ` · ยาที่ตรงคำค้น "${drugQuery.trim()}"` : ''}` : '';
   const togglePick = (d) => setPickedDepts(prev => (prev.includes(d) ? prev.filter(x => x !== d) : [...prev, d]));
 
+  // ── การ์ด 5 สรุปการรับยา: เปลี่ยนช่วง = ดึงใหม่เอง (ปีงบหนึ่ง ~2,000 แถว) · loading = ผลที่มีอยู่ไม่ใช่ของช่วงนี้ ──
+  const now = new Date();
+  const curFy = fiscalYearBE(now);
+  const curYearBE = now.getFullYear() + 543;
+  const [rcvKind, setRcvKind] = useState('fy');
+  const [rcvFy, setRcvFy] = useState(curFy);
+  const [rcvYear, setRcvYear] = useState(curYearBE);
+  const [rcvMonth, setRcvMonth] = useState(now.getMonth() + 1);
+  const rcvPeriod = receivePeriod({ kind: rcvKind, fy: rcvFy, yearBE: rcvYear, month: rcvMonth });
+  const rcvKey = `${rcvPeriod.from}|${rcvPeriod.to}`;
+  const [rcv, setRcv] = useState({ key: null });
+  useEffect(() => {
+    let alive = true;
+    const [from, to] = rcvKey.split('|');
+    fetchReceiveLogsRange(from, to)
+      .then(rows => alive && setRcv({ key: rcvKey, rows }))
+      .catch(e => alive && setRcv({ key: rcvKey, error: errText(e) }));
+    return () => { alive = false; };
+  }, [rcvKey]);
+  const rcvLoading = rcv.key !== rcvKey;
+  const rsum = useMemo(() => (!rcvLoading && rcv.rows ? summarizeReceive(rcv.rows, { from: rcvPeriod.from, to: rcvPeriod.to, today }) : null),
+    [rcvLoading, rcv.rows, rcvPeriod.from, rcvPeriod.to, today]);
+  const fyOptions = Array.from({ length: curFy - RECEIVE_FIRST_BE + 1 }, (_, i) => curFy - i);
+  const yearOptions = Array.from({ length: curYearBE - RECEIVE_FIRST_BE + 1 }, (_, i) => curYearBE - i);
+
   const runExport = async (kind, sheets, fileName, details) => {
     setExporting(kind);
     try {
-      await exportSheetsToExcel(sheets, fileName, auth, { tableName: kind === 'dispense' ? 'dispense_logs' : 'purchase_request', details: { report: `head-${kind}`, ...details } });
+      const tableName = { dispense: 'dispense_logs', receive: 'receive_logs' }[kind] || 'purchase_request';
+      await exportSheetsToExcel(sheets, fileName, auth, { tableName, details: { report: `head-${kind}`, ...details } });
     } catch (e) {
       setToast({ tone: 'error', title: 'ส่งออก Excel ไม่สำเร็จ', message: errText(e) });
     } finally {
@@ -235,7 +267,7 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
           {ledger.error && <ErrorLine error={ledger.error} />}
           {ledger.summary === null && <p className="text-sm text-slate-500 dark:text-slate-400">ยังไม่มีงวดในทะเบียนคงคลัง</p>}
           {ledger.summary && (
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
               <Stat tone="amber" label="มูลค่าคงเหลือ ยา" value={fmtBaht(ledger.summary.drugValue)} unit="บาท" sub={`${fmtInt(ledger.summary.drugCodes)} รายการ`} />
               <Stat tone="amber" label="เวชภัณฑ์มิใช่ยา" value={fmtBaht(ledger.summary.nonValue)} unit="บาท" sub={`${fmtInt(ledger.summary.nonCodes)} รายการ`} />
             </div>
@@ -359,6 +391,103 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
                     </ul>
                   </div>
                 </div>
+              </div>
+            )
+          )}
+        </ReportCard>
+
+        {/* การ์ด 5 สรุปการรับยา */}
+        <ReportCard icon={PackageCheck} tone="emerald" title="สรุปการรับยา" className="lg:col-span-2"
+          sub={`เลือกปีงบ ปี หรือเดือน · แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ (ยืม · คืน · แลกเปลี่ยน) · ${RECEIVE_RULE_NOTE}`}
+          actions={<>
+            <ExcelButton busy={exporting === 'receive'} disabled={!rsum?.totals.rows}
+              onClick={() => runExport('receive', receiveExcelSheets(rsum, rcvPeriod, rcv.rows), `สรุปรับยา_${rcvPeriod.label.replace(/\s+/g, '')}_${stamp}.xlsx`, { period: rcvPeriod.label })} />
+            <CopyButton text={rsum?.totals.rows ? receiveLineText(rsum, rcvPeriod) : ''} />
+            <button type="button" onClick={() => openView('receive')} className={BTN_GO}>ประวัติรับยา <ArrowRight size={15} /></button>
+          </>}>
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="ชนิดช่วงเวลา">
+              {[['fy', 'ปีงบประมาณ'], ['year', 'ปี พ.ศ.'], ['month', 'รายเดือน']].map(([k, label]) => (
+                <button key={k} type="button" onClick={() => setRcvKind(k)} aria-pressed={rcvKind === k} className={CHIP(rcvKind === k)}>{label}</button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {rcvKind === 'fy' && (
+                <select value={rcvFy} onChange={e => setRcvFy(Number(e.target.value))} className={SELECT} aria-label="ปีงบประมาณ">
+                  {fyOptions.map(y => <option key={y} value={y}>ปีงบ {y}</option>)}
+                </select>
+              )}
+              {rcvKind === 'month' && (
+                <select value={rcvMonth} onChange={e => setRcvMonth(Number(e.target.value))} className={SELECT} aria-label="เดือน">
+                  {TH_MONTH_FULL.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+                </select>
+              )}
+              {rcvKind !== 'fy' && (
+                <select value={rcvYear} onChange={e => setRcvYear(Number(e.target.value))} className={SELECT} aria-label="ปี พ.ศ.">
+                  {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+                </select>
+              )}
+              <span className="text-xs text-slate-500 dark:text-slate-400">{isoToBE(rcvPeriod.from)} – {isoToBE(rcvPeriod.to)}</span>
+            </div>
+          </div>
+
+          {rcvLoading && <Loading />}
+          {!rcvLoading && rcv.error && <ErrorLine error={rcv.error} />}
+          {rsum && (
+            rsum.totals.rows === 0 ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">ไม่มีการรับยาใน{rcvPeriod.label}</p>
+            ) : (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-500 dark:text-slate-400 break-words">
+                  รวม {fmtBaht(rsum.totals.value)} บาท · {fmtInt(rsum.totals.codes)} รายการ · {fmtInt(rsum.totals.bills)} บิล{rsum.totals.to ? ` · ข้อมูลรับถึง ${isoToBE(rsum.totals.to)}` : ''}
+                  {rsum.totals.noPriceRows ? ` · ไม่มีราคา ${fmtInt(rsum.totals.noPriceRows)} แถว (มูลค่า 0)` : ''}
+                </p>
+                {/* มือถือ 1 คอลัมน์ — มูลค่าหลักสิบล้านใน 2 คอลัมน์ขึ้นบรรทัดกลางตัวเลข */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+                  {rsum.groups.map(g => (
+                    <Stat key={g.key} tone="amber" label={g.note ? `${g.label} (${g.note})` : g.label} value={fmtBaht(g.value)} unit="บาท"
+                      sub={`${fmtInt(g.codes)} รายการ · ${fmtInt(g.bills)} บิล`} />
+                  ))}
+                </div>
+                {rsum.months.length > 1 && (
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">แยกรายเดือน (บาท)</p>
+                    <ul className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                      {rsum.months.map(mo => (
+                        <ListRow key={mo.ym} name={mo.label}
+                          meta={rsum.groups.filter(g => mo.byGroup[g.key]).map(g => `${g.label} ${fmtBaht(mo.byGroup[g.key])}`).join(' · ') || 'ไม่มีรับ'}
+                          right={<p className="font-semibold">{fmtBaht(mo.total)}</p>} />
+                      ))}
+                    </ul>
+                    <div className="hidden md:block mt-2 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                      <table className="w-full text-sm tabular-nums">
+                        <thead className="bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700">
+                          <tr className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                            <th className="text-left px-4 py-2.5">เดือน</th>
+                            {rsum.groups.map(g => <th key={g.key} className="text-right px-4 py-2.5">{g.label}</th>)}
+                            <th className="text-right px-4 py-2.5">รวม</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                          {rsum.months.map(mo => (
+                            <tr key={mo.ym} className="hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                              <td className="px-4 py-2 font-medium whitespace-nowrap">{mo.label}</td>
+                              {rsum.groups.map(g => <td key={g.key} className={`px-4 py-2 text-right ${mo.byGroup[g.key] ? '' : 'text-slate-300 dark:text-slate-600'}`}>{mo.byGroup[g.key] ? fmtBaht(mo.byGroup[g.key]) : '-'}</td>)}
+                              <td className="px-4 py-2 text-right font-semibold">{fmtBaht(mo.total)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100">
+                          <tr>
+                            <td className="px-4 py-2">รวม</td>
+                            {rsum.groups.map(g => <td key={g.key} className="px-4 py-2 text-right">{fmtBaht(g.value)}</td>)}
+                            <td className="px-4 py-2 text-right">{fmtBaht(rsum.totals.value)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
             )
           )}

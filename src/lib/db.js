@@ -3693,6 +3693,15 @@ export async function fetchPurchaseArrivals(code, since) {
   return data || []
 }
 
+// รายงานส่งหัวหน้า การ์ดสรุปการรับยา — แถวรับในช่วงวันที่ (กรองร่างสแกนบิล AI + แยกประเภทใน headReports.js)
+export async function fetchReceiveLogsRange(isoFrom, isoTo) {
+  if (!supabase || !isoFrom || !isoTo) return []
+  return _pagedSelect(() => supabase.from('receive_logs')
+    .select('id, receive_date, purchase_type, receive_status, bill_number, supplier_current, drug_code, drug_name, drug_type, drug_unit, lot, exp, qty_received, price_per_unit, total_price_vat')
+    .gte('receive_date', isoFrom).lte('receive_date', isoTo)
+    .order('receive_date').order('id'))
+}
+
 // กางแถวยาเข้าใหม่ (FormularyModal): ประวัติเบิกตั้งแต่รับครั้งแรก — qty_after = เหลือหลังเบิกราย lot ตามชีทเบิก
 export async function fetchNewDrugDispense(code, since) {
   if (!supabase || !code) return []

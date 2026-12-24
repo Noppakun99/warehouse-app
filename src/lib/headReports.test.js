@@ -3,7 +3,7 @@ import {
   ledgerSummary, ledgerLineText, expirySummary, expiryLineText, fiscalYearBE, fiscalRange, rangePresets,
   isRealDispense, isCommunityDept, filterDispense, summarizeDispense, dispenseScopeText, dispenseLineText,
   dispenseExcelSheets, dispensePrice, dispenseUnit, purchaseWaiting, purchaseLineText, purchaseExcelSheets,
-  isoToBE, DEPT_MODES,
+  isoToBE, DEPT_MODES, receiveGroupOf, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets,
 } from './headReports.js';
 import { buildLedgerReport } from './ledgerReport.js';
 
@@ -144,6 +144,56 @@ eq('purchase line text', purchaseLineText(pw, '2026-12-23').split('\n'), [
 ]);
 eq('purchase excel: ตารางท้าย = waiting', purchaseExcelSheets(pw, '2026-12-23')[0].rows.slice(6).map(r => r[1]), ['A1', 'B1']);
 eq('isoToBE ว่าง', [isoToBE(''), isoToBE('2026-01-02')], ['-', '02/01/2569']);
+
+// ── การ์ด 5 สรุปการรับยา ──
+eq('receive group: 3 ประเภทหลัก + อื่นๆ', ['การซื้อ', 'การสนับสนุน', 'การบริจาค', 'การยืม', 'การคืน', 'แลกเปลี่ยนยาหมดอายุ', '', null].map(receiveGroupOf),
+  ['buy', 'support', 'donate', 'other', 'other', 'other', 'other', 'other']);
+eq('period ปีงบ', receivePeriod({ kind: 'fy', fy: 2570 }), { from: '2026-10-01', to: '2027-09-30', label: 'ปีงบ 2570' });
+eq('period ปี พ.ศ.', receivePeriod({ kind: 'year', yearBE: 2569 }), { from: '2026-01-01', to: '2026-12-31', label: 'ปี 2569' });
+eq('period เดือน ก.พ. ปีอธิกสุรทิน', receivePeriod({ kind: 'month', yearBE: 2571, month: 2 }), { from: '2028-02-01', to: '2028-02-29', label: 'กุมภาพันธ์ 2571' });
+eq('period เดือน ธ.ค.', receivePeriod({ kind: 'month', yearBE: 2569, month: 12 }).to, '2026-12-31');
+
+const rv = [
+  { id: 1, receive_date: '2026-10-05', purchase_type: 'การซื้อ', bill_number: 'B1', supplier_current: 'บริษัท ก', drug_code: 'A1', drug_name: 'ยา ก', drug_unit: '100เม็ด', qty_received: 2, price_per_unit: 150, total_price_vat: 300 },
+  { id: 2, receive_date: '2026-10-05', purchase_type: 'การซื้อ', bill_number: 'B1', supplier_current: 'บริษัท ก', drug_code: 'A2', drug_name: 'ยา ข', drug_unit: 'ขวด', qty_received: 10, price_per_unit: 20, total_price_vat: 200 },
+  // เลขบิลซ้ำแต่คนละบริษัท = คนละบิล (Rule #19)
+  { id: 3, receive_date: '2026-11-02', purchase_type: 'การซื้อ', bill_number: 'B1', supplier_current: 'บริษัท ข', drug_code: 'A1', drug_name: 'ยา ก', drug_unit: '100เม็ด', qty_received: 1, price_per_unit: 150, total_price_vat: 150 },
+  { id: 4, receive_date: '2026-11-10', purchase_type: 'การสนับสนุน', bill_number: 'S1', supplier_current: 'หน่วยงาน ค', drug_code: 'A3', drug_name: 'ยา ค', drug_unit: 'กล่อง', qty_received: 5, price_per_unit: 40, total_price_vat: 200 },
+  // บริจาค total_price_vat = 0 แต่มีราคา → มูลค่ายังนับ
+  { id: 5, receive_date: '2026-11-11', purchase_type: 'การบริจาค', bill_number: 'D1', supplier_current: 'บริษัท ง', drug_code: 'A4', drug_name: 'ยา ง', drug_unit: 'vial', qty_received: 3, price_per_unit: 30, total_price_vat: 0 },
+  { id: 6, receive_date: '2026-11-12', purchase_type: 'การยืม', bill_number: 'L1', supplier_current: 'รพ.จ', drug_code: 'A2', drug_name: 'ยา ข', drug_unit: 'ขวด', qty_received: 4, price_per_unit: 0, total_price_vat: 0 },
+  // ร่างสแกนบิล AI ไม่นับ
+  { id: 7, receive_date: '2026-11-12', purchase_type: 'การซื้อ', receive_status: 'สแกนบิล AI', bill_number: 'X', supplier_current: 'บริษัท ก', drug_code: 'A1', drug_name: 'ยา ก', drug_unit: '100เม็ด', qty_received: 99, price_per_unit: 150 },
+];
+const rp = receivePeriod({ kind: 'fy', fy: 2570 });
+const rs = summarizeReceive(rv, { ...rp, today: '2026-12-23' });
+eq('receive groups มูลค่า/รายการ/บิล', rs.groups.map(g => [g.key, g.value, g.codes, g.bills, g.rows]),
+  [['buy', 650, 2, 2, 3], ['support', 200, 1, 1, 1], ['donate', 90, 1, 1, 1], ['other', 0, 1, 1, 1]]);
+eq('receive totals (ไม่นับร่าง AI)', rs.totals, { value: 940, rows: 6, codes: 4, bills: 5, noPriceRows: 1, from: '2026-10-05', to: '2026-11-12' });
+eq('receive months ปีงบปัจจุบัน ตัดที่เดือนนี้', rs.months.map(m => [m.label, m.total]), [['ต.ค. 69', 500], ['พ.ย. 69', 440], ['ธ.ค. 69', 0]]);
+eq('receive month byGroup', rs.months[1].byGroup, { buy: 150, support: 200, donate: 90, other: 0 });
+eq('receive drugs เรียงประเภท → มูลค่า', rs.drugs.map(d => [d.group, d.code, d.qty, d.value]),
+  [['buy', 'A1', 3, 450], ['buy', 'A2', 10, 200], ['support', 'A3', 5, 200], ['donate', 'A4', 3, 90], ['other', 'A2', 4, 0]]);
+eq('receive line text', receiveLineText(rs, rp).split('\n'), [
+  'สรุปการรับยา ปีงบ 2570 (01/10/2569 – 30/09/2570)',
+  'รวม 940.00 บาท · 4 รายการ · 5 บิล',
+  '- ซื้อ 650.00 บาท (2 รายการ · 2 บิล)',
+  '- สนับสนุน 200.00 บาท (1 รายการ · 1 บิล)',
+  '- บริจาค 90.00 บาท (1 รายการ · 1 บิล)',
+  '- อื่นๆ (ยืม · คืน · แลกเปลี่ยน) 0.00 บาท (1 รายการ · 1 บิล)',
+  'ข้อมูลรับถึง 12/11/2569',
+  '',
+  'แยกรายเดือน (บาท)',
+  '- ต.ค. 69 ซื้อ 500.00 · รวม 500.00',
+  '- พ.ย. 69 ซื้อ 150.00 · สนับสนุน 200.00 · บริจาค 90.00 · รวม 440.00',
+  '- ธ.ค. 69 ไม่มีรับ',
+]);
+const rx = receiveExcelSheets(rs, rp, rv);
+eq('receive excel ชีท', rx.map(s => s.name), ['สรุปตามประเภท', 'รายยา', 'รายการรับ']);
+eq('receive excel แถวรวมรายเดือน = ยอดรวม', rx[0].rows[rx[0].rows.length - 1], ['รวม', 650, 200, 90, 0, 940]);
+eq('receive excel รายการรับไม่มีร่าง AI', rx[2].rows.length - 1, 6);
+const rm = summarizeReceive(rv.filter(r => r.receive_date < '2026-11-01'), { ...receivePeriod({ kind: 'month', yearBE: 2569, month: 10 }), today: '2026-12-23' });
+eq('receive เดือนเดียว ไม่มีตารางรายเดือนในข้อความ', receiveLineText(rm, receivePeriod({ kind: 'month', yearBE: 2569, month: 10 })).includes('แยกรายเดือน'), false);
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 process.exit(fail ? 1 : 0);
