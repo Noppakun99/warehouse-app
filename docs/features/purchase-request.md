@@ -22,6 +22,12 @@ receive_logs (การซื้อ, วันรับ ≥ วันที่�
 | Dashboard (14/11/2569) | `summarizePurchaseStatus` (pure — นับแบบเดียวกับแท็บ: รอของ 1 แถวต่อรหัส · ไฟล์ยังไม่ย้าย = ใบ Excel "รอ" ที่บิลเข้าแล้ว) → คิวงาน 2 แถว `purchaseNotMoved` (ส้ม · งานคลัง) + `purchaseWaiting` (เทา informational · ไม่นับเรื่องค้าง) · การ์ด "แจ้งซื้อแล้ว รอของ" ในภาพรวม (ทุก role) · ป้าย "แจ้งซื้อแล้ว x วัน" ใน Top 5 + โมดอลยาหมดสต็อก · โมดอล `PurchaseQueueModal` มีช่องค้น · **ผู้เบิกไม่เห็นหมายเหตุ** (AppRoot ล้าง `note` ก่อนส่ง) และไม่มีปุ่มไปหน้าคลัง |
 | กางบิลที่รับเข้า (14/11/2569) | โมดอล "ของมาแล้วแต่ไฟล์ยังไม่ย้าย" กด > ที่แถว → `fetchPurchaseArrivals(code, since)` (db.js — บิลซื้อใน `receive_logs` ตั้งแต่วันที่แจ้ง = เงื่อนไขเดียวกับ `arrivedOn`) โหลดตอนกาง แสดง วันรับ · บิล · PO · lot · จำนวน · มูลค่า · สถานะตรวจรับ · เฉพาะ key `purchaseNotMoved` |
 
+## การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (หน้ารายงานส่งหัวหน้า)
+
+อ่านอย่างเดียว · `summarizePurchaseProposal(rows, purchase, today, { configMap, poCards, receipts, pendingInspect })` ใน [headReports.js](../../src/lib/headReports.js) · ตัวโหลด `loadProposal` ใน [ReportsHubApp.jsx](../../src/ReportsHubApp.jsx) ดึงเพิ่ม `fetchPoOverview` (soft-fail) · `fetchPurchaseReceiptsByCodes` (บิลซื้อเฉพาะรหัสที่อาจเสนอ — ไม่ใส่ใน `fetchPurchaseRequests` ที่โหลดตอน login) · `pendingInspectByCode(fetchInventory())`
+- เพดานพื้นที่: ชีท `ขนาดลัง` → `npm run import:reorder` (dry-run แสดงรหัสที่เพดานเปลี่ยน · `--commit` เขียน `space_*` ทุกรหัส รหัสที่ไม่อยู่ชีท = null) · Import Master ในหน้าวิเคราะห์สั่งซื้อไม่แตะ 3 คอลัมน์นี้
+- เหตุผลการตัดสินใจ + ตัวเลขจริงรอบแรก → [ADR-0030 Amendment 24/12/2569 รอบ 2](../adr/0030-purchase-request-from-excel-report.md)
+
 ## กฎอ่านไฟล์
 
 - ชีทหลัก: หาแถวหัวที่มี `วันที่แจ้งสั่ง` + `รหัสHosxp` แล้ว **ตรวจตำแหน่งคอลัมน์** (B วันที่ · E รหัส · G ชื่อ · H หน่วย · R เหตุผล · X หมายเหตุ นับจากช่องติ๊ก A) — มีคนแทรกคอลัมน์ = หยุด ไม่อ่านผิดช่องเงียบ

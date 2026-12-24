@@ -29,6 +29,7 @@ import {
   fmtCoverage, isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel,
 } from './lib/reorder';
 import { codeKey, buildStockInfo, runReorderAnalysis } from './lib/reorderInputs';
+import { rowToReorderConfig } from './lib/reorderSheet';
 
 // ────────────────────────────────────────────────────────────
 // Constants / lookup
@@ -162,15 +163,17 @@ function StatusChip({ status, count, active, onClick }) {
 // MasterEditModal — แก้ Master ของยา 1 ตัว
 // ────────────────────────────────────────────────────────────
 function MasterEditModal({ open, drug, onClose, onSave }) {
-  const [form, setForm] = useState({ supplier: '', risk_group: 'Normal', lead_time_days: 15, price_per_unit: 0, exclude_status: '', pack_size: 1, notes: '' });
+  // lead_time_days '' = ไม่ตั้งเอง → บันทึก null ให้แอปใช้เฉลี่ยจากบิลซื้อ (เดิมเติม 15 แล้วค่านั้นชนะบิล)
+  // risk_group '' = ไม่ระบุ VEN → บันทึก null (Rule #13 · ห้ามเติม Normal)
+  const [form, setForm] = useState({ supplier: '', risk_group: '', lead_time_days: '', price_per_unit: 0, exclude_status: '', pack_size: 1, notes: '' });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!drug) return;
     setForm({
       supplier: drug.supplier ?? '',
-      risk_group: drug.risk_group ?? 'Normal',
-      lead_time_days: drug.lead_time_days ?? 15,
+      risk_group: drug.risk_group ?? '',
+      lead_time_days: drug.lead_time_days ?? '',
       price_per_unit: drug.price_per_unit ?? 0,
       exclude_status: drug.exclude_status ?? '',
       pack_size: drug.pack_size ?? 1,
@@ -182,7 +185,8 @@ function MasterEditModal({ open, drug, onClose, onSave }) {
   const submit = async () => {
     setSaving(true);
     try {
-      await onSave({ code: drug.code, name: drug.name, ...form, exclude_status: form.exclude_status || null });
+      const lt = form.lead_time_days === '' ? null : parseFloat(form.lead_time_days);
+      await onSave({ code: drug.code, name: drug.name, ...form, lead_time_days: Number.isFinite(lt) ? lt : null, risk_group: form.risk_group || null, exclude_status: form.exclude_status || null, notes: form.notes || null });
       onClose();
     } finally { setSaving(false); }
   };
@@ -206,12 +210,15 @@ function MasterEditModal({ open, drug, onClose, onSave }) {
             <Field label="Risk Group">
               <select value={form.risk_group} onChange={(e) => setForm(f => ({...f, risk_group: e.target.value}))}
                 className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 bg-white dark:bg-slate-900">
+                <option value="">ไม่ระบุ ({multLabel(1.5)})</option>
                 {RISK_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </Field>
             <Field label="Lead Time (วัน)">
-              <input type="number" min="0" step="0.5" value={form.lead_time_days} onChange={(e) => setForm(f => ({...f, lead_time_days: parseFloat(e.target.value) || 0}))}
+              <input type="number" min="0" step="0.5" value={form.lead_time_days} onChange={(e) => setForm(f => ({...f, lead_time_days: e.target.value}))}
+                placeholder={drug.lead_time_auto != null ? `อัตโนมัติ ${drug.lead_time_auto} วัน` : 'อัตโนมัติจากบิล'}
                 className="w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2"/>
+              <span className="text-xs text-slate-500 dark:text-slate-400 mt-1 block">ว่าง = เฉลี่ยจากบิลซื้อ</span>
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -277,33 +284,8 @@ function ImportMasterModal({ open, onClose, onImported, auth }) {
       const headerRow = grid.findIndex(row =>
         row.some(c => { const s = String(c).trim(); return s === 'รหัส' || s.toLowerCase() === 'code'; }));
       const arr = XLSX.utils.sheet_to_json(ws, { defval: '', range: headerRow >= 0 ? headerRow : 0 });
-      const parsed = arr.map(r => {
-        const code = String(r['รหัส'] ?? r['code'] ?? r['Code'] ?? '').trim();
-        if (!code) return null;
-        // รับได้ทั้ง risk_group เดิม (Normal/Essential/Critical) และ VEN (V/E/N) → map เป็น enum
-        // VEN ว่าง/ไม่ระบุ → null (ไม่ใช่ Normal) เพื่อให้ analyzeDrug fallback เป็น 1.5 ตาม ADR-0002
-        const risk = String(r['VEN'] ?? r['ven'] ?? r['กลุ่ม VEN'] ?? r['risk'] ?? r['risk_group'] ?? r['Risk'] ?? '').trim();
-        const VEN_MAP = { V: 'Critical', E: 'Essential', N: 'Normal' };
-        const riskNorm = VEN_MAP[risk.toUpperCase()] ?? (['Normal','Essential','Critical'].includes(risk) ? risk : null);
-        return {
-          code,
-          name: String(r['รายการยา'] ?? r['ชื่อยา'] ?? r['name'] ?? r['Name'] ?? '').trim() || null,
-          supplier: String(r['บริษัทล่าสุด'] ?? r['บริษัท'] ?? r['supplier'] ?? r['Supplier'] ?? '').trim() || null,
-          risk_group: riskNorm,
-          lead_time_days: parseFloat(r['lead_time'] ?? r['lead_time_days'] ?? r['LT'] ?? 15) || 15,
-          price_per_unit: parseFloat(r['ราคา'] ?? r['price'] ?? r['price_per_unit'] ?? 0) || 0,
-          exclude_status: (() => {
-            // CSV จริงมี emoji นำหน้า (เช่น "✂️ ตัดออก" / "📋 สั่งเมื่อขอ") → strip ก่อนเทียบด้วย includes
-            const v = String(r['exclude_status'] ?? r['ตัดออกจากบัญชี ,สั่งเมื่อขอ'] ?? r['สถานะ'] ?? '')
-              .replace(/[^฀-๿a-zA-Z]/g, '');
-            if (v.includes('ตัดออก')) return STATUS.EXCLUDED;
-            if (v.includes('สั่งเมื่อขอ')) return STATUS.ON_DEMAND;
-            return null;
-          })(),
-          pack_size: parseFloat(r['pack_size'] ?? r['pack'] ?? 1) || 1,
-          notes: String(r['notes'] ?? r['หมายเหตุ'] ?? '').trim() || null,
-        };
-      }).filter(Boolean);
+      // กฎเดียวกับ CLI import-reorder (reorderSheet.js) — เดิมก๊อปไว้ที่นี่แล้วดริฟต์ (LT 15 ทับทุกรหัส)
+      const parsed = arr.map(rowToReorderConfig).filter(Boolean);
       if (parsed.length === 0) throw new Error('ไม่พบรายการ — ต้องมีคอลัมน์ "รหัส" หรือ "code"');
       setRows(parsed);
     } catch (e) { setError(e.message || 'อ่านไฟล์ไม่ได้'); }
@@ -349,7 +331,7 @@ function ImportMasterModal({ open, onClose, onImported, auth }) {
                       <td className="px-2 py-1 font-mono">{r.code}</td>
                       <td className="px-2 py-1 truncate max-w-[160px]">{r.name || '—'}</td>
                       <td className="px-2 py-1">{r.supplier || '—'}</td>
-                      <td className="px-2 py-1 text-right">{r.lead_time_days}</td>
+                      <td className="px-2 py-1 text-right">{r.lead_time_days ?? 'บิล'}</td>
                       <td className="px-2 py-1 text-right">{fmtBaht(r.price_per_unit)}</td>
                     </tr>
                   ))}
@@ -513,6 +495,24 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
 
   const clearToast = useCallback(() => setToast(null), []);
 
+  // เปิดแก้ Master จากแถววิเคราะห์ — ต้องเติมค่าที่เก็บจริงใน drug_reorder_config
+  // แถววิเคราะห์ไม่มี exclude_status/pack_size/notes และ VEN ว่างเป็น null → เดิมกดบันทึกแล้วสถานะตัดออก/สั่งเมื่อขอหาย · VEN ว่างกลายเป็น Normal
+  const openMasterEdit = useCallback((row) => {
+    const c = configMap[codeKey(row.code)];
+    if (!c) { setEditingDrug(row); return; }
+    setEditingDrug({
+      ...row,
+      code: c.code,   // upsert onConflict 'code' — ใช้รหัสตามที่เก็บ กันเกิดแถวซ้ำต่างตัวพิมพ์/0 นำหน้า
+      supplier: c.supplier ?? row.supplier,
+      price_per_unit: c.price_per_unit ?? row.price_per_unit,
+      risk_group: c.risk_group ?? null,
+      lead_time_days: c.lead_time_days ?? null,
+      exclude_status: c.exclude_status ?? null,
+      pack_size: c.pack_size ?? 1,
+      notes: c.notes ?? null,
+    });
+  }, [configMap]);
+
   const onMasterSaved = useCallback(async (config) => {
     await upsertDrugReorderConfig(config, auth);
     setConfigMap(prev => ({ ...prev, [codeKey(config.code)]: { ...config } }));
@@ -619,7 +619,7 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
                 <AnalysisTab
                   rows={filteredRows}
                   pendingMap={pendingMap}
-                  onEdit={setEditingDrug} auth={auth}
+                  onEdit={openMasterEdit} auth={auth}
                   months={monthsInRange.filter(mm => mm !== excludedMonth)}
                 />
               )}
@@ -1171,7 +1171,7 @@ function AnalysisTab({ rows, pendingMap = {}, onEdit, auth, months }) {
             </tr>
           </thead>
           <tbody>
-            {sorted.map((r, i) => <AnalysisRow key={r.code + i} r={r} visibleCols={visibleCols} pending={pendingMap[codeKey(r.code)]} onOpen={() => setDetailRow(r)} onEdit={() => onEdit({ code: r.code, name: r.name, supplier: r.supplier, risk_group: r.riskGroup, lead_time_days: r.leadTimeDays, price_per_unit: r.pricePerUnit })}/>)}
+            {sorted.map((r, i) => <AnalysisRow key={r.code + i} r={r} visibleCols={visibleCols} pending={pendingMap[codeKey(r.code)]} onOpen={() => setDetailRow(r)} onEdit={() => onEdit({ code: r.code, name: r.name, supplier: r.supplier, risk_group: r.riskGroup, lead_time_days: r.leadTimeSource === 'manual' ? r.leadTimeDays : null, lead_time_auto: r.leadTimeSource === 'manual' ? null : r.leadTimeDays, price_per_unit: r.pricePerUnit })}/>)}
           </tbody>
           {/* ยอดรวมท้ายตาราง — sticky ล่าง รวมเฉพาะแถวที่แสดง (Rule #6) */}
           <tfoot className="sticky bottom-0 z-20">
@@ -1198,7 +1198,7 @@ function AnalysisTab({ rows, pendingMap = {}, onEdit, auth, months }) {
 
       {/* Mobile cards */}
       <div className="md:hidden space-y-2">
-        {sorted.map((r, i) => <AnalysisCard key={r.code + i} r={r} pending={pendingMap[codeKey(r.code)]} onOpen={() => setDetailRow(r)} onEdit={() => onEdit({ code: r.code, name: r.name, supplier: r.supplier, risk_group: r.riskGroup, lead_time_days: r.leadTimeDays, price_per_unit: r.pricePerUnit })}/>)}
+        {sorted.map((r, i) => <AnalysisCard key={r.code + i} r={r} pending={pendingMap[codeKey(r.code)]} onOpen={() => setDetailRow(r)} onEdit={() => onEdit({ code: r.code, name: r.name, supplier: r.supplier, risk_group: r.riskGroup, lead_time_days: r.leadTimeSource === 'manual' ? r.leadTimeDays : null, lead_time_auto: r.leadTimeSource === 'manual' ? null : r.leadTimeDays, price_per_unit: r.pricePerUnit })}/>)}
       </div>
 
       <DrugDetailPanel r={detailRow} months={months} onClose={() => setDetailRow(null)}/>

@@ -12,7 +12,8 @@
 // ข้อความไลน์: ไม่มี "เรียน…/ขอบคุณ…" · จำนวนผ่าน qtyWithUnit · ไม่ใส่ " ครอบค่า (memory line-message-polite)
 import { reportHeader, NON_DRUG_TYPE, EXCLUDED_ITEM_TYPES, EXCLUDED_DRUG_TYPE } from './ledgerReport.js'
 import { NON_DISTRIBUTION_DEPTS, deptGroupOf } from './dmsicReport.js'
-import { summarizePurchaseStatus, todayIso } from './purchaseReportSheet.js'
+import { summarizePurchaseStatus, requestState, todayIso, PR_STATUS } from './purchaseReportSheet.js'
+import { normalizePo, inspectState } from './purchaseOrder.js'
 import { qtyWithUnit } from './drugProfile.js'
 import { STATUS, NEAR_EXPIRY_DAYS } from './reorder.js'
 import { codeKey } from './reorderInputs.js'
@@ -656,7 +657,8 @@ export function stockMonthsExcelSheets(s) {
 
 // ── การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (user สั่ง 24/12/2569 แบบ ข) ─────────────────
 // แถวเข้า = runReorderAnalysis(...).rows (reorderInputs.js · ตัวเดียวกับหน้าวิเคราะห์สั่งซื้อ — Rule #13 · user เลือกเกณฑ์นี้ 24/12/2569)
-// เสนอ = หมดสต็อค / สั่งเพิ่ม ใกล้หมดอายุ / สั่งเพิ่ม · รหัสที่แจ้งซื้อแล้วยังรอของ (ตัวเดียวกับการ์ด 4) แยกไว้ ไม่เสนอซ้ำ
+// เสนอ = หมดสต็อค / สั่งเพิ่ม ใกล้หมดอายุ / สั่งเพิ่ม · รหัสที่แจ้งซื้อแล้วยังรอของ (ตัวเดียวกับการ์ด 4) หรือมี PO ค้าง แยกไว้ ไม่เสนอซ้ำ
+// เทียบรอบก่อน + PO + เพดานพื้นที่ (user สั่ง 24/12/2569 รอบ 2 — "ดึงข้อมูลที่ต้องสั่งซื้อเพิ่มให้ตรงที่สุด")
 // อ่านอย่างเดียว — ตัวจริงยังเป็นไฟล์รายงานการซื้อยา (ADR-0030 amendment 24/12/2569)
 export const PROPOSAL_STATUSES = [STATUS.OUT_OF_STOCK, STATUS.NEAR_EXPIRY, STATUS.REORDER]
 export const PROPOSAL_WHY = {
@@ -664,46 +666,185 @@ export const PROPOSAL_WHY = {
   [STATUS.NEAR_EXPIRY]: `สั่งเพิ่ม ใกล้หมดอายุ (lot ใกล้สุด ≤ ${NEAR_EXPIRY_DAYS} วัน)`,
   [STATUS.REORDER]: 'สั่งเพิ่ม (คงเหลือ ≤ จุดสั่งซื้อ)',
 }
+// เผื่อวันของจุดสั่งตามเพดานพื้นที่ = CEIL_BUFFER ใน pr.py
+export const SPACE_TRIGGER_BUFFER = 15
 export const PROPOSAL_EXPLAIN = [
   'เกณฑ์เดียวกับหน้าวิเคราะห์สั่งซื้อในแอป: เรท = เฉลี่ยยอดเบิกรายเดือนช่วงที่ระบุ (เดือนที่ปิดงวดแล้ว) · Avg/วัน = Avg/เดือน ÷ 30.4',
   'Safety Stock = Avg/วัน × 30 × 2 · จุดสั่งซื้อ (ROP) = Safety Stock + Avg/วัน × (Lead Time + 7 วันรอบแจ้งซื้อ)',
-  `เสนอเมื่อ หมดสต็อค · คงเหลือ ≤ จุดสั่งซื้อ · lot ใกล้สุดหมดอายุภายใน ${NEAR_EXPIRY_DAYS} วัน — ไม่รวมยาตัดออก/สั่งเมื่อขอ และยาที่แจ้งซื้อแล้วยังรอของ`,
+  `เสนอเมื่อ หมดสต็อค · คงเหลือ ≤ จุดสั่งซื้อ · lot ใกล้สุดหมดอายุภายใน ${NEAR_EXPIRY_DAYS} วัน — ไม่รวมยาตัดออก/สั่งเมื่อขอ`,
+  'คงเหลือรวมของที่มาแล้วแต่ยังรอตรวจรับ (ของอยู่ในคลังแล้ว) — คงเหลือรวมแล้วยังต่ำกว่าเกณฑ์จึงเสนอเพิ่ม',
   'จำนวนแนะนำ = MIN(Max×3, MAX(Max×2, ROP)) − คงเหลือ (หน่วยซื้อล่าสุด) · มูลค่า = จำนวนแนะนำ × ราคาซื้อล่าสุด',
+  `ยาที่มีเพดานพื้นที่เก็บ (ชีทขนาดลัง · สูตรเดียวกับรายงานแจ้งการสั่งซื้อยา): เพดาน = MIN(พื้นที่, Avg/เดือน × 2) · สั่งเมื่อคงเหลือ ≤ Avg/วัน × (Lead Time + 7 + ${SPACE_TRIGGER_BUFFER}) · จำนวน = เพดาน − (คงเหลือ − Avg/วัน × Lead Time) ปัดลงเต็มลัง และคงเหลือ + ที่สั่ง ≤ พื้นที่`,
+  'ไม่เสนอซ้ำ: แจ้งซื้อแล้วยังไม่มาส่ง หรือมี PO ที่ยาตัวนี้ยังไม่มา (PO จากระบบติดตามการสั่งซื้อ จับชื่อยาที่จัดซื้อพิมพ์กับยาในคลัง)',
+  'รอบก่อน = ใบแจ้งซื้อล่าสุดของรหัส: จำนวนที่ขอ เทียบของที่มาส่งจริงหลังวันแจ้ง + สถานะ PO ของบิลนั้น',
   'ด่วน = หมดสต็อค หรือคงอยู่ได้อีก (คงเหลือ ÷ Avg/วัน) ไม่เกิน Lead Time',
 ]
-export const PROPOSAL_NOT_INCLUDED = 'ยังไม่รวมกฎที่อยู่นอกแอป: เพดานพื้นที่เก็บ 24 รายการ · ยาสนับสนุนรหัสคู่ · PO ค้าง/หมายเหตุหัวหน้า · ด่วนเพราะหน่วยงานเบิกแล้วได้ไม่ครบ — จึงอาจต่างจากรายงานแจ้งการสั่งซื้อยาบางรายการ'
+export const PROPOSAL_NOT_INCLUDED = 'ยังไม่รวมกฎที่อยู่นอกแอป: ยาสนับสนุนรหัสคู่ · หมายเหตุหัวหน้า · ด่วนเพราะหน่วยงานเบิกแล้วได้ไม่ครบ · เรทแอปใช้ 4 เดือน (รายงานใช้ 3 เดือน) — จึงอาจต่างจากรายงานแจ้งการสั่งซื้อยาบางรายการ'
 
 const PROPOSAL_ORDER = Object.fromEntries(PROPOSAL_STATUSES.map((s, i) => [s, i]))
+const ORDER_SET = new Set(PROPOSAL_STATUSES)
 
-export function summarizePurchaseProposal(rows = [], { requests = [], purchaseDates = {} } = {}, today = todayIso()) {
+/** เพดานพื้นที่ของ 1 แถววิเคราะห์ (สูตรเดียวกับ ceiling() ใน pr.py) · cfg = drug_reorder_config (space_unit · case_qty · space_cases)
+ *  ไม่มีพื้นที่ / ตัดออก / สั่งเมื่อขอ → null · หน่วยไม่ตรงหน่วยซื้อล่าสุด → { unitMismatch } (ไม่ใช้เพดาน — เทียบข้ามหน่วยไม่ได้) */
+export function spaceCeiling(r, cfg) {
+  const per = num(cfg?.case_qty), cases = num(cfg?.space_cases)
+  if (!(per > 0) || !(cases > 0)) return null
+  if (r.status !== STATUS.SUFFICIENT && !ORDER_SET.has(r.status)) return null
+  const spaceUnit = clean(cfg.space_unit)
+  if (spaceUnit && spaceUnit !== clean(r.unit)) return { unitMismatch: true, spaceUnit }
+  const q = num(r.stock), day = num(r.avgDay), lt = num(r.leadTimeDays)
+  const space = cases * per, two = Math.round(num(r.avgMonth) * 2), ceil = Math.min(space, two)
+  const trig = Math.round(day * (lt + 7 + SPACE_TRIGGER_BUFFER))
+  const due = q <= trig
+  let n = due ? Math.floor(Math.max(0, ceil - Math.max(0, q - day * lt)) / per) : 0
+  n = Math.min(n, Math.floor(Math.max(0, space - q) / per))
+  return { cases, per, space, two, ceil, bind: space < two ? 'พื้นที่' : '2 เดือน', trig, due, orderCases: n, qty: n * per }
+}
+const ceilingNote = (cp, unit) => `เพดานพื้นที่ ${qtyWithUnit(cp.ceil, unit)} (${cp.bind} · พื้นที่ ${cp.cases}×${cp.per} = ${cp.space} · 2 เดือน ${cp.two}) → สั่ง ${cp.orderCases} ลัง`
+
+/** PO จาก buildPoCards (purchaseOrder.js) → { openByCode: { codeKey: [{ po, state, issued, ageDays }] } (PO เปิดที่ยาตัวนี้ยังไม่มา) · byKey: { po_key: { po, state, open } } } */
+export function buildPoIndex(cards = []) {
+  const openByCode = {}, byKey = {}
+  for (const c of cards) {
+    const brief = { po: clean(c.po), state: c.state, open: !!c.open, issued: c.issued || null, ageDays: c.ageDays ?? null }
+    byKey[c.key] = brief
+    if (!c.open) continue
+    const seen = new Set()
+    for (const n of c.items?.notYet || []) {
+      const ck = n.code ? codeKey(n.code) : ''
+      if (!ck || seen.has(ck)) continue
+      seen.add(ck)
+      ;(openByCode[ck] ||= []).push(brief)
+    }
+  }
+  return { openByCode, byKey }
+}
+export const poLabel = (p) => (p.issued ? `PO ${p.po} ${p.state}` : `PO ${p.po} ยังไม่ออก PO`)
+
+/** บิลซื้อ (receive_logs purchase_type การซื้อ · ตัดบิลสแกน AI แล้ว) → { codeKey: แถวเรียงวันรับ } */
+export function groupReceiptsByCode(rows = []) {
+  const m = {}
+  for (const r of rows) {
+    const ck = codeKey(r.drug_code)
+    if (ck) (m[ck] ||= []).push(r)
+  }
+  for (const k of Object.keys(m)) m[k].sort((a, b) => clean(a.receive_date).localeCompare(clean(b.receive_date)))
+  return m
+}
+
+/** รอบก่อนของรหัส = ใบแจ้งล่าสุดที่ไม่ยกเลิก · ของที่มาส่งหลังวันแจ้ง (นับจาก arrivedOn ตาม requestState) + สถานะ PO ของบิลนั้น */
+function previousRound(reqs, dates, receipts, poIndex, today) {
+  const l = reqs.filter(r => r.status !== PR_STATUS.CANCELLED).sort((a, b) => b.notified_on.localeCompare(a.notified_on))[0]
+  if (!l) return null
+  const st = requestState(l, dates, today)
+  const got = st.arrivedOn ? receipts.filter(r => clean(r.receive_date).slice(0, 10) >= st.arrivedOn) : []
+  const units = [...new Set(got.map(r => clean(r.drug_unit)))]
+  const gotQty = round2(got.reduce((t, r) => t + num(r.qty_received), 0))
+  const qtyRequested = num(l.qty_requested) > 0 ? num(l.qty_requested) : null   // ใบที่ไม่กรอกจำนวน (0/ว่าง) = ไม่รู้ว่าขอเท่าไร
+  const sameUnit = units.length === 1 && units[0] === clean(l.unit)
+  const pos = []
+  for (const k of new Set(got.map(r => normalizePo(r.po_number)).filter(Boolean))) pos.push(poIndex?.byKey?.[k] || { po: k, state: '', open: false, issued: null })
+  return {
+    notifiedOn: l.notified_on, unit: clean(l.unit), qtyRequested, state: st.state, arrivedOn: st.arrivedOn, waitDays: st.waitDays,
+    gotQty, gotUnit: units.length === 1 ? units[0] : '', bills: got.length,
+    short: st.state === 'arrived' && sameUnit && qtyRequested != null && gotQty < qtyRequested,
+    pos, pendingInspect: got.some(r => inspectState(r.receive_status) === 'pending'),
+  }
+}
+
+export function previousRoundText(p) {
+  if (!p) return 'ไม่เคยแจ้งซื้อ'
+  const ask = p.qtyRequested != null ? ` ขอ ${qtyWithUnit(qtyText(p.qtyRequested), p.unit)}` : ''
+  const head = `แจ้ง ${isoToBE(p.notifiedOn)}${ask}`
+  if (p.state === 'waiting') return `${head} · ยังไม่มา (รอ ${fmtInt(p.waitDays)} วัน)`
+  if (!p.bills) return `${head} · มาส่งแล้ว (ติ๊กในไฟล์ ไม่พบบิล)`
+  const got = p.gotUnit ? qtyWithUnit(qtyText(p.gotQty), p.gotUnit) : `${fmtInt(p.bills)} บิล`
+  const po = p.pos.length ? ` · ${p.pos.map(x => (x.state ? `PO ${x.po} ${x.state}` : `PO ${x.po}`)).join(', ')}` : ''
+  return `${head} · ได้ ${got} (รับ ${isoToBE(p.arrivedOn)})${po}${p.pendingInspect ? ' · รอตรวจรับ' : ''}${p.short ? ' · ได้น้อยกว่าที่ขอ' : ''}`
+}
+
+/** ของในคลังที่ยังรอตรวจรับ (fetchInventory · รวมในคงเหลือแล้ว) → { codeKey: [{ qty, unit }] } รวมตามหน่วยของ lot
+ *  receive_status เป็นคอลัมน์รวม เช่น "รอตรวจรับ|คงไว้" → ต้อง includes ไม่ใช่ === */
+export function pendingInspectByCode(inventory = {}) {
+  const out = {}
+  Object.values(inventory || {}).forEach(items => (items || []).forEach(it => {
+    if (!clean(it.receiveStatus).includes('รอตรวจรับ')) return
+    const ck = codeKey(it.code), qty = parseFloat(String(it.qty ?? '0').replace(/,/g, '')) || 0
+    if (!ck || !(qty > 0)) return
+    const list = (out[ck] ||= [])
+    const same = list.find(x => x.unit === clean(it.unit))
+    if (same) same.qty = round2(same.qty + qty); else list.push({ qty, unit: clean(it.unit) })
+  }))
+  return out
+}
+
+/** rows = runReorderAnalysis().rows · purchase = { requests, purchaseDates } (fetchPurchaseRequests)
+ *  opts.configMap  = { codeKey: drug_reorder_config } — เพดานพื้นที่
+ *  opts.poCards    = buildPoCards(...) — null/ไม่ส่ง = ไม่มีข้อมูล PO (ไม่แยก มี/ไม่มี PO)
+ *  opts.receipts   = บิลซื้อ receive_logs ของรหัสที่เกี่ยว — รอบก่อนได้เท่าไร
+ *  opts.pendingInspect = { codeKey: [{ qty, unit }] } ของในคลังที่ยังรอตรวจรับ (รวมในคงเหลือแล้ว — แสดงป้ายอย่างเดียว) */
+export function summarizePurchaseProposal(rows = [], { requests = [], purchaseDates = {} } = {}, today = todayIso(), opts = {}) {
+  const { configMap = {}, poCards = null, receipts = [], pendingInspect = {} } = opts
   const { pendingByCode } = summarizePurchaseStatus(requests, purchaseDates, today)
   const pending = new Map(Object.entries(pendingByCode).map(([c, p]) => [codeKey(c), p]))
-  const items = [], skipped = []
+  const poIndex = poCards ? buildPoIndex(poCards) : null
+  const reqBy = {}, datesBy = {}
+  for (const r of requests) (reqBy[codeKey(r.code)] ||= []).push(r)
+  for (const [c, d] of Object.entries(purchaseDates)) datesBy[codeKey(c)] = d
+  const rcBy = groupReceiptsByCode(receipts)
+  const items = [], skipped = [], held = [], unitMismatch = []
   for (const r of rows) {
-    if (!PROPOSAL_STATUSES.includes(r.status) || !(r.orderQty > 0)) continue
+    const ck = codeKey(r.code)
+    let status = r.status, orderQty = num(r.orderQty)
+    const cp = spaceCeiling(r, configMap[ck])
+    if (cp?.unitMismatch) {
+      if (ORDER_SET.has(status) && orderQty > 0) unitMismatch.push({ code: clean(r.code), name: clean(r.name), unit: clean(r.unit), spaceUnit: cp.spaceUnit })
+    } else if (cp) {
+      if (!(cp.due && cp.qty > 0)) {
+        if (ORDER_SET.has(status)) held.push({ code: clean(r.code), name: clean(r.name), unit: clean(r.unit), stock: round2(r.stock), note: ceilingNote(cp, clean(r.unit)) })
+        continue
+      }
+      if (!ORDER_SET.has(status)) status = STATUS.REORDER
+      orderQty = cp.qty
+    }
+    if (!ORDER_SET.has(status) || !(orderQty > 0)) continue
     const coverDays = r.avgDay > 0 ? Math.max(0, Math.floor(r.stock / r.avgDay)) : null
+    const prev = previousRound(reqBy[ck] || [], datesBy[ck] || [], rcBy[ck] || [], poIndex, today)
     const it = {
       code: clean(r.code), name: clean(r.name), unit: clean(r.unit), type: clean(r.type),
       supplier: clean(r.supplier), pricePerUnit: num(r.pricePerUnit), receiveDate: r.receiveDate || '',
       leadTimeDays: round2(r.leadTimeDays), ss: num(r.ss), max: round2(r.max), avgMonth: num(r.avgMonth), avgDay: num(r.avgDay),
-      stock: round2(r.stock), rop: num(r.rop), status: r.status, why: PROPOSAL_WHY[r.status], coverDays,
-      orderQty: round2(r.orderQty), amount: round2(r.amount),
+      stock: round2(r.stock), rop: num(r.rop), status, why: PROPOSAL_WHY[status], coverDays,
+      orderQty: round2(orderQty), amount: round2(cp && !cp.unitMismatch ? orderQty * num(r.pricePerUnit) : r.amount),
       urgent: r.stock <= 0 || (coverDays != null && coverDays <= num(r.leadTimeDays)),
       noUsage: !(r.avgMonth > 0),
+      ceiling: cp && !cp.unitMismatch ? ceilingNote(cp, clean(r.unit)) : '',
+      prev, prevText: previousRoundText(prev),
+      pendingInspect: (pendingInspect[ck] || []).map(x => qtyWithUnit(qtyText(x.qty), x.unit)).join(' + '),
     }
-    const p = pending.get(codeKey(r.code))
-    if (p) skipped.push({ ...it, notifiedOn: p.notified_on, waitDays: p.waitDays })
-    else items.push(it)
+    const openPo = poIndex?.openByCode?.[ck] || []
+    const p = pending.get(ck)
+    if (p || openPo.length) {
+      skipped.push({ ...it, notifiedOn: p?.notified_on || '', waitDays: p?.waitDays ?? null, po: openPo,
+        poText: poIndex ? (openPo.length ? openPo.map(poLabel).join(', ') : 'ยังไม่มี PO') : 'ไม่มีข้อมูล PO',
+        why2: p ? 'แจ้งซื้อแล้วยังไม่มาส่ง' : 'มี PO ที่ยาตัวนี้ยังไม่มา' })
+    } else items.push(it)
   }
   // ด่วนก่อน → ลำดับสถานะ → คงอยู่ได้อีกน้อยก่อน (ไม่มีเรทไว้ท้าย) → รหัส
   const cover = (x) => (x.coverDays == null ? Infinity : x.coverDays)
   items.sort((a, b) => (b.urgent - a.urgent) || (PROPOSAL_ORDER[a.status] - PROPOSAL_ORDER[b.status]) || (cover(a) - cover(b)) || a.code.localeCompare(b.code))
-  skipped.sort((a, b) => b.waitDays - a.waitDays || a.code.localeCompare(b.code))
+  // ยังไม่มี PO ก่อน (ต้องตามจัดซื้อ) → รอนานก่อน
+  skipped.sort((a, b) => (a.po.length - b.po.length) || num(b.waitDays) - num(a.waitDays) || a.code.localeCompare(b.code))
   const byStatus = Object.fromEntries(PROPOSAL_STATUSES.map(s => [s, items.filter(x => x.status === s).length]))
   return {
-    items, skipped, byStatus,
+    items, skipped, byStatus, held, unitMismatch, hasPo: !!poIndex,
     urgent: items.filter(x => x.urgent).length,
     noUsage: items.filter(x => x.noUsage).length,
+    neverRequested: items.filter(x => !x.prev).length,
+    prevShort: items.filter(x => x.prev?.short).length,
+    ceilingApplied: items.filter(x => x.ceiling).length,
+    skippedNoPo: poIndex ? skipped.filter(x => !x.po.length).length : null,
+    skippedWithPo: poIndex ? skipped.filter(x => x.po.length).length : null,
     total: round2(items.reduce((t, x) => t + x.amount, 0)),
   }
 }
@@ -716,7 +857,14 @@ export function proposalSummaryLines(s, statsLabel = '') {
   if (!s) return []
   const out = [`เสนอแจ้งซื้อ ${fmtInt(s.items.length)} รายการ มูลค่าประมาณ ${fmtBaht(s.total)} บาท${statsLabel ? ` (เรทเฉลี่ย ${statsLabel})` : ''}`]
   out.push(`ด่วน ${fmtInt(s.urgent)} รายการ · ${PROPOSAL_STATUSES.map(st => `${st} ${fmtInt(s.byStatus[st])}`).join(' · ')}`)
-  if (s.skipped.length) out.push(`ถึงเกณฑ์แต่แจ้งซื้อแล้วยังรอของ ${fmtInt(s.skipped.length)} รายการ — ไม่เสนอซ้ำ (ดูการ์ดแจ้งซื้อแล้ว ยังไม่มาส่ง)`)
+  if (s.items.length) out.push(`เทียบรอบก่อน: ไม่เคยแจ้งซื้อ ${fmtInt(s.neverRequested)} · รอบก่อนได้น้อยกว่าที่ขอ ${fmtInt(s.prevShort)} รายการ`)
+  if (s.skipped.length) {
+    const po = s.hasPo ? ` (ยังไม่มี PO ${fmtInt(s.skippedNoPo)} · มี PO แล้ว ${fmtInt(s.skippedWithPo)})` : ''
+    out.push(`ถึงเกณฑ์แต่แจ้งซื้อแล้ว/มี PO ยังรอของ ${fmtInt(s.skipped.length)} รายการ${po} — ไม่เสนอซ้ำ`)
+  }
+  if (!s.hasPo) out.push('โหลดข้อมูล PO ไม่ได้ — ยังไม่ได้ตัดยาที่มี PO ค้าง')
+  if (s.ceilingApplied || s.held.length) out.push(`เพดานพื้นที่เก็บ: ปรับจำนวนตามพื้นที่ ${fmtInt(s.ceilingApplied)} รายการ · ถึงเกณฑ์แต่พื้นที่ยังเต็ม ไม่เสนอ ${fmtInt(s.held.length)} รายการ`)
+  if (s.unitMismatch.length) out.push(`หน่วยในชีทขนาดลังไม่ตรงหน่วยซื้อล่าสุด ${fmtInt(s.unitMismatch.length)} รายการ (${s.unitMismatch.map(x => x.name).join(', ')}) — ไม่ใช้เพดานพื้นที่ ตรวจชีทขนาดลัง`)
   if (s.noUsage) out.push(`${fmtInt(s.noUsage)} รายการไม่มีการเบิกในช่วงเรท (จำนวนแนะนำ = Safety Stock ขั้นต่ำ) — ตรวจก่อนว่ายังต้องซื้อไหม`)
   return out
 }
@@ -724,22 +872,25 @@ export function proposalSummaryLines(s, statsLabel = '') {
 export function proposalLineText(s, today = todayIso(), statsLabel = '') {
   if (!s) return ''
   const out = [`ยาเสนอแจ้งซื้อรอบนี้ (ข้อมูล ${isoToBE(today)})`, ...proposalSummaryLines(s, statsLabel)]
-  const line = (x, i) => `${i + 1}) ${x.name} — ${x.why} · คงเหลือ ${qtyWithUnit(qtyText(x.stock), x.unit)} · อยู่ได้อีก ${coverText(x)} · แนะนำ ${qtyWithUnit(qtyText(x.orderQty), x.unit)} ≈ ${fmtBaht(x.amount)} บาท`
+  const line = (x, i) => `${i + 1}) ${x.name} — ${x.why} · คงเหลือ ${qtyWithUnit(qtyText(x.stock), x.unit)}${x.pendingInspect ? ` (รวมรอตรวจรับ ${x.pendingInspect})` : ''} · อยู่ได้อีก ${coverText(x)} · แนะนำ ${qtyWithUnit(qtyText(x.orderQty), x.unit)} ≈ ${fmtBaht(x.amount)} บาท${x.prev?.short ? ` · รอบก่อนขอ ${qtyWithUnit(qtyText(x.prev.qtyRequested), x.prev.unit)} ได้ ${qtyWithUnit(qtyText(x.prev.gotQty), x.prev.gotUnit)}` : ''}`
   const urgent = s.items.filter(x => x.urgent), normal = s.items.filter(x => !x.urgent)
   if (urgent.length) out.push('', `ด่วน ${fmtInt(urgent.length)} รายการ`, ...urgent.map(line))
   if (normal.length) out.push('', `ปกติ ${fmtInt(normal.length)} รายการ`, ...normal.map(line))
+  const noPo = s.hasPo ? s.skipped.filter(x => !x.po.length) : []
+  if (noPo.length) out.push('', `แจ้งซื้อแล้วยังไม่มี PO ${fmtInt(noPo.length)} รายการ (ถึงเกณฑ์อีกรอบ — ตามจัดซื้อ)`,
+    ...noPo.map((x, i) => `${i + 1}) ${x.name} — แจ้ง ${isoToBE(x.notifiedOn)} รอ ${fmtInt(x.waitDays)} วัน · คงเหลือ ${qtyWithUnit(qtyText(x.stock), x.unit)} · อยู่ได้อีก ${coverText(x)}`))
   out.push('', PROPOSAL_NOT_INCLUDED)
   return out.join('\n')
 }
 
-// หัวคอลัมน์ตามชีท "รายงานซื้อยา" ของรายงานการซื้อยา_69.xlsx (เฉพาะคอลัมน์ที่แอปคิดได้)
+// หัวคอลัมน์ตามชีท "รายงานซื้อยา" ของรายงานการซื้อยา_69.xlsx (เฉพาะคอลัมน์ที่แอปคิดได้) + รอบก่อน/PO/รอตรวจรับต่อท้าย
 export function proposalExcelSheets(s, today = todayIso(), statsLabel = '') {
   const head = ['ลำดับ', 'ด่วน', 'รหัสHosxp', 'ชนิด', 'รายการยา', 'หน่วย', 'ราคา/หน่วย (ล่าสุด)', 'บริษัทที่เคยซื้อ (ล่าสุด)', 'วันที่รับล่าสุด',
     'Lead Time (In days)', 'Safety Stock', 'Max/เดือน', 'Avg/เดือน', 'Avg/วัน', `คงเหลือ ${isoToBE(today)} (จำนวน)`, 'จุดสั่งซื้อ (ROP)',
-    'เหตุผลที่แจ้ง', 'คงอยู่ได้อีก (วัน)', 'จำนวนแนะนำสั่งซื้อ (หน่วย)', 'มูลค่าสั่ง (บาท)', 'หมายเหตุ']
-  const row = (x, i, extra = '') => [i + 1, x.urgent ? 'ด่วน' : '', x.code, x.type, x.name, x.unit, x.pricePerUnit, x.supplier, x.receiveDate ? isoToBE(x.receiveDate) : '',
+    'เหตุผลที่แจ้ง', 'คงอยู่ได้อีก (วัน)', 'จำนวนแนะนำสั่งซื้อ (หน่วย)', 'มูลค่าสั่ง (บาท)', 'หมายเหตุ', 'รอบก่อน (แจ้ง · ขอ · ได้ · PO)', 'รอตรวจรับ (รวมในคงเหลือแล้ว)']
+  const row = (x, i) => [i + 1, x.urgent ? 'ด่วน' : '', x.code, x.type, x.name, x.unit, x.pricePerUnit, x.supplier, x.receiveDate ? isoToBE(x.receiveDate) : '',
     x.leadTimeDays, x.ss, x.max, x.avgMonth, x.avgDay, x.stock, x.rop, x.why, x.coverDays ?? '', x.orderQty, x.amount,
-    [x.noUsage ? 'ไม่มีการเบิกในช่วงเรท' : '', extra].filter(Boolean).join(' · ')]
+    [x.noUsage ? 'ไม่มีการเบิกในช่วงเรท' : '', x.ceiling].filter(Boolean).join(' · '), x.prevText, x.pendingInspect || '']
   const main = [
     [`รายงานเสนอแจ้งการสั่งซื้อยา (คำนวณจากแอป ข้อมูล ${isoToBE(today)})`],
     ...proposalSummaryLines(s, statsLabel).map(x => [x]),
@@ -750,21 +901,22 @@ export function proposalExcelSheets(s, today = todayIso(), statsLabel = '') {
     ['', '', '', '', 'รวม', '', '', '', '', '', '', '', '', '', '', '', '', '', '', s.total],
   ]
   const skipped = [
-    ['ยาที่ถึงเกณฑ์แต่แจ้งซื้อแล้ว ยังรอของ (ไม่เสนอซ้ำ)'],
+    ['ยาที่ถึงเกณฑ์แต่แจ้งซื้อแล้ว/มี PO ยังรอของ (ไม่เสนอซ้ำ) — ยังไม่มี PO ขึ้นก่อน'],
     [],
-    [...head, 'วันที่แจ้ง', 'รอ (วัน)'],
-    ...s.skipped.map((x, i) => [...row(x, i), isoToBE(x.notifiedOn), x.waitDays]),
+    [...head, 'เหตุที่ไม่เสนอ', 'วันที่แจ้ง', 'รอ (วัน)', 'PO ค้าง'],
+    ...s.skipped.map((x, i) => [...row(x, i), x.why2, x.notifiedOn ? isoToBE(x.notifiedOn) : '', x.waitDays ?? '', x.poText]),
   ]
   const crit = [
     ['เกณฑ์การเสนอแจ้งซื้อ (ในแอป)'],
     ...(statsLabel ? [[`ช่วงเรท: ${statsLabel}`]] : []),
     ...PROPOSAL_EXPLAIN.map(x => [x]),
     [PROPOSAL_NOT_INCLUDED],
+    ...(s.held.length ? [[], ['ถึงเกณฑ์แต่พื้นที่เก็บยังเต็ม (ไม่เสนอ)'], ...s.held.map(x => [`${x.code} ${x.name} คงเหลือ ${qtyWithUnit(x.stock, x.unit)} · ${x.note}`])] : []),
   ]
-  const cols = [7, 7, 11, 12, 40, 12, 12, 30, 12, 10, 10, 10, 10, 10, 14, 10, 34, 12, 14, 14, 26]
+  const cols = [7, 7, 11, 12, 40, 12, 12, 30, 12, 10, 10, 10, 10, 10, 14, 10, 34, 12, 14, 14, 30, 60, 22]
   return [
     { name: 'เสนอแจ้งซื้อ', rows: main, cols },
-    { name: 'แจ้งแล้วรอของ', rows: skipped, cols: [...cols, 12, 10] },
+    { name: 'แจ้งแล้วรอของ', rows: skipped, cols: [...cols, 24, 12, 10, 40] },
     { name: 'เกณฑ์', rows: crit, cols: [120] },
   ]
 }

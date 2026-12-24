@@ -83,12 +83,17 @@ export function runReorderAnalysis({ stockInfo, usage, configMap, receiptInfo, m
     const monthlyUsage = months
       .filter(mm => mm !== excludedMonth)
       .map(mm => toPack(ur?.months?.[mm] || 0))
+    // LT: ตั้งเองในแก้ Master ชนะ → เฉลี่ยบิลซื้อ (= Excel "Lead Time (วัน) [avg]" ตรง 478/478 รหัส 24/12/2569) → ไม่มีบิล = leadDefault
+    // เดิม cfg.lead_time_days มาก่อนแต่ตัวนำเข้าเขียน 15 ทุกแถว → LT 15 ทุกรหัส ROP/จำนวนสั่งต่ำกว่า Excel
+    const manualLt = cfg.lead_time_days != null && cfg.lead_time_days !== '' && Number.isFinite(Number(cfg.lead_time_days))
+    const leadTimeSource = manualLt ? 'manual' : (rc.leadTimeBills > 0 ? 'bills' : 'default')
+    const leadTimeDays = manualLt ? Number(cfg.lead_time_days) : (leadTimeSource === 'bills' ? rc.leadTimeAvg : leadDefault)
     arr.push({
       code: info.rawCode || usageRaw[ck] || ck,
       name: cfg.name || info.name || ur?.name || '',
       monthlyUsage,
       stock: toPack(info.stock || 0),
-      leadTimeDays: cfg.lead_time_days ?? (rc.leadTimeAvg > 0 ? rc.leadTimeAvg : leadDefault),
+      leadTimeDays, leadTimeSource,
       riskGroup: cfg.risk_group || null,   // ว่าง → null เพื่อให้ถึง default 1.5 (ดู docs/adr/0002)
       excludeStatus: cfg.exclude_status || null,
       pricePerUnit: rc.pricePerUnit || parseFloat(cfg.price_per_unit) || 0,
@@ -103,7 +108,7 @@ export function runReorderAnalysis({ stockInfo, usage, configMap, receiptInfo, m
   const ckMeta = Object.fromEntries(arr.map(d => [d._ck, d]))
   out.rows = out.rows.map(r => {
     const m = ckMeta[codeKey(r.code)] || {}
-    return { ...r, unit: m.unit, type: m.type, nearestExpiryDays: m.nearestExpiryDays, packFactor: m.packFactor || 1, receiveDate: m.receiveDate || null }
+    return { ...r, unit: m.unit, type: m.type, nearestExpiryDays: m.nearestExpiryDays, packFactor: m.packFactor || 1, receiveDate: m.receiveDate || null, leadTimeSource: m.leadTimeSource }
   })
   out.reorderRows = out.rows.filter(r => r.orderQty > 0).length
   return out

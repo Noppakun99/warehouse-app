@@ -19,7 +19,9 @@ import { Stat } from './HistorySummary';
 import {
   fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs, fetchReceiveLogsRange,
   fetchLedgerStockMonthsRows, fetchInventory, fetchDrugReorderConfig, fetchLatestReceiptInfo, fetchMonthlyDispenseUsage,
+  fetchPoOverview, fetchPurchaseReceiptsByCodes,
 } from './lib/db';
+import { buildPoCards } from './lib/purchaseOrder';
 import { buildLedgerReport } from './lib/ledgerReport';
 import { exportSheetsToExcel } from './lib/exportExcel';
 import { copyText } from './lib/clipboard';
@@ -32,7 +34,7 @@ import {
   fiscalYearBE, receivePeriod, summarizeReceive, receiveLineText, receiveExcelSheets, RECEIVE_RULE_NOTE, TH_MONTH_FULL,
   summarizeStockMonths, stockMonthsLineText, stockMonthsExcelSheets, stockMonthsSummaryLines, fmtMonths, STOCK_MONTHS_NAME, STOCK_MONTHS_FORMULA, STOCK_MONTHS_RULE_NOTE,
   STOCK_MONTHS_EXPLAIN, STOCK_MONTHS_SHELF_NOTE,
-  summarizePurchaseProposal, proposalSummaryLines, proposalLineText, proposalExcelSheets, PROPOSAL_EXPLAIN, PROPOSAL_NOT_INCLUDED,
+  summarizePurchaseProposal, proposalSummaryLines, proposalLineText, proposalExcelSheets, PROPOSAL_EXPLAIN, PROPOSAL_NOT_INCLUDED, PROPOSAL_STATUSES, pendingInspectByCode,
 } from './lib/headReports';
 import { DEFAULT_LEAD_TIME, isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel } from './lib/reorder';
 import { codeKey, buildStockInfo, runReorderAnalysis } from './lib/reorderInputs';
@@ -136,6 +138,8 @@ const ListRow = ({ name, meta, right }) => (
     <div className="text-right text-sm tabular-nums text-slate-700 dark:text-slate-200 shrink-0">{right}</div>
   </li>
 );
+
+const TAG = 'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border break-words';
 
 const errText = (e) => e?.message || String(e || 'เกิดข้อผิดพลาด');
 
@@ -261,17 +265,28 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
         fetchInventory(), fetchDrugReorderConfig(), fetchLatestReceiptInfo(), fetchMonthlyDispenseUsage(from, to),
         purchase.data ? Promise.resolve(purchase.data) : fetchPurchaseRequests(),
       ]);
+      const configMap = Object.fromEntries((cfg || []).map(c => [codeKey(c.code), c]));
       const out = runReorderAnalysis({
-        stockInfo: buildStockInfo(inv || {}), usage, receiptInfo: receipt || {}, months, leadDefault: DEFAULT_LEAD_TIME,
-        configMap: Object.fromEntries((cfg || []).map(c => [codeKey(c.code), c])),
+        stockInfo: buildStockInfo(inv || {}), usage, receiptInfo: receipt || {}, months, leadDefault: DEFAULT_LEAD_TIME, configMap,
       });
+      // รอบก่อน: บิลซื้อเฉพาะรหัสที่อาจถูกเสนอ (ถึงเกณฑ์ หรือมีเพดานพื้นที่) ตั้งแต่วันแจ้งเก่าสุดของรหัสเหล่านั้น
+      const cand = new Set(out.rows.filter(r => PROPOSAL_STATUSES.includes(r.status) || configMap[codeKey(r.code)]?.space_cases > 0).map(r => codeKey(r.code)));
+      const reqs = (pr?.requests || []).filter(r => cand.has(codeKey(r.code)));
+      const since = reqs.reduce((m, r) => (!m || r.notified_on < m ? r.notified_on : m), '');
+      const rawCodes = out.rows.filter(r => cand.has(codeKey(r.code))).map(r => r.code);
+      // PO โหลดไม่ได้ = การ์ดยังใช้ได้ แค่ไม่แยก มี/ไม่มี PO (สรุปบอกเอง)
+      const [receipts, poCards] = await Promise.all([
+        since ? fetchPurchaseReceiptsByCodes(rawCodes, since) : Promise.resolve([]),
+        fetchPoOverview().then(d => buildPoCards({ ...d, today })).catch(() => null),
+      ]);
+      const pendingInspect = pendingInspectByCode(inv);
       const statsLabel = `${thaiMonthLabel(months[0])}–${thaiMonthLabel(months[months.length - 1])} (${months.length} เดือน)`;
-      setProp({ rows: out.rows, purchase: pr, statsLabel, loading: false, error: null });
+      setProp({ rows: out.rows, purchase: pr, statsLabel, opts: { configMap, poCards, receipts, pendingInspect }, loading: false, error: null });
     } catch (e) {
       setProp({ rows: null, loading: false, error: errText(e) });
     }
   };
-  const ps = useMemo(() => (prop.rows ? summarizePurchaseProposal(prop.rows, prop.purchase, today) : null), [prop.rows, prop.purchase, today]);
+  const ps = useMemo(() => (prop.rows ? summarizePurchaseProposal(prop.rows, prop.purchase, today, prop.opts) : null), [prop.rows, prop.purchase, prop.opts, today]);
 
   const runExport = async (kind, sheets, fileName, details) => {
     setExporting(kind);
@@ -710,7 +725,7 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
 
         {/* การ์ด 7 เสนอแจ้งซื้อรอบใหม่ */}
         <ReportCard icon={ClipboardList} tone="emerald" title="เสนอแจ้งซื้อรอบใหม่" className="lg:col-span-2"
-          sub={`คิดจากแอปด้วยเกณฑ์เดียวกับหน้าวิเคราะห์สั่งซื้อ${prop.statsLabel ? ` · เรทเฉลี่ย ${prop.statsLabel}` : ''} · ไม่รวมยาที่แจ้งซื้อแล้วยังรอของ · ตัวจริงยังเป็นไฟล์รายงานแจ้งการสั่งซื้อยา`}
+          sub={`คิดจากแอปด้วยเกณฑ์เดียวกับหน้าวิเคราะห์สั่งซื้อ${prop.statsLabel ? ` · เรทเฉลี่ย ${prop.statsLabel}` : ''} · เทียบรอบก่อน + PO + เพดานพื้นที่เก็บ · ไม่เสนอซ้ำยาที่แจ้งซื้อแล้ว/มี PO ยังรอของ · ตัวจริงยังเป็นไฟล์รายงานแจ้งการสั่งซื้อยา`}
           actions={<>
             <ExcelButton busy={exporting === 'proposal'} disabled={!ps?.items.length}
               onClick={() => runExport('proposal', proposalExcelSheets(ps, today, prop.statsLabel), `เสนอแจ้งซื้อ_${stamp}.xlsx`, { count: ps.items.length })} />
@@ -730,7 +745,8 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
                 <Stat tone="emerald" label="เสนอแจ้งซื้อ" value={fmtInt(ps.items.length)} unit="รายการ" sub={`ประมาณ ${fmtBaht(ps.total)} บาท`} />
                 <Stat tone={ps.urgent ? 'rose' : 'slate'} label="ด่วน" value={fmtInt(ps.urgent)} unit="รายการ" sub="หมดสต็อค หรืออยู่ได้ไม่เกิน Lead Time" />
-                <Stat tone="slate" label="ถึงเกณฑ์แต่แจ้งแล้ว รอของ" value={fmtInt(ps.skipped.length)} unit="รายการ" sub="ไม่เสนอซ้ำ" />
+                <Stat tone="slate" label="ถึงเกณฑ์แต่แจ้งแล้ว/มี PO รอของ" value={fmtInt(ps.skipped.length)} unit="รายการ"
+                  sub={ps.hasPo ? `ยังไม่มี PO ${fmtInt(ps.skippedNoPo)} · มี PO ${fmtInt(ps.skippedWithPo)} — ไม่เสนอซ้ำ` : 'ไม่เสนอซ้ำ · โหลดข้อมูล PO ไม่ได้'} />
               </div>
 
               <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 px-4 py-3 min-w-0">
@@ -749,6 +765,13 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
                         meta={<>
                           <span className="block">{x.code} · {x.why}</span>
                           <span className="block">คงเหลือ {qtyWithUnit(Math.round(x.stock * 100) / 100, x.unit)} · อยู่ได้อีก {x.coverDays == null ? 'ไม่มีเรท' : `${fmtInt(x.coverDays)} วัน`} · LT {fmtInt(x.leadTimeDays)} วัน</span>
+                          <span className="block">รอบก่อน: {x.prevText}</span>
+                          {(x.pendingInspect || x.ceiling) && (
+                            <span className="mt-1 flex flex-wrap gap-1">
+                              {x.pendingInspect && <span className={`${TAG} bg-sky-50 dark:bg-sky-950/40 border-sky-200 dark:border-sky-900/60 text-sky-800 dark:text-sky-200`}>รอตรวจรับ {x.pendingInspect} (รวมในคงเหลือแล้ว)</span>}
+                              {x.ceiling && <span className={`${TAG} bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200`}>{x.ceiling}</span>}
+                            </span>
+                          )}
                         </>}
                         right={<>
                           <p className={`font-semibold ${x.urgent ? 'text-rose-600 dark:text-rose-300' : ''}`}>{qtyWithUnit(Math.round(x.orderQty * 100) / 100, x.unit)}</p>

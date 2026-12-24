@@ -33,10 +33,13 @@ Dashboard: `reorder-analysis` → แท็บวิเคราะห์ · `re
 | `name` | TEXT | NULL | ชื่อยา |
 | `supplier` | TEXT | NULL | บริษัทผู้จำหน่าย |
 | `risk_group` | TEXT | 'Normal' | Normal/Essential/Critical (×1.0/1.5/2.0) |
-| `lead_time_days` | NUMERIC(6,2) | 15 | ระยะรอของ |
+| `lead_time_days` | NUMERIC(6,2) | 15 (แต่ตัวเขียนส่ง null เสมอ) | LT ตั้งเองจาก "แก้ Master" เท่านั้น · **null = เฉลี่ยจากบิลซื้อ** (ดู §Lead Time) — ล้าง 15 ทั้ง 479 แถวเป็น null 24/12/2569 (สำรอง `backup/drug_reorder_config_20261224_1514.json`) |
 | `price_per_unit` | NUMERIC(12,4) | 0 | บาท/หน่วยรายงาน |
 | `exclude_status` | TEXT | NULL | 'ตัดออก' / 'สั่งเมื่อขอ' (CHECK constraint) |
 | `pack_size` | NUMERIC(10,2) | 1 | จำนวนหน่วยย่อย/แพ็ค |
+| `space_unit` | TEXT | NULL | หน่วยซื้อของชีท `ขนาดลัง` — ไม่ตรงหน่วยซื้อล่าสุด = ไม่ใช้เพดาน ([drug_reorder_config_space_migration.sql](../../drug_reorder_config_space_migration.sql) · 24/12/2569) |
+| `case_qty` | NUMERIC | NULL | จำนวนต่อลัง (ชีท `ขนาดลัง`) |
+| `space_cases` | NUMERIC | NULL | พื้นที่เก็บ (ลัง) · null = ไม่มีเพดาน — นำเข้าด้วย `import:reorder` เท่านั้น (แก้รายตัวในหน้าวิเคราะห์ไม่แตะ) · ใช้ในการ์ด 7 `spaceCeiling` |
 | `updated_at` | TIMESTAMPTZ | NOW() | auto-update trigger |
 | `updated_by` | TEXT | — | resolveAuditUserName |
 
@@ -60,6 +63,8 @@ Step 3: Max = MAX(เดือนในช่วงคำนวณ)
 
 Step 5: SS  = MAX(1, ROUND(Avg/d × 30 × ตัวคูณ))   ← ฐาน 30 วัน, ไม่มี cap (ตรง Excel)
         ROP = ROUND(SS + Avg/d × (leadTime + ORDER_CYCLE_DAYS 7), 0)
+        leadTime = ตั้งเอง (config ไม่ว่าง) → เฉลี่ย leadtime บิล "การซื้อ" 0–90 วัน ROUND 1 → ไม่มีบิล 20
+                   (= Excel "Lead Time (วัน) [avg]" · ตรง 476/476 รหัส 24/12/2569 · reorderInputs.js `leadTimeSource`)
         ตัวคูณ = MAX(2, VEN) — VEN: V/Critical=2.0, E/Essential=1.5, N/Normal=1.0 → ใช้ ×2 ทุกกลุ่ม (ADR-0029 = ชีท AH)
 
 Step 6: status priority (หยุดเมื่อตรง):

@@ -65,10 +65,24 @@ eq(out2.rows[0].status, STATUS.OUT_OF_STOCK, 'ไม่มีในคลัง 
 section('runReorderAnalysis — แปลงหน่วยซื้อ + ค่าจากบิลล่าสุด')
 const out3 = runReorderAnalysis({
   stockInfo: si, usage: {}, configMap: {}, months, leadDefault: 20,
-  receiptInfo: { 1000158: { unit: '100เม็ด', factor: 100, supplier: 'บริษัท ก', pricePerUnit: 70, receiveDate: '2026-12-01', leadTimeAvg: 12 } },
+  receiptInfo: { 1000158: { unit: '100เม็ด', factor: 100, supplier: 'บริษัท ก', pricePerUnit: 70, receiveDate: '2026-12-01', leadTimeAvg: 12, leadTimeBills: 3 } },
 })
 const ismo = out3.rows.find(r => r.code === '1000158')
 eq([ismo.stock, ismo.unit, ismo.packFactor, ismo.leadTimeDays, ismo.supplier, ismo.receiveDate], [2, '100เม็ด', 100, 12, 'บริษัท ก', '2026-12-01'], 'คงเหลือ 2 กล่อง · LT จากบิล')
+
+section('runReorderAnalysis — ลำดับ LT: ตั้งเอง → เฉลี่ยบิลซื้อ → ค่าตั้งต้น (บั๊ก LT 15 ทุกรหัส 24/12/2569)')
+const ltOf = (cfg, rc) => {
+  const o = runReorderAnalysis({ stockInfo: si, usage: {}, months, leadDefault: 20, configMap: cfg ? { 1000158: cfg } : {}, receiptInfo: rc ? { 1000158: rc } : {} })
+  const x = o.rows.find(r => r.code === '1000158')
+  return [x.leadTimeDays, x.leadTimeSource]
+}
+const rc12 = { unit: '100เม็ด', factor: 100, leadTimeAvg: 12, leadTimeBills: 3 }
+eq(ltOf({ lead_time_days: null }, rc12), [12, 'bills'], 'config LT ว่าง → เฉลี่ยบิล')
+eq(ltOf({ lead_time_days: 25 }, rc12), [25, 'manual'], 'ตั้งเองในแก้ Master ชนะบิล')
+eq(ltOf({ lead_time_days: '15.00' }, rc12), [15, 'manual'], 'ค่า numeric จาก DB เป็น string → แปลงเป็นตัวเลข')
+eq(ltOf(null, { unit: '100เม็ด', factor: 100, leadTimeAvg: 0, leadTimeBills: 2 }), [0, 'bills'], 'บิลมี LT 0 จริง → 0 (Excel AVERAGEIFS ได้ 0 ไม่ใช่ 20)')
+eq(ltOf(null, { unit: '100เม็ด', factor: 100, leadTimeAvg: 0, leadTimeBills: 0 }), [20, 'default'], 'ไม่มีบิลที่มี leadtime → 20')
+eq(ltOf(null, null), [20, 'default'], 'ไม่มีบิลเลย → 20')
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`)
 if (fail) process.exit(1)

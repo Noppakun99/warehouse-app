@@ -3773,6 +3773,25 @@ export async function fetchPurchaseArrivals(code, since) {
   return data || []
 }
 
+// การ์ด 7 เสนอแจ้งซื้อ "รอบก่อนได้เท่าไร" — บิลซื้อของรหัสที่เสนอ ตั้งแต่ since (ตัดร่างสแกนบิล AI — ADR-0006)
+// แยกจาก fetchPurchaseRequests (โหลดตอน login) — ดึงเฉพาะตอนกดคำนวณ · .in() ทีละ 150 รหัส (URL ยาว)
+export async function fetchPurchaseReceiptsByCodes(codes, since = null) {
+  const list = [...new Set((codes || []).map(c => String(c || '').trim()).filter(Boolean))]
+  if (!supabase || !list.length) return []
+  const out = []
+  for (let i = 0; i < list.length; i += 150) {
+    const chunk = list.slice(i, i + 150)
+    out.push(...await _pagedSelect(() => {
+      let q = supabase.from('receive_logs')
+        .select('id, drug_code, receive_date, qty_received, drug_unit, po_number, bill_number, receive_status')
+        .eq('purchase_type', 'การซื้อ').neq('receive_status', 'สแกนบิล AI').in('drug_code', chunk)
+      if (since) q = q.gte('receive_date', since)
+      return q.order('receive_date').order('id')
+    }))
+  }
+  return out
+}
+
 // รายงานส่งหัวหน้า การ์ดสรุปการรับยา — แถวรับในช่วงวันที่ (กรองร่างสแกนบิล AI + แยกประเภทใน headReports.js)
 export async function fetchReceiveLogsRange(isoFrom, isoTo) {
   if (!supabase || !isoFrom || !isoTo) return []
@@ -3873,7 +3892,7 @@ export async function fetchReceiveSearchIndex() {
 // บิล "ซื้อจริง" = isPurchaseReceipt (drugProfile.js) — purchase_type 'การซื้อ' + ราคา > 0
 // (ยืนยันจาก DB: การซื้อ=2171; อื่นๆ=ยืม/บริจาค/คืน/สนับสนุน/แลกเปลี่ยน)
 
-// คืน { [codeLower]: { unit, factor, base, supplier, pricePerUnit, receiveDate, leadTimeAvg } }
+// คืน { [codeLower]: { unit, factor, base, supplier, pricePerUnit, receiveDate, leadTimeAvg, leadTimeBills } }
 // - หน่วย/ราคา/บริษัท/วันรับ = บิล "การซื้อ" ราคา>0 ล่าสุด
 // - leadTimeAvg = เฉลี่ย leadtime ของบิลการซื้อ (เฉพาะที่มีค่า leadtime) — ตาม Excel "วิเคราะห์ซื้อ"
 // - รหัสที่ไม่มีบิลซื้อเลย → unit=null (consumer ต้อง fallback เป็น config/inventory)
@@ -3937,9 +3956,11 @@ export async function fetchLatestReceiptInfo() {
     offset += BATCH;
   }
 
-  // เฉลี่ย leadtime ต่อรหัส แล้วเก็บกวาด field ชั่วคราว
+  // เฉลี่ย leadtime ต่อรหัส ROUND 1 ตำแหน่ง (= Excel คอลัมน์ "Lead Time (วัน) [avg]") แล้วเก็บกวาด field ชั่วคราว
+  // leadTimeBills = จำนวนบิลที่นับ — 0 = ไม่มีข้อมูล (ค่าเฉลี่ย 0 จริงกับไม่มีบิลต่างกัน)
   for (const entry of Object.values(result)) {
-    entry.leadTimeAvg = entry._ltCount > 0 ? entry._ltSum / entry._ltCount : 0;
+    entry.leadTimeAvg = entry._ltCount > 0 ? Math.round((entry._ltSum / entry._ltCount) * 10) / 10 : 0;
+    entry.leadTimeBills = entry._ltCount;
     delete entry._ltSum;
     delete entry._ltCount;
   }
@@ -4487,8 +4508,8 @@ export async function upsertDrugReorderConfig(config, auth = {}) {
     code: config.code,
     name: config.name ?? null,
     supplier: config.supplier ?? null,
-    risk_group: config.risk_group ?? 'Normal',
-    lead_time_days: config.lead_time_days ?? 15,
+    risk_group: config.risk_group ?? null,   // null = VEN ไม่ระบุ → ×1.5 (Rule #13 · ADR-0002) — เดิม ?? 'Normal' เปลี่ยน VEN เงียบๆ ตอนกดบันทึก
+    lead_time_days: config.lead_time_days ?? null,   // null = เฉลี่ยจากบิลซื้อ (runReorderAnalysis) · ตั้งเองเท่านั้นที่มีค่า
     price_per_unit: config.price_per_unit ?? 0,
     exclude_status: config.exclude_status ?? null,
     pack_size: config.pack_size ?? 1,
@@ -4504,15 +4525,18 @@ export async function upsertDrugReorderConfig(config, auth = {}) {
   })
 }
 
-export async function bulkUpsertDrugReorderConfig(configs, auth = {}) {
+// { withSpace: true } = เขียนเพดานพื้นที่ (ชีทขนาดลัง) ด้วย — รหัสที่ไม่มีค่า = null ล้างของเก่า
+// ไม่ส่ง = ไม่แตะ 3 คอลัมน์ (Import Master ในหน้าวิเคราะห์สั่งซื้อไม่มีข้อมูลชีทขนาดลัง)
+export async function bulkUpsertDrugReorderConfig(configs, auth = {}, { withSpace = false } = {}) {
   if (!supabase) throw new Error('Supabase not configured')
   if (!Array.isArray(configs) || configs.length === 0) return 0
   const rows = configs.filter(c => c?.code).map(c => ({
+    ...(withSpace ? { space_unit: c.space_unit ?? null, case_qty: c.case_qty ?? null, space_cases: c.space_cases ?? null } : {}),
     code: c.code,
     name: c.name ?? null,
     supplier: c.supplier ?? null,
     risk_group: c.risk_group ?? null,   // null = ยังไม่ triage → analyzeDrug fallback 1.5 (ADR-0002); ไม่ coerce เป็น Normal
-    lead_time_days: c.lead_time_days ?? 15,
+    lead_time_days: c.lead_time_days ?? null,   // ไม่เขียน 15 ทับ — เคยทำให้ LT เป็น 15 ทุกรหัสแทนเฉลี่ยจากบิล (24/12/2569)
     price_per_unit: c.price_per_unit ?? 0,
     exclude_status: c.exclude_status ?? null,
     pack_size: c.pack_size ?? 1,

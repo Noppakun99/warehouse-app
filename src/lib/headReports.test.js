@@ -272,5 +272,72 @@ eq('stockmonths excel แถวยาแรก (เบิกเรียงเ�
   eq('proposal excel: 3 ชีท', pX.map(x => x.name), ['เสนอแจ้งซื้อ', 'แจ้งแล้วรอของ', 'เกณฑ์']);
 }
 
+// ── การ์ด 7 รอบ 2: เพดานพื้นที่ · PO · รอบก่อน · รอตรวจรับ (24/12/2569) ──
+{
+  const { summarizePurchaseProposal, proposalSummaryLines, proposalLineText, spaceCeiling, previousRoundText } = await import('./headReports.js');
+  const { normalizePo } = await import('./purchaseOrder.js');
+  // Simvastatin 20mg แบบ memory purchase-ceiling-space: 1000เม็ด ลังละ 37 · 10 ลัง = 370
+  const simva = (o = {}) => ({ code: '1610003', name: 'Simvastatin 20mg', unit: '1000เม็ด', type: 'Tablet', supplier: 'บ.ซ', pricePerUnit: 100,
+    leadTimeDays: 20, ss: 400, max: 200, avgMonth: 200, avgDay: 200 / 30.4, stock: 100, rop: 550, status: 'สั่งเพิ่ม', orderQty: 500, amount: 50000, ...o })
+  const cfg = { space_unit: '1000เม็ด', case_qty: 37, space_cases: 10 }
+  const cp = spaceCeiling(simva(), cfg)
+  // เพดาน MIN(370, 400) = 370 · จุดสั่ง round(6.58×42) = 276 · สั่ง MIN(floor(370/37)=10, floor((370−100)/37)=7) = 7 ลัง
+  eq('ceiling: พื้นที่ชนะ 2 เดือน + ไม่เกินพื้นที่รวมคงเหลือ', [cp.ceil, cp.bind, cp.trig, cp.due, cp.orderCases, cp.qty], [370, 'พื้นที่', 276, true, 7, 259])
+  eq('ceiling: คงเหลือเกินจุดสั่ง → ไม่สั่ง', [spaceCeiling(simva({ stock: 300 }), cfg).due, spaceCeiling(simva({ stock: 300 }), cfg).qty], [false, 0])
+  eq('ceiling: หน่วยไม่ตรงหน่วยซื้อล่าสุด → ไม่ใช้', spaceCeiling(simva(), { ...cfg, space_unit: '500เม็ด' }), { unitMismatch: true, spaceUnit: '500เม็ด' })
+  eq('ceiling: ตัดออก / ไม่มีพื้นที่ → null', [spaceCeiling(simva({ status: 'ตัดออก' }), cfg), spaceCeiling(simva(), {}), spaceCeiling(simva(), null)], [null, null, null])
+
+  const base = (code, o = {}) => ({ code, name: `ยา ${code}`, unit: '100เม็ด', type: 'Tablet', supplier: 'บ.ก', pricePerUnit: 10, receiveDate: '2026-12-01',
+    leadTimeDays: 20, ss: 10, max: 10, avgMonth: 5, avgDay: 0.1645, stock: 5, rop: 14, status: 'สั่งเพิ่ม', orderQty: 15, amount: 150, ...o })
+  const rows = [
+    base('A'),                                                          // รอบก่อนขอ 20 ได้ 10 (PO มาครบ) → เสนอ + ได้น้อยกว่าที่ขอ
+    base('N'),                                                          // ไม่เคยแจ้ง
+    base('G'),                                                          // ไม่ได้แจ้ง แต่มี PO เปิดที่ยา G ยังไม่มา → ไม่เสนอซ้ำ
+    base('W'),                                                          // แจ้งแล้วรอของ ไม่มี PO
+    simva(),                                                            // เพดาน → 259 แทน 500
+    simva({ code: '1000215', name: 'NSS 1000', status: 'คงคลังเพียงพอ', orderQty: 0, amount: 0 }),   // เพียงพอแต่ถึงจุดสั่งตามพื้นที่ → เสนอ
+    simva({ code: '1690004', name: 'Metformin', stock: 300 }),          // ถึงเกณฑ์แอปแต่พื้นที่ยังเต็ม → held
+    simva({ code: '1000223', name: 'Omeprazole' }),                     // หน่วยชีทไม่ตรง → ใช้จำนวนแอป + เตือน
+  ]
+  const purchase = {
+    requests: [
+      { code: 'A', notified_on: '2026-11-01', status: 'มาส่งแล้ว', qty_requested: 20, unit: '100เม็ด' },
+      { code: 'W', notified_on: '2026-12-04', status: 'รอ', qty_requested: 5, unit: '100เม็ด' },
+    ],
+    purchaseDates: { A: ['2026-11-15'] },
+  }
+  const poCards = [
+    { key: normalizePo('PO 001.05/2570'), po: '001.05/2570', state: 'ยังไม่มา', open: true, issued: '2026-12-01', ageDays: 23, items: { notYet: [{ code: 'G' }] } },
+    { key: normalizePo('PO 002.05/2570'), po: '002.05/2570', state: 'มาครบ', open: false, issued: '2026-11-03', items: { notYet: [] } },
+  ]
+  const receipts = [{ drug_code: 'A', receive_date: '2026-11-15', qty_received: 10, drug_unit: '100เม็ด', po_number: 'PO 002.05/2570', receive_status: 'ตรวจรับแล้ว' }]
+  const configMap = { '1610003': cfg, '1000215': { ...cfg, case_qty: 10, space_cases: 150 }, '1690004': cfg, '1000223': { ...cfg, space_unit: '100เม็ด' } }
+  const ps = summarizePurchaseProposal(rows, purchase, '2026-12-24', { configMap, poCards, receipts, pendingInspect: { n: [{ qty: 2, unit: '100เม็ด' }] } })
+  const by = Object.fromEntries(ps.items.map(x => [x.code, x]))
+  eq('po: เสนอ A N เพดาน 2 ตัว + หน่วยไม่ตรง · ไม่เสนอ G W Metformin', Object.keys(by).sort(), ['1000215', '1000223', '1610003', 'A', 'N'])
+  eq('po: แยก มี PO / ยังไม่มี PO (ไม่มี PO ขึ้นก่อน)', [ps.skipped.map(x => [x.code, x.why2, x.poText]), ps.skippedNoPo, ps.skippedWithPo],
+    [[['W', 'แจ้งซื้อแล้วยังไม่มาส่ง', 'ยังไม่มี PO'], ['G', 'มี PO ที่ยาตัวนี้ยังไม่มา', 'PO 001.05/2570 ยังไม่มา']], 1, 1])
+  eq('รอบก่อน: ขอ 20 ได้ 10 = ได้น้อยกว่าที่ขอ + PO ของบิล', [by.A.prev.short, by.A.prev.gotQty, by.A.prev.pos.map(x => x.po), ps.prevShort], [true, 10, ['002.05/2570'], 1])
+  eq('รอบก่อน: ข้อความ', by.A.prevText.includes('ได้ 10 กล่อง (100 เม็ด)') && by.A.prevText.includes('PO 002.05/2570 มาครบ') && by.A.prevText.endsWith('ได้น้อยกว่าที่ขอ'), true)
+  eq('รอบก่อน: ไม่เคยแจ้ง', [by.N.prevText, ps.neverRequested], ['ไม่เคยแจ้งซื้อ', 4])
+  eq('รอบก่อน: ยังไม่มา', previousRoundText({ notifiedOn: '2026-12-04', qtyRequested: 5, unit: '100เม็ด', state: 'waiting', waitDays: 20 }).endsWith('ยังไม่มา (รอ 20 วัน)'), true)
+  eq('เพดาน: จำนวน/มูลค่า/สถานะ', [by['1610003'].orderQty, by['1610003'].amount, by['1000215'].status, by['1000215'].orderQty, by['1000223'].orderQty, by['1000223'].ceiling],
+    [259, 25900, 'สั่งเพิ่ม', 400, 500, ''])
+  eq('เพดาน: held + unitMismatch + นับ', [ps.held.map(x => x.code), ps.unitMismatch.map(x => x.code), ps.ceilingApplied], [['1690004'], ['1000223'], 2])
+  eq('รอตรวจรับ: ป้าย codeKey', by.N.pendingInspect, '2 กล่อง (100 เม็ด)')
+  const sl = proposalSummaryLines(ps)
+  eq('สรุป: บรรทัด PO + เพดาน + หน่วย', [sl.some(x => x.includes('ยังไม่มี PO 1 · มี PO แล้ว 1')), sl.some(x => x.includes('ปรับจำนวนตามพื้นที่ 2 รายการ')), sl.some(x => x.includes('Omeprazole')), sl.some(x => x.includes('โหลดข้อมูล PO ไม่ได้'))], [true, true, true, false])
+  const t = proposalLineText(ps, '2026-12-24')
+  eq('ไลน์: รอบก่อนได้น้อย + กลุ่มยังไม่มี PO', [t.includes('รอบก่อนขอ 20 กล่อง (100 เม็ด) ได้ 10 กล่อง (100 เม็ด)'), t.includes('แจ้งซื้อแล้วยังไม่มี PO 1 รายการ')], [true, true])
+  eq('ไม่ส่ง poCards → บอกว่าโหลด PO ไม่ได้', proposalSummaryLines(summarizePurchaseProposal(rows, purchase, '2026-12-24')).some(x => x.includes('โหลดข้อมูล PO ไม่ได้')), true)
+}
+
+{
+  const { pendingInspectByCode } = await import('./headReports.js')
+  const inv = { A1: [{ code: 'S003', qty: '1,200', unit: '100เม็ด', receiveStatus: 'รอตรวจรับ|คงไว้' }, { code: 's003', qty: 5, unit: '100เม็ด', receiveStatus: 'รอตรวจรับ|คงไว้' }],
+    B2: [{ code: 'S003', qty: 2, unit: 'ขวด', receiveStatus: 'รอตรวจรับ' }, { code: 'X', qty: 9, unit: 'ขวด', receiveStatus: 'ตรวจรับแล้ว|คงไว้' }, { code: 'Y', qty: 0, unit: 'ขวด', receiveStatus: 'รอตรวจรับ|คงไว้' }] }
+  eq('pendingInspect: คอลัมน์รวม|คงไว้ · codeKey · รวมตามหน่วย · ตัดตรวจรับแล้ว/0', pendingInspectByCode(inv), { s003: [{ qty: 1205, unit: '100เม็ด' }, { qty: 2, unit: 'ขวด' }] })
+}
+
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 process.exit(fail ? 1 : 0);

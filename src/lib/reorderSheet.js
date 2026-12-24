@@ -56,7 +56,9 @@ export function rowToReorderConfig(r) {
     name: txt(r['รายการยา'] ?? r['ชื่อยา'] ?? r['name'] ?? r['Name']) || null,
     supplier: txt(r['บริษัทล่าสุด'] ?? r['บริษัท'] ?? r['supplier'] ?? r['Supplier']) || null,
     risk_group: normalizeRisk(r['VEN'] ?? r['ven'] ?? r['กลุ่ม VEN'] ?? r['risk'] ?? r['risk_group'] ?? r['Risk']),
-    lead_time_days: parseFloat(r['lead_time'] ?? r['lead_time_days'] ?? r['LT'] ?? 15) || 15,
+    // ไม่มีคอลัมน์ LT ตั้งเอง = null → แอปใช้เฉลี่ยจากบิลซื้อ (เดิม default 15 ทับทุกรหัส · 24/12/2569)
+    // ห้ามอ่านคอลัมน์ "Lead Time (วัน) [avg]" ของชีท — ค่าคำนวณ ณ วันนำเข้า เก็บแล้ว stale (ADR-0001)
+    lead_time_days: (() => { const n = parseFloat(r['lead_time'] ?? r['lead_time_days'] ?? r['LT']); return Number.isFinite(n) && n >= 0 ? n : null })(),
     price_per_unit: parseFloat(r['ราคา'] ?? r['price'] ?? r['price_per_unit'] ?? 0) || 0,
     exclude_status: normalizeExclude(r['exclude_status'] ?? r['ตัดออกจากบัญชี ,สั่งเมื่อขอ'] ?? r['สถานะ']),
     pack_size: parseFloat(r['pack_size'] ?? r['pack'] ?? 1) || 1,
@@ -82,6 +84,37 @@ export function parseReorderRows(arr) {
   return { rows, skipped, stats }
 }
 
+export const SPACE_SHEET_NAME = 'ขนาดลัง'
+
+/** ชีท "ขนาดลัง" (grid header:1) → { byCode: { รหัส: { space_unit, case_qty, space_cases } }, rows }
+ *  เฉพาะแถวที่มี "พื้นที่เก็บ (ลัง)" (เหมือน load_ceiling ใน pr.py) · รหัสเดียวหลายบริษัทต้องได้ค่าเท่ากัน ไม่งั้น throw */
+export function parseSpaceSheet(grid) {
+  const hi = findHeaderRow(grid)
+  if (hi < 0) throw new Error('ชีทขนาดลัง: ไม่พบหัวตาราง "รหัส"')
+  const h = grid[hi].map(txt)
+  const col = (name) => {
+    const i = h.indexOf(name)
+    if (i < 0) throw new Error(`ชีทขนาดลัง: ไม่พบคอลัมน์ "${name}"`)
+    return i
+  }
+  const ci = col('รหัส'), ui = col('หน่วยซื้อ'), pi = col('จำนวนต่อลัง'), si = col('พื้นที่เก็บ (ลัง)')
+  const byCode = {}
+  let rows = 0
+  for (const r of grid.slice(hi + 1)) {
+    const code = txt(r?.[ci])
+    if (!code || txt(r[si]) === '') continue
+    const v = { space_unit: txt(r[ui]) || null, case_qty: parseFloat(r[pi]), space_cases: parseFloat(r[si]) }
+    if (!(v.case_qty > 0) || !(v.space_cases > 0)) throw new Error(`ชีทขนาดลัง: รหัส ${code} จำนวนต่อลัง/พื้นที่เก็บไม่ใช่ตัวเลขบวก`)
+    const p = byCode[code]
+    if (p && (p.space_unit !== v.space_unit || p.case_qty !== v.case_qty || p.space_cases !== v.space_cases)) {
+      throw new Error(`ชีทขนาดลัง: รหัส ${code} มีหลายแถว (หน่วย, ต่อลัง, ลัง) ไม่เท่ากัน`)
+    }
+    byCode[code] = v
+    rows++
+  }
+  return { byCode, rows }
+}
+
 /** อ่านไฟล์ .xlsm → { rows, skipped, stats }
  *  @param XLSX โมดูล xlsx (ส่งเข้ามาเพื่อให้ pure module นี้ไม่ผูกกับ import ตรง) */
 export function readReorderWorkbook(XLSX, filePath, sheetName = REORDER_SHEET_NAME) {
@@ -93,4 +126,12 @@ export function readReorderWorkbook(XLSX, filePath, sheetName = REORDER_SHEET_NA
   if (headerRow < 0) throw new Error('ไม่พบหัวตาราง (ต้องมีคอลัมน์ "รหัส")')
   const arr = XLSX.utils.sheet_to_json(ws, { defval: '', range: headerRow })
   return parseReorderRows(arr)
+}
+
+/** อ่านชีท "ขนาดลัง" จากไฟล์ → parseSpaceSheet */
+export function readSpaceSheet(XLSX, filePath, sheetName = SPACE_SHEET_NAME) {
+  const wb = XLSX.readFile(filePath, { sheets: [sheetName], cellDates: false })
+  const ws = wb.Sheets[sheetName]
+  if (!ws) throw new Error(`ไม่พบชีท "${sheetName}" ในไฟล์`)
+  return parseSpaceSheet(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }))
 }
