@@ -288,7 +288,8 @@ def collect():
 
     with open(BILL_INDEX, encoding='utf-8-sig', newline='') as f:
         for r in csv.DictReader(f):
-            m = re.search(r'TPU\s*(\d{3,8})', r.get('หมายเหตุ') or '')
+            # ยาสมุนไพรบิลพิมพ์ TTMT แทน TPU (สเปก 5 แฟ้ม: สมุนไพรใช้ TTMTID) — user 24/12/2569
+            m = re.search(r'(?:TPU|TTMT)\s*(\d{3,8})', r.get('หมายเหตุ') or '')
             if m and r.get('รหัส'):
                 cand[(code_of(r['รหัส']), company_of(r['บริษัท']))].append((m.group(1), 'บิล', f"บิล {r['เลขที่บิล']}"))
 
