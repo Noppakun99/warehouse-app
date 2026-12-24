@@ -6,7 +6,7 @@
 
 import {
   STAGE_DAYS, stageOf, stageRank, diffSnapshot, bangkokDateTimeLabel,
-  REQ_TYPE_LABELS, limitLines, buildSummaryText, buildRequisitionText, buildRequisitionEditText,
+  REQ_TYPE_LABELS, limitLines, shortCompany, buildSummaryText, buildRequisitionText, buildRequisitionEditText,
 } from '../../supabase/functions/_shared/dailySummary.js'
 import { REQ_TYPES } from './reqType.js'
 
@@ -132,18 +132,20 @@ section('Test 5: buildSummaryText')
   const lines = diff.split('\n')
   assertEq(lines[0], '📋 สรุปคลังยาประจำวัน — 11/12/2026', 'บรรทัดหัว')
   assertEq(lines[1], 'เทียบกับสรุปครั้งก่อน 10/12/2026', 'mode diff บอกวันครั้งก่อน')
-  assertTrue(diff.includes('🔶 ใกล้หมดอายุ ภายใน 180 วัน 57 lot · ❌ หมดอายุค้างคลัง 3 lot'), 'ยอดรวมหมดอายุ')
-  assertTrue(diff.includes('เปลี่ยนขั้น 2 lot:'), 'หัวข้อเปลี่ยนขั้น')
-  assertTrue(diff.includes('• Amoxicillin lot L1 (5 กล่อง) exp 1/1/2027 — เข้าขั้น ≤30 วัน (เหลือ 21 วัน)'), 'บรรทัดเข้าขั้น')
-  assertTrue(diff.includes('• Cefdinir lot L2 (2 ขวด) exp 10/12/2026 — หมดอายุแล้ว (เกิน 1 วัน) [ตัดออกจากบัญชี]'), 'บรรทัดหมดอายุ + tags')
+  assertTrue(diff.includes('🔶 ใกล้หมดอายุภายใน 180 วัน 57 lot · เข้าช่วงใหม่ 1 lot:'), 'ยอดรวมใกล้หมดอายุ + จำนวนเข้าช่วงใหม่')
+  assertTrue(diff.includes('❌ หมดอายุค้างคลัง 3 lot · เพิ่งหมดอายุ 1 lot:'), 'ยอดรวมหมดอายุ + เพิ่งหมดอายุ')
+  assertTrue(diff.includes('• Amoxicillin lot L1 คงเหลือ 5 กล่อง หมดอายุ 1/1/2027 อีก 21 วัน (เพิ่งเข้าช่วง 30 วัน)'), 'บรรทัดเข้าช่วงใหม่')
+  assertTrue(lines.indexOf('• Amoxicillin lot L1 คงเหลือ 5 กล่อง หมดอายุ 1/1/2027 อีก 21 วัน (เพิ่งเข้าช่วง 30 วัน)') === lines.findIndex(l => l.startsWith('🔶')) + 1, 'lot ใกล้หมดอายุอยู่ใต้ 🔶 ทันที')
+  assertTrue(lines.findIndex(l => l.startsWith('• Cefdinir')) === lines.findIndex(l => l.startsWith('❌')) + 1, 'lot หมดอายุอยู่ใต้ ❌ ทันที')
+  assertTrue(diff.includes('• Cefdinir lot L2 คงเหลือ 2 ขวด หมดอายุ 10/12/2026 (เลยมา 1 วัน) [ตัดออกจากบัญชี]'), 'บรรทัดหมดอายุ + tags')
   assertTrue(diff.includes('↩️ ถึงกำหนดคืนบริษัท 2 lot · ใหม่ 2'), 'หัวข้อคืนบริษัท')
   assertTrue(diff.includes('• Para lot P1 — GPO · คืนภายใน 20/12/2026 (เหลือ 9 วัน)'), 'คืนบริษัทยังไม่เลย')
   assertTrue(diff.includes('• Ibu lot I1 — LBS · เลยกำหนดคืน 1/12/2026'), 'คืนบริษัทเลยกำหนด')
   assertTrue(diff.includes('⛔ ยาจ่ายได้หมด 4 รหัส · เพิ่งหมด 1'), 'หัวข้อยาหมด')
   assertTrue(diff.includes('• Lasix (1000137) — มีของรอตรวจรับ'), 'เพิ่งหมด + มีรอตรวจรับ')
-  assertTrue(diff.includes('📦 ของรอตรวจรับ 6 รหัส · 3 บิล — ค้างนานสุด:'), 'หัวข้อรอตรวจรับ')
-  assertTrue(diff.includes('• บิล B1 · GPO · รับ 1/12/2026 · ค้าง 10 วัน · 2 รายการ'), 'บิลค้าง')
-  assertTrue(diff.includes('• บิล B2 · LBS · ไม่ทราบวันรับ · 1 รายการ'), 'waitDays null')
+  assertTrue(diff.includes('📦 ของรอตรวจรับ 6 รหัส · 3 บิล — 2 บิลที่ค้างนานสุด:'), 'หัวข้อรอตรวจรับ')
+  assertTrue(diff.includes('• ค้าง 10 วัน · GPO · บิล B1 · 2 รายการ'), 'บิลค้าง')
+  assertTrue(diff.includes('• ไม่ทราบวันรับ · LBS · บิล B2 · 1 รายการ'), 'waitDays null')
   assertTrue(diff.includes('📝 ใบเบิกออนไลน์รอลงชีท 1 ใบ'), 'ใบเบิกรอลงชีท')
   const idx = (s) => lines.findIndex(l => l.startsWith(s))
   assertTrue(idx('🔶') < idx('📝') && idx('📝') < idx('↩️') && idx('↩️') < idx('⛔') && idx('⛔') < idx('📦'),
@@ -151,21 +153,23 @@ section('Test 5: buildSummaryText')
   assertEq(lines.at(-1), 'รายการเต็มดูในแอปคลังยา', 'บรรทัดท้าย')
 
   const noChange = buildSummaryText({ ...base, mode: 'diff', stageChanges: [], returnDueNew: [], stockoutNew: [] })
-  assertTrue(noChange.includes('ไม่มี lot เปลี่ยนขั้น'), 'diff ว่าง → ไม่มี lot เปลี่ยนขั้น')
+  assertTrue(noChange.includes('🔶 ใกล้หมดอายุภายใน 180 วัน 57 lot · ไม่มี lot เข้าช่วงใหม่'), 'diff ว่าง → ไม่มี lot เข้าช่วงใหม่')
+  assertTrue(noChange.split('\n').includes('❌ หมดอายุค้างคลัง 3 lot'), 'diff ว่าง → ❌ ไม่มีต่อท้าย')
   assertTrue(noChange.includes('↩️ ถึงกำหนดคืนบริษัท 2 lot · ใหม่ 0'), 'คืนบริษัทใหม่ 0')
   assertTrue(!noChange.includes('• Para'), 'ไม่มีรายการคืนใหม่ = ไม่ขึ้นบรรทัด')
 
   const bl = buildSummaryText({ ...base, mode: 'baseline' })
   assertEq(bl.split('\n')[1], 'ครั้งแรก — เก็บยอดวันนี้เป็นฐานเทียบ ครั้งหน้าแจ้งเฉพาะที่เปลี่ยน', 'baseline บรรทัดสอง')
-  assertTrue(!bl.includes('เปลี่ยนขั้น'), 'baseline ไม่มีเปลี่ยนขั้น')
+  assertTrue(!bl.includes('เข้าช่วงใหม่') && !bl.includes('เพิ่งหมดอายุ'), 'baseline ไม่มีเข้าช่วงใหม่')
+  assertTrue(bl.split('\n').includes('🔶 ใกล้หมดอายุภายใน 180 วัน 57 lot'), 'baseline ยอดรวมใกล้หมดอายุ')
   assertTrue(!bl.includes('เพิ่งหมด'), 'baseline ไม่มีเพิ่งหมด')
   assertTrue(!bl.includes('· ใหม่'), 'baseline ไม่มีคืนบริษัทใหม่')
   assertTrue(bl.includes('↩️ ถึงกำหนดคืนบริษัท 2 lot'), 'baseline ยังมียอดรวมคืนบริษัท')
-  assertTrue(bl.includes('• บิล B1'), 'baseline ยังแสดงบิลค้างนานสุด')
+  assertTrue(bl.includes('· บิล B1 ·'), 'baseline ยังแสดงบิลค้างนานสุด')
 
   const nh = buildSummaryText({ ...base, mode: 'no_history' })
   assertEq(nh.split('\n')[1], 'อ่านสรุปครั้งก่อนไม่ได้ — แสดงยอดรวมอย่างเดียว', 'no_history บรรทัดสอง')
-  assertTrue(!nh.includes('เปลี่ยนขั้น'), 'no_history ไม่มีเปลี่ยนขั้น')
+  assertTrue(!nh.includes('เข้าช่วงใหม่'), 'no_history ไม่มีเข้าช่วงใหม่')
 
   const zero = buildSummaryText({ ...base, mode: 'diff', returnDueCount: 0, pendingCodes: 0, pendingReqs: null })
   assertTrue(!zero.includes('↩️'), 'returnDueCount 0 ไม่ขึ้นหัวข้อ')
@@ -174,14 +178,18 @@ section('Test 5: buildSummaryText')
 
   const many = Array.from({ length: 20 }, (_, i) => ({ name: `D${i}`, lot: 'x', qtyLabel: '1', expLabel: '-', daysLeft: 100, to: 180, tags: '' }))
   const cut = buildSummaryText({ ...base, mode: 'diff', stageChanges: many })
-  assertTrue(cut.includes('เปลี่ยนขั้น 20 lot:'), 'นับครบ 20')
+  assertTrue(cut.includes('เข้าช่วงใหม่ 20 lot:'), 'นับครบ 20')
   assertTrue(cut.includes('• D14 ') && !cut.includes('• D15 '), 'แสดง 15 รายการแรก (topN เริ่มต้น)')
   assertTrue(cut.includes('…และอีก 5 รายการ (ดูในแอป)'), 'ตัดที่เหลือ')
 
   const bills = Array.from({ length: 12 }, (_, i) => ({ bill: `X${i}`, company: 'c', receivedLabel: '-', waitDays: i, items: 1 }))
   const cutB = buildSummaryText({ ...base, mode: 'diff', pendingOldest: bills, pendingBills: 12 })
-  assertTrue(cutB.includes('• บิล X9 ') && !cutB.includes('• บิล X10 '), 'บิลแสดง 10 (topPending เริ่มต้น)')
-  assertTrue(cutB.includes('…และอีก 2 บิล (ดูในแอป)'), 'ตัดบิลที่เหลือ')
+  assertTrue(cutB.includes('บิล X4 ') && !cutB.includes('บิล X5 '), 'บิลแสดง 5 (topPending เริ่มต้น · user สั่ง 24/12/2569)')
+  assertTrue(cutB.includes('12 บิล — 5 บิลที่ค้างนานสุด:') && !cutB.includes('…และอีก'), 'ไม่มีบรรทัดและอีก (ยอดบิลรวมอยู่ในหัวข้อแล้ว)')
+  assertEq(shortCompany('บริษัท ชุมชนเภสัชกรรม จำกัด (มหาชน)'), 'ชุมชนเภสัชกรรม', 'ตัดบริษัท/จำกัด (มหาชน)')
+  assertEq(shortCompany('บริษัท พรอส ฟาร์มา จำกัด'), 'พรอส ฟาร์มา', 'ตัดบริษัท/จำกัด')
+  assertEq(shortCompany('องค์การเภสัชกรรม'), 'องค์การเภสัชกรรม', 'ไม่ใช่บริษัท คงเดิม')
+  assertEq(shortCompany(''), '-', 'ว่าง = -')
 }
 
 // ────────────────────────────────────────────────────────────────────

@@ -66,6 +66,15 @@ export function limitLines(lines, n, unit = 'รายการ') {
 
 const daysText = (d) => (d < 0 ? `เกิน ${-d} วัน` : `เหลือ ${d} วัน`)
 
+/** ชื่อบริษัทย่อสำหรับไลน์ — ตัด "บริษัท"/"หจก." นำหน้า และ "จำกัด (มหาชน)" ท้าย */
+export function shortCompany(name) {
+  const s = String(name || '').trim()
+    .replace(/^(บริษัท|บจก\.|ห้างหุ้นส่วนจำกัด|หจก\.)\s*/, '')
+    .replace(/\s*จำกัด\s*(\(มหาชน\))?\s*$/, '')
+    .trim()
+  return s || '-'
+}
+
 /**
  * ข้อความสรุปรายวัน
  * d = { dateLabel, mode: 'diff'|'baseline'|'no_history', prevDateLabel, nearDays,
@@ -77,24 +86,23 @@ const daysText = (d) => (d < 0 ? `เกิน ${-d} วัน` : `เหลื�
  */
 export function buildSummaryText(d) {
   const topN = d.topN ?? 15
-  const topPending = d.topPending ?? 10
+  const topPending = d.topPending ?? 5
   const diff = d.mode === 'diff'
   const out = [`📋 สรุปคลังยาประจำวัน — ${d.dateLabel}`]
   if (d.mode === 'baseline') out.push('ครั้งแรก — เก็บยอดวันนี้เป็นฐานเทียบ ครั้งหน้าแจ้งเฉพาะที่เปลี่ยน')
   else if (d.mode === 'no_history') out.push('อ่านสรุปครั้งก่อนไม่ได้ — แสดงยอดรวมอย่างเดียว')
   else out.push(`เทียบกับสรุปครั้งก่อน ${d.prevDateLabel}`)
 
-  // 1. หมดอายุ / ใกล้หมดอายุ
-  out.push('', `🔶 ใกล้หมดอายุ ภายใน ${d.nearDays} วัน ${d.nearCount} lot · ❌ หมดอายุค้างคลัง ${d.expiredCount} lot`)
-  if (diff) {
-    const ch = d.stageChanges || []
-    if (ch.length === 0) out.push('ไม่มี lot เปลี่ยนขั้น')
-    else {
-      out.push(`เปลี่ยนขั้น ${ch.length} lot:`)
-      out.push(...limitLines(ch.map(c =>
-        `• ${c.name} lot ${c.lot} (${c.qtyLabel}) exp ${c.expLabel} — ${c.to === 'expired' ? 'หมดอายุแล้ว' : `เข้าขั้น ≤${c.to} วัน`} (${daysText(c.daysLeft)})${c.tags || ''}`), topN))
-    }
-  }
+  // 1. ใกล้หมดอายุ / หมดอายุ — lot ที่เปลี่ยนอยู่ใต้ยอดรวมของกลุ่มตัวเอง (user สั่ง 24/12/2569: อ่านต่อกันเข้าใจง่าย)
+  const ch = diff ? (d.stageChanges || []) : []
+  const chNear = ch.filter(c => c.to !== 'expired')
+  const chExp = ch.filter(c => c.to === 'expired')
+  out.push('', `🔶 ใกล้หมดอายุภายใน ${d.nearDays} วัน ${d.nearCount} lot${diff ? (chNear.length ? ` · เข้าช่วงใหม่ ${chNear.length} lot:` : ' · ไม่มี lot เข้าช่วงใหม่') : ''}`)
+  out.push(...limitLines(chNear.map(c =>
+    `• ${c.name} lot ${c.lot} คงเหลือ ${c.qtyLabel} หมดอายุ ${c.expLabel} อีก ${c.daysLeft} วัน (เพิ่งเข้าช่วง ${c.to} วัน)${c.tags || ''}`), topN))
+  out.push(`❌ หมดอายุค้างคลัง ${d.expiredCount} lot${chExp.length ? ` · เพิ่งหมดอายุ ${chExp.length} lot:` : ''}`)
+  out.push(...limitLines(chExp.map(c =>
+    `• ${c.name} lot ${c.lot} คงเหลือ ${c.qtyLabel} หมดอายุ ${c.expLabel} (เลยมา ${-c.daysLeft} วัน)${c.tags || ''}`), topN))
 
   // 2. ใบเบิกออนไลน์ — ต่อจากหมดอายุ (user สั่ง 14/12/2569 · เดิมอยู่ท้ายสุด)
   out.push('', `📝 ใบเบิกออนไลน์รอลงชีท ${d.pendingReqs == null ? 'นับไม่ได้' : `${d.pendingReqs} ใบ`}`)
@@ -116,13 +124,14 @@ export function buildSummaryText(d) {
     out.push(...limitLines(soNew.map(s => `• ${s.name} (${s.code}) — ${s.hasPending ? 'มีของรอตรวจรับ' : 'ไม่มีของรอตรวจรับ'}`), topN))
   }
 
-  // 5. ของรอตรวจรับ — บิลค้างนานสุดก่อน (user เลือก 09/12/2569)
+  // 5. ของรอตรวจรับ — บิลค้างนานสุดก่อน (user เลือก 09/12/2569) · 5 บิล ให้ข้อความไม่ยาวจนต้องกดอ่านเพิ่ม (user สั่ง 24/12/2569)
   out.push('')
   if (!d.pendingCodes) out.push('📦 ไม่มีของรอตรวจรับ')
   else {
-    out.push(`📦 ของรอตรวจรับ ${d.pendingCodes} รหัส · ${d.pendingBills} บิล — ค้างนานสุด:`)
-    out.push(...limitLines((d.pendingOldest || []).map(b =>
-      `• บิล ${b.bill} · ${b.company} · ${b.waitDays == null ? 'ไม่ทราบวันรับ' : `รับ ${b.receivedLabel} · ค้าง ${b.waitDays} วัน`} · ${b.items} รายการ`), topPending, 'บิล'))
+    const shown = (d.pendingOldest || []).slice(0, topPending)
+    out.push(`📦 ของรอตรวจรับ ${d.pendingCodes} รหัส · ${d.pendingBills} บิล — ${shown.length} บิลที่ค้างนานสุด:`)
+    out.push(...shown.map(b =>
+      `• ${b.waitDays == null ? 'ไม่ทราบวันรับ' : `ค้าง ${b.waitDays} วัน`} · ${shortCompany(b.company)} · บิล ${b.bill} · ${b.items} รายการ`))
   }
 
   out.push('', 'รายการเต็มดูในแอปคลังยา')
