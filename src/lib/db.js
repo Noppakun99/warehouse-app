@@ -21,6 +21,7 @@ import { purchaseDatesByCode, pendingRequestFor } from './purchaseReportSheet.js
 import { isExcursion, TEMP_MIN_DEFAULT, TEMP_MAX_DEFAULT } from './temperatureReport.js'
 import { pgOrValue } from './historyPeriods.js'
 import { buildSupplyStatus } from './reqStaffView.js'
+import { SWAP_ACTION_STATUS } from './swapReturnView.js'
 // ReorderApp import parseUnitFactor จาก db.js มาแต่เดิม — คงทางเข้าเดิมไว้ (ตัวจริงอยู่ drugProfile.js)
 export { parseUnitFactor }
 
@@ -1414,13 +1415,8 @@ export async function flagSwapReturn({ drugCode, drugName, lot, company, returnM
 // --- สถานะ "ดำเนินการ" ของยาที่ต้องเปลี่ยน/คืนบริษัท (ตาราง swap_return_action) ---
 // key = code|lot|company (ไม่ใช่ inventory.id — inventory มีแถวซ้ำ code+lot จริง)
 // เก็บแยกจาก inventory เพราะ inventory ถูก replace ทั้งตารางทุกครั้งที่ import CSV
-export const SWAP_ACTION_STATUS = {
-  pending:   'ยังไม่ทำ',
-  notified:  'แจ้งบริษัทแล้ว',
-  sent:      'ส่งคืนแล้ว',
-  accepted:  'บริษัทรับแล้ว',
-  no_return: 'ไม่คืน',
-}
+// label อยู่ใน pure module swapReturnView.js (popup + golden test ใช้ร่วม) — re-export ให้ import เดิมใช้ได้
+export { SWAP_ACTION_STATUS }
 
 export function swapActionKey(code, lot, company) {
   return `${String(code || '').trim()}|${String(lot || '-').trim()}|${String(company || '').trim()}`

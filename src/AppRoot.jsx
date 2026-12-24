@@ -8,6 +8,7 @@ import {
   AlertTriangle, ChevronDown, ChevronUp,
   Eye, EyeOff, X, Bell, Search, RefreshCcw, FileDown, Printer,
   Filter, WifiOff,
+  AlarmClock, MessageCircle, Megaphone, TrendingDown, AlertCircle, FileText, Check, CheckCircle2, Copy,
 } from 'lucide-react';
 import App                from './App';
 import DrugSearchBar, { DrugTypeBadge } from './DrugSearchBar';
@@ -23,6 +24,12 @@ import { summarizePurchaseStatus } from './lib/purchaseReportSheet';
 import { buildNewDrugs, buildFormularyOut, countReceivedNew, NEW_DRUG_DAYS } from './lib/formularyChange';
 import { buildLotReturnPolicies, returnPolicyLabel, policySourceNote, unitLabel, qtyWithUnit } from './lib/drugProfile';
 import { matchReceiveDetails } from './lib/receiveMatch';
+import {
+  swapFmtDeadline, swapFmtExp, swapStatusText, swapRateText, swapActionLabel, swapDueBox, swapNeed,
+  swapGroups, swapCounts, swapKeep, buildSwapLineText, buildSwapPrintHtml, SWAP_ACTION_STEPS,
+} from './lib/swapReturnView';
+import { copyText } from './lib/clipboard';
+import Toast from './Toast';
 import { buildWorkQueue, describeNextCycle, isSwapRed, isSwapOpen } from './lib/workQueue';
 import { pickPopupRows, readSeen, writeSeen, popupStorageKey } from './lib/popupSeen';
 import { localYmd } from '../supabase/functions/_shared/usageRow.js';
@@ -1171,18 +1178,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null, initialPa
 }
 
 // ---- Popup ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด (เด้งตอน login) ----
-// deadline เก็บเป็น ISO YYYY-MM-DD → DD/MM/YYYY (พ.ศ.)
-const swapFmtDeadline = (iso) => {
-  if (!iso) return '-';
-  const [y, m, d] = String(iso).split('-').map(Number);
-  return (y && m && d) ? `${d}/${m}/${y + 543}` : String(iso);
-};
-// exp เก็บเป็น D/M/YYYY (ค.ศ.) ใน inventory — แปลงเป็น พ.ศ. (คนละ format กับ deadline)
-const swapFmtExp = (raw) => {
-  if (!raw) return '-';
-  const [d, m, y] = String(raw).split('/').map(Number);
-  return (d && m && y) ? `${d}/${m}/${y + 543}` : String(raw);
-};
+// format วันที่/สถานะ/ข้อความไลน์/กระดาษพิมพ์ อยู่ใน src/lib/swapReturnView.js (pure + golden test) — import ที่หัวไฟล์
 // date input แสดง DD/MM/YYYY (พ.ศ.) ทับ hidden <input type="date"> — Rule #3/#14
 // ห้ามใช้ plain <input type="date"> เพราะ browser US locale แสดง MM/DD/YYYY
 function SwapActionDateInput({ value, onChange, className = '' }) {
@@ -1195,9 +1191,6 @@ function SwapActionDateInput({ value, onChange, className = '' }) {
     </div>
   );
 }
-// daysToDeadline null (ไม่ใช่ overdue) = คืนได้หลังหมดอายุแบบไม่จำกัดเวลา ที่หมดอายุแล้ว — ไม่มีเส้นตาย
-const swapStatusText = (r) => r.status === 'overdue' ? 'พ้นกำหนดแล้ว' : r.daysToDeadline == null ? 'คืนได้แล้ว' : `เหลือ ${r.daysToDeadline} วัน`;
-const swapRateText = (r) => r.avgBaseUnit ? `~${Math.round(r.avgBaseUnit).toLocaleString()} ${unitLabel(r.baseUnit) || 'หน่วย'}/เดือน` : 'ไม่มีการเบิก';
 
 // normExpDate + matchReceiveDetails ย้ายไป src/lib/receiveMatch.js (ใช้ร่วมกับโมดอลแผนผัง App.jsx
 // โดยไม่ชน circular import) — import ไว้ที่หัวไฟล์
@@ -1344,12 +1337,40 @@ function LineQuotaPopup({ info, onClose }) {
   );
 }
 
+// สีกล่องนับวัน (tone จาก swapDueBox) — ตัวที่น่าจะใช้หมดเองใช้ slate
+const SWAP_TONE = {
+  rose:   'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900',
+  orange: 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900',
+  amber:  'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900',
+  sky:    'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-900',
+  slate:  'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+};
+const SWAP_FILTER_DEFS = [
+  ['all', 'ทั้งหมด', 'text-slate-800 dark:text-slate-100'],
+  ['overdue', 'พ้นกำหนดแล้ว', 'text-rose-600 dark:text-rose-400'],
+  ['due', 'ใกล้พ้นกำหนด', 'text-amber-600 dark:text-amber-400'],
+  ['todo', 'ยังไม่ดำเนินการ', 'text-slate-800 dark:text-slate-100'],
+];
+const swapBtnLine = 'inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-colors bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-50';
+const swapSeg = 'shrink-0 inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors whitespace-nowrap';
+const SWAP_SEG = {
+  off:  `${swapSeg} bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-400`,
+  done: `${swapSeg} bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300`,
+  on:   `${swapSeg} bg-amber-500 border-amber-500 text-white`,
+  no:   `${swapSeg} bg-slate-600 border-slate-600 text-white`,
+};
+
 function SwapReturnPopup({ rows = [], auth, onClose }) {
   const [flagged, setFlagged] = React.useState({});
   const [exporting, setExporting] = React.useState(false);
   // สถานะดำเนินการที่แก้ในหน้านี้ (override ค่าที่มาจาก DB จนกว่าจะโหลดใหม่)
   const [actions, setActions] = React.useState({});
   const [savingKey, setSavingKey] = React.useState(null);
+  const [savedKey, setSavedKey] = React.useState(null);
+  const [filter, setFilter] = React.useState('all');
+  const [depOpen, setDepOpen] = React.useState(false);   // กลุ่ม "น่าจะใช้หมดเอง" พับไว้ล่างสุด
+  const [lineDlg, setLineDlg] = React.useState(null);    // { sub, text } — กล่องดู/แก้ข้อความก่อนคัดลอกส่งไลน์
+  const [toast, setToast] = React.useState(null);        // { message, tone } — ผลการกด (Toast.jsx)
   // แก้สถานะได้เฉพาะเจ้าหน้าที่คลังยา + admin — role อื่นเห็นอย่างเดียว (read-only)
   const canEdit = auth?.role === 'staff' || auth?.role === 'admin';
   const [drugDetails, setDrugDetails] = React.useState(null); // receive_logs — คลิกรายการดูประวัติรับยา (ชุดเดียวกับโมดอลใกล้หมดอายุ)
@@ -1364,10 +1385,15 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
   // ถ้า key สถานะด้วย rowKey แถวซ้ำจะโชว์สถานะคนละค่าทั้งที่ DB มีแถวเดียว (เขียนทับกันเงียบๆ)
   const rowKey = (r) => r.id ?? `${r.code}|${r.lot}|${r.location}`;
   const actionKey = (r) => swapActionKey(r.code, r.lot, r.company);
-  const fmtThai = swapFmtDeadline;
-  const fmtExp = swapFmtExp;
-  const overdue = rows.filter(r => r.status === 'overdue');
-  const due = rows.filter(r => r.status === 'due');
+  // แถวพร้อมสถานะล่าสุดที่แก้ในหน้านี้ — ตัวกรอง/ตัวเลข/ไลน์/พิมพ์/Excel ใช้ชุดนี้ชุดเดียว (Rule #6)
+  const liveRows = rows.map(r => {
+    const a = actions[actionKey(r)];
+    return a ? { ...r, actionStatus: a.status, actionDate: a.date || null } : r;
+  });
+  const counts = swapCounts(liveRows);
+  const shown = liveRows.filter(r => swapKeep(r, filter));
+  const groups = swapGroups(shown);
+
   const handleFlag = async (r) => {
     try {
       await flagSwapReturn({
@@ -1375,7 +1401,7 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
         returnMonths: r.returnMonths, deadline: r.deadline, daysLeft: r.daysToDeadline,
       }, auth);
       setFlagged(prev => ({ ...prev, [rowKey(r)]: true }));
-    } catch { /* เงียบ — ไม่บล็อกการใช้งาน */ }
+    } catch { setToast({ message: 'แจ้งหัวหน้าไม่สำเร็จ ลองใหม่อีกครั้ง', tone: 'error' }); }
   };
   // บันทึกสถานะดำเนินการ (status และ/หรือ วันที่) — upsert ต่อ code|lot|company
   // key ด้วย actionKey ให้ตรงกับ DB — แถว inventory ที่ซ้ำ code+lot จะอัปเดตพร้อมกันทุกแถว
@@ -1384,203 +1410,266 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
     const cur = actions[k] || { status: r.actionStatus || 'pending', date: r.actionDate || '' };
     const next = { ...cur, ...patch };
     setActions(prev => ({ ...prev, [k]: next }));   // optimistic — ผู้ใช้เห็นผลทันที
-    setSavingKey(k);
+    setSavingKey(k); setSavedKey(null);
     try {
       await upsertSwapReturnAction({
         drugCode: r.code, drugName: r.name, lot: r.lot, company: r.company,
         status: next.status, actionDate: next.date || null,
       }, auth);
+      setSavedKey(k);
     } catch {
       setActions(prev => ({ ...prev, [k]: cur }));  // ล้มเหลว → คืนค่าเดิม ไม่หลอกว่าบันทึกแล้ว
+      setToast({ message: 'บันทึกสถานะไม่สำเร็จ ลองใหม่อีกครั้ง', tone: 'error' });
     } finally { setSavingKey(null); }
   };
+  // กดขั้น: ใส่วันที่วันนี้ให้เองถ้ายังว่าง · กลับไป "ยังไม่ทำ" = ล้างวันที่
+  // กดขั้นเดิมซ้ำ = ไม่ทำอะไร (กัน upsert + audit log ซ้ำ)
+  const pickStep = (r, status, cur) => {
+    if (status === cur.status) return;
+    saveAction(r, status === 'pending' ? { status, date: '' } : { status, date: cur.date || localYmd(new Date()) });
+  };
   const handleExport = async () => {
-    if (exporting || rows.length === 0) return;
+    if (exporting || liveRows.length === 0) return;
     setExporting(true);
     try {
-      await exportToExcel(rows, SWAP_RETURN_EXCEL_COLS, 'ยาต้องเปลี่ยนคืน',
-        `ยาต้องเปลี่ยนคืน_${new Date().toISOString().slice(0, 10)}.xlsx`, auth);
-    } catch { /* เงียบ */ }
+      await exportToExcel(liveRows, SWAP_RETURN_EXCEL_COLS, 'ยาต้องเปลี่ยนคืน',
+        `ยาต้องเปลี่ยนคืน_${localYmd(new Date())}.xlsx`, auth);
+    } catch { setToast({ message: 'ส่งออก Excel ไม่สำเร็จ', tone: 'error' }); }
     finally { setExporting(false); }
   };
-  const handlePrint = () => {
-    const esc = (s) => String(s ?? '-').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-    const today = swapFmtDeadline(new Date().toISOString().slice(0, 10));
-    const section = (title, list, tone) => !list.length ? '' : `
-      <h2 style="color:${tone};margin:14px 0 4px">${title} (${list.length})</h2>
-      <table><thead><tr>
-        <th>สถานะ</th><th>ชื่อยา</th><th>รหัสยา</th><th>Lot</th><th>ที่เก็บ</th><th>วันที่คลังรับ</th><th>EXP</th>
-        <th>คงเหลือ</th><th>บริษัท</th><th>ต้องคืนภายใน</th><th>เบิก/เดือน</th><th>ดำเนินการ</th><th>วันที่</th><th>นโยบาย</th>
-      </tr></thead><tbody>
-      ${list.map(r => `<tr>
-        <td>${esc(swapStatusText(r))}</td><td>${esc(r.name)}</td><td>${esc(r.code)}</td>
-        <td>${esc(r.lot)}</td><td>${esc(r.location)}</td><td>${esc(swapFmtDeadline(r.receiveDate))}</td><td>${esc(swapFmtExp(r.exp))}</td>
-        <td style="text-align:right">${esc(qtyWithUnit(r.qty, r.unit))}</td>
-        <td>${esc(r.company)}</td><td>${esc(swapFmtDeadline(r.deadline))}</td>
-        <td style="text-align:right">${esc(swapRateText(r))}</td>
-        <td>${esc(SWAP_ACTION_STATUS[r.actionStatus] || SWAP_ACTION_STATUS.pending)}</td>
-        <td>${esc(swapFmtDeadline(r.actionDate))}</td>
-        <td style="font-size:10px">${esc(r.policyText || '-')}</td>
-      </tr>`).join('')}
-      </tbody></table>`;
-    const html = `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8">
-      <title>ยาต้องเปลี่ยน/คืนบริษัท</title>
-      <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-      <style>
-        *{font-family:'Sarabun',sans-serif;box-sizing:border-box}
-        body{margin:20px;color:#1e293b}
-        h1{font-size:18px;margin:0 0 2px}
-        .sub{color:#64748b;font-size:12px;margin:0 0 8px}
-        table{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px}
-        th,td{border:1px solid #cbd5e1;padding:4px 6px;text-align:left;vertical-align:top}
-        th{background:#f1f5f9;font-weight:700}
-        @media print{body{margin:0}}
-      </style></head><body>
-      <h1>ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด</h1>
-      <p class="sub">พิมพ์เมื่อ ${today} · ทั้งหมด ${rows.length} รายการ${overdue.length ? ` (พ้นกำหนดแล้ว ${overdue.length})` : ''}</p>
-      ${section('พ้นกำหนดคืนแล้ว', overdue, '#be123c')}
-      ${section('ใกล้พ้นกำหนด', due, '#b45309')}
-      <script>window.onload=function(){window.print()}</script>
-      </body></html>`;
-    openPrintView(html);   // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView (Rule #4)
+  // กล่องเลือก พิมพ์/บันทึก PDF + Blob URL + fallback LINE WebView อยู่ใน openPrintView (Rule #4)
+  const handlePrint = () => openPrintView(buildSwapPrintHtml(liveRows, localYmd(new Date())));
+  // คัดลอกทั้งหมด = ตามตัวกรองที่เลือก · กลุ่มน่าจะใช้หมดเองรวมเฉพาะตอนกางอยู่
+  const openLineAll = () => {
+    const list = shown.filter(r => !r.willDeplete || r.status === 'overdue' || depOpen);
+    if (!list.length) return;
+    setLineDlg({ sub: `${list.length} รายการตามตัวกรองที่เลือกอยู่`, text: buildSwapLineText(list) });
   };
-  const Row = (r) => {
-    const rk = rowKey(r);
-    const ak = actionKey(r);
-    const isFlagged = flagged[rk];
-    const isOpen = expandedKey === rk;
-    // สถานะที่แก้ในหน้านี้ชนะค่าที่มาจาก DB (ยังไม่ refetch) — key ด้วย actionKey
-    // แถวซ้ำ code+lot จึงเห็นค่าเดียวกันทันทีที่แก้แถวใดแถวหนึ่ง (ตรงกับที่ DB เก็บจริง)
-    const curAction = actions[ak] || { status: r.actionStatus || 'pending', date: r.actionDate || '' };
-    const det = matchReceiveDetails(drugDetails, r); // ประวัติรับยา — helper กลางชุดเดียวกับโมดอลใกล้หมดอายุ
-    // willDeplete = ของจะหมดเองก่อนถึง deadline (ตามเรทเบิก) → ไม่ต้องคืน (flag จาง ไม่ซ่อน — ดู CONTEXT.md §ความจำเป็นต้องคืน)
-    return (
-      <div key={rk} className={`rounded-lg border overflow-hidden ${r.willDeplete ? 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 opacity-80' : 'bg-white dark:bg-slate-900 border-amber-200 dark:border-amber-900/60'}`}>
-        <div onClick={() => setExpandedKey(isOpen ? null : rk)} className="px-3 py-2 cursor-pointer hover:bg-amber-50/60 dark:hover:bg-amber-950/50">
-          <div className="flex items-center gap-2 flex-wrap">
-            <ChevronDown size={13} className={`text-amber-600 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full border shrink-0 ${r.status === 'overdue' ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/60' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300'}`}>
-              {r.status === 'overdue' ? 'พ้นกำหนด' : r.daysToDeadline == null ? 'คืนได้แล้ว' : `เหลือ ${r.daysToDeadline} วัน`}
-            </span>
-            <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate min-w-0">{r.name}</span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">Lot {r.lot} · {r.location}</span>
-            {r.receiveDate && <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">คลังรับ {fmtThai(r.receiveDate)}</span>}
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">EXP {fmtExp(r.exp)}</span>
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0">คงเหลือ {qtyWithUnit(r.qty, r.unit)}</span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">{r.company}</span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 shrink-0">{r.deadline ? `ต้องคืนภายใน ${fmtThai(r.deadline)}` : 'ไม่มีกำหนดคืน'}</span>
-            {isFlagged ? (
-              <span className="ml-auto text-[11px] font-semibold text-emerald-600 shrink-0">แจ้งหัวหน้าแล้ว</span>
-            ) : (
-              <button onClick={(e) => { e.stopPropagation(); handleFlag(r); }}
-                className="ml-auto text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white px-3 py-1 rounded-md transition-colors shrink-0">
-                แจ้งหัวหน้า
-              </button>
-            )}
-          </div>
-          {/* ดำเนินการ + วันที่ — staff/admin แก้ได้, role อื่นเห็นอย่างเดียว. stopPropagation กันคลิกแล้วไปพับ/กางประวัติ */}
-          <div className="flex items-center gap-2 flex-wrap mt-1.5" onClick={(e) => e.stopPropagation()}>
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">ดำเนินการ:</span>
-            {canEdit ? (
-              <>
-                <select
-                  value={curAction.status}
-                  onChange={(e) => saveAction(r, { status: e.target.value })}
-                  className="text-[11px] border border-slate-300 dark:border-slate-600 rounded-md px-2 py-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                >
-                  {Object.entries(SWAP_ACTION_STATUS).map(([v, label]) => (
-                    <option key={v} value={v}>{label}</option>
-                  ))}
-                </select>
-                <SwapActionDateInput
-                  value={curAction.date}
-                  onChange={(v) => saveAction(r, { date: v })}
-                  className="w-32"
-                />
-                {savingKey === ak && <RefreshCcw size={12} className="animate-spin text-amber-600" />}
-              </>
-            ) : (
-              <>
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${curAction.status === 'pending' ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900/60'}`}>
-                  {SWAP_ACTION_STATUS[curAction.status] || SWAP_ACTION_STATUS.pending}
-                </span>
-                {curAction.date && <span className="text-[11px] text-slate-500 dark:text-slate-400">{fmtThai(curAction.date)}</span>}
-              </>
-            )}
-          </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            <span className="font-semibold text-slate-600 dark:text-slate-300">เบิกเฉลี่ย/เดือน (6 ด.ล่าสุด):</span>{' '}
-            {r.avgBaseUnit ? `~${Math.round(r.avgBaseUnit).toLocaleString()} ${unitLabel(r.baseUnit) || 'หน่วย'}/เดือน` : 'ไม่มีการเบิก'}
-          </p>
-          {r.willDeplete && (
-            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1 flex items-center gap-1">
-              <span className="font-semibold">คาดว่าจะหมดเองก่อน</span>
-              (ใช้ ~{Math.round(r.avgPerDay)}/วัน · คงเหลือพอ ~{r.coverageDays} วัน) — อาจไม่ต้องคืน
-            </p>
-          )}
-          {r.policyText && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-              <span className="font-semibold text-slate-600 dark:text-slate-300">นโยบาย:</span> {r.policyText}
-            </p>
-          )}
-          <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 mt-1 flex items-center gap-1">
-            <ChevronDown size={12} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-            {isOpen ? 'ซ่อนประวัติรับยา' : 'ดูประวัติรับยา'}
-          </p>
+  const doCopy = async () => {
+    const ok = await copyText(lineDlg.text);
+    setToast(ok
+      ? { message: 'คัดลอกแล้ว — เปิดไลน์แล้ววางได้เลย', tone: 'success' }
+      : { message: 'คัดลอกไม่สำเร็จ — กดค้างที่ข้อความแล้วเลือกคัดลอกเอง', tone: 'error' });
+  };
+
+  const renderSteps = (r, cur) => {
+    if (!canEdit) {
+      return (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${cur.status === 'pending' ? SWAP_TONE.slate : SWAP_TONE.sky}`}>
+            {swapActionLabel(cur.status)}
+          </span>
+          {cur.date && <span className="text-xs text-slate-500 dark:text-slate-400">{swapFmtDeadline(cur.date)}</span>}
         </div>
-        {isOpen && <div className="px-3 border-t border-amber-100 dark:border-amber-900/50"><ReceiveHistoryDetail details={det.rows} scope={det.scope} /></div>}
+      );
+    }
+    const idx = SWAP_ACTION_STEPS.indexOf(cur.status);
+    return (
+      <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+        {SWAP_ACTION_STEPS.map((k, i) => (
+          <React.Fragment key={k}>
+            <button type="button" onClick={() => pickStep(r, k, cur)} aria-pressed={i === idx}
+              className={i === idx ? SWAP_SEG.on : (idx >= 0 && i < idx) ? SWAP_SEG.done : SWAP_SEG.off}>
+              {idx >= 0 && i < idx && <Check size={12} />}{swapActionLabel(k)}
+            </button>
+            {i < SWAP_ACTION_STEPS.length - 1 && <ChevronRight size={12} className="shrink-0 text-slate-300 dark:text-slate-600" />}
+          </React.Fragment>
+        ))}
+        <span className="shrink-0 mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700" />
+        <button type="button" onClick={() => pickStep(r, 'no_return', cur)} aria-pressed={cur.status === 'no_return'}
+          className={cur.status === 'no_return' ? SWAP_SEG.no : SWAP_SEG.off}>
+          {swapActionLabel('no_return')}
+        </button>
       </div>
     );
   };
-  return (
-    <div className="fixed inset-0 bg-slate-900/70 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-      <div className="bg-amber-50 dark:bg-amber-950/40 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col animate-in fade-in zoom-in duration-200">
-        <div className="p-5 flex justify-between items-start gap-3 shrink-0 rounded-t-2xl bg-amber-500 text-white">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle size={22} className="text-white shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <h3 className="text-lg font-bold leading-tight">ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด</h3>
-              <p className="text-amber-50 text-xs mt-0.5">
-                มี {rows.length} รายการ{overdue.length > 0 ? ` (พ้นกำหนดแล้ว ${overdue.length})` : ''}
-                {rows.some(r => r.willDeplete) ? ` · ควรคืนจริง ${rows.filter(r => !r.willDeplete).length}` : ''} — แจ้งหัวหน้าให้ดำเนินการก่อนตกหล่น
-              </p>
-            </div>
+
+  const Card = (r) => {
+    const rk = rowKey(r);
+    const ak = actionKey(r);
+    const isOpen = expandedKey === rk;
+    const cur = { status: r.actionStatus || 'pending', date: r.actionDate || '' };
+    const det = matchReceiveDetails(drugDetails, r); // ประวัติรับยา — helper กลางชุดเดียวกับโมดอลใกล้หมดอายุ
+    const box = swapDueBox(r);
+    // willDeplete = ของจะหมดเองก่อนถึง deadline (ตามเรทเบิก) → อาจไม่ต้องคืน (จาง ไม่ซ่อน — ดู CONTEXT.md §ความจำเป็นต้องคืน)
+    const need = swapNeed(r);
+    const deplete = need.kind === 'deplete';
+    return (
+      <div key={rk} className={`rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden ${deplete ? 'opacity-90' : ''}`}>
+        <div className="flex flex-col sm:flex-row">
+          <div className={`flex sm:flex-col items-baseline sm:items-start justify-between sm:justify-center gap-2 sm:gap-0.5 px-3 py-2 sm:w-36 sm:shrink-0 border-b sm:border-b-0 sm:border-r ${SWAP_TONE[deplete ? 'slate' : box.tone]}`}>
+            <span className="text-lg font-bold leading-tight tabular-nums whitespace-nowrap">{box.big}</span>
+            <span className="text-[11px] font-medium leading-snug">{box.small}</span>
           </div>
-          <button onClick={onClose} className="text-white/80 hover:text-white bg-black/10 hover:bg-black/20 p-2 rounded-xl transition-colors shrink-0">
+          <div className="flex-1 min-w-0 p-3 space-y-2.5">
+            <div className="min-w-0">
+              <p className="font-bold text-[15px] leading-snug text-slate-800 dark:text-slate-100 break-words">{r.name}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate" title={r.company}>{r.code} · {r.company}</p>
+            </div>
+            {/* คงเหลือกว้าง 2 ช่อง — หน่วยลังยาว "24 กล่อง (100 เม็ด)" ไม่โดนตัด */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+              {[['Lot', r.lot], ['ที่เก็บ', r.location || '-'], ['EXP', swapFmtExp(r.exp)], ['คงเหลือ', qtyWithUnit(r.qty, r.unit)]].map(([k, v], i) => (
+                <div key={k} className={`rounded-xl border px-2.5 py-1.5 min-w-0 ${i === 3 ? 'col-span-2' : ''} ${i === 3 && !deplete ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900' : 'bg-slate-50 dark:bg-slate-800/70 border-slate-100 dark:border-slate-700'}`}>
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{k}</p>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 tabular-nums truncate" title={String(v)}>{v}</p>
+                </div>
+              ))}
+            </div>
+            <p className={`text-xs flex items-start gap-1.5 ${deplete ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+              {deplete ? <TrendingDown size={14} className="shrink-0 mt-px" /> : <AlertCircle size={14} className="shrink-0 mt-px" />}
+              <span><b>{deplete ? 'น่าจะใช้หมดเองก่อนกำหนด' : 'ควรคืน'}</b> — {need.text}</span>
+            </p>
+            {(r.policyText || r.receiveDate) && (
+              <p className="text-xs text-slate-500 dark:text-slate-400 flex items-start gap-1.5">
+                <FileText size={14} className="shrink-0 mt-px" />
+                <span>
+                  {r.policyText && <><b className="text-slate-600 dark:text-slate-300">นโยบาย:</b> {r.policyText}</>}
+                  {r.policyText && r.receiveDate && ' · '}
+                  {r.receiveDate && `คลังรับ ${swapFmtDeadline(r.receiveDate)}`}
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 px-3 py-2.5 space-y-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">ดำเนินการ</span>
+            <div className="min-w-0 max-w-full">{renderSteps(r, cur)}</div>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {canEdit && (
+              <>
+                <span className="text-xs text-slate-500 dark:text-slate-400">วันที่</span>
+                <SwapActionDateInput value={cur.date} onChange={(v) => saveAction(r, { date: v })} className="w-32" />
+                {savingKey === ak && <RefreshCcw size={12} className="animate-spin text-amber-600" />}
+                {savedKey === ak && savingKey !== ak && (
+                  <span className="text-xs text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1"><Check size={12} />บันทึกแล้ว</span>
+                )}
+              </>
+            )}
+            <span className="flex-1" />
+            <button type="button" onClick={() => setExpandedKey(isOpen ? null : rk)}
+              className="text-xs font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 hover:underline">
+              <ChevronDown size={13} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+              {isOpen ? 'ซ่อนประวัติรับยา' : 'ประวัติรับยา'}
+            </button>
+            <button type="button" onClick={() => setLineDlg({ sub: r.name, text: buildSwapLineText([r]) })}
+              className={`${swapBtnLine} text-xs px-3 py-1.5`}>
+              <MessageCircle size={13} /> คัดลอกส่งไลน์
+            </button>
+            {canEdit && (flagged[rk] ? (
+              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"><CheckCircle2 size={13} />แจ้งหัวหน้าแล้ว</span>
+            ) : (
+              <button type="button" onClick={() => handleFlag(r)}
+                className={`${swapBtnLine} text-xs px-3 py-1.5 !border-amber-400 dark:!border-amber-700 !text-amber-700 dark:!text-amber-300`}>
+                <Megaphone size={13} /> แจ้งหัวหน้า
+              </button>
+            ))}
+          </div>
+          {isOpen && <div className="border-t border-slate-200 dark:border-slate-700"><ReceiveHistoryDetail details={det.rows} scope={det.scope} /></div>}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/70 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div className="bg-amber-500 text-white px-4 sm:px-5 py-4 flex items-start gap-3 shrink-0">
+          <AlarmClock size={22} className="shrink-0 mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-bold leading-tight">ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด</h3>
+            <p className="text-amber-50 text-xs mt-0.5">
+              {counts.all} รายการ · พ้นกำหนดแล้ว {counts.overdue} · ยังไม่ดำเนินการ {counts.todo} — แจ้งหัวหน้าก่อนตกหล่น
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="ปิด" className="p-2 rounded-xl bg-black/10 hover:bg-black/20 transition-colors shrink-0">
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-auto p-4 space-y-2 flex-1">
-          {overdue.length > 0 && (
-            <>
-              <p className="text-xs font-bold text-rose-700 dark:text-rose-300 px-1">พ้นกำหนดคืนแล้ว ({overdue.length})</p>
-              {overdue.map(Row)}
-            </>
-          )}
-          {due.length > 0 && (
-            <>
-              <p className="text-xs font-bold text-amber-700 dark:text-amber-300 px-1 pt-1">ใกล้พ้นกำหนด ({due.length})</p>
-              {due.map(Row)}
-            </>
-          )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 sm:px-4 pt-3 shrink-0">
+          {SWAP_FILTER_DEFS.map(([k, label, tone]) => (
+            <button key={k} type="button" onClick={() => setFilter(k)} aria-pressed={filter === k}
+              className={`text-left rounded-xl border px-3 py-2 min-w-0 transition-colors ${filter === k ? 'border-amber-500 ring-1 ring-amber-500 bg-amber-50 dark:bg-amber-950/40' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-amber-400'}`}>
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">{label}</p>
+              <p className={`text-xl font-bold leading-tight tabular-nums ${tone}`}>{counts[k]} <span className="text-xs font-semibold">รายการ</span></p>
+            </button>
+          ))}
         </div>
-        <div className="bg-white dark:bg-slate-900 p-3 border-t border-amber-200 dark:border-amber-900/60 flex justify-between items-center gap-2 shrink-0 rounded-b-2xl flex-wrap">
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 min-w-0">ดูรายละเอียดเพิ่มเติมได้ที่ระบบแผนผัง ▸ ใกล้หมดอายุ</p>
-          <div className="flex items-center gap-2 shrink-0">
-            <button onClick={handlePrint} disabled={rows.length === 0}
-              className="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-sm font-medium transition-colors disabled:opacity-50">
-              <Printer size={15}/> พิมพ์
+
+        <div className="overflow-y-auto px-3 sm:px-4 py-3 space-y-4 flex-1 min-h-0">
+          {groups.overdue.length > 0 && (
+            <section className="space-y-2">
+              <p className="text-xs font-bold text-rose-700 dark:text-rose-300 px-1">พ้นกำหนดคืนแล้ว ({groups.overdue.length})</p>
+              {groups.overdue.map(Card)}
+            </section>
+          )}
+          {groups.due.length > 0 && (
+            <section className="space-y-2">
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-300 px-1">ใกล้พ้นกำหนด — เรียงตามวันที่ต้องคืน ({groups.due.length})</p>
+              {groups.due.map(Card)}
+            </section>
+          )}
+          {groups.deplete.length > 0 && (
+            <section className="space-y-2">
+              <button type="button" onClick={() => setDepOpen(v => !v)} aria-expanded={depOpen}
+                className="w-full flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 px-1 text-left">
+                <ChevronDown size={13} className={`shrink-0 transition-transform ${depOpen ? 'rotate-180' : ''}`} />
+                น่าจะใช้หมดเองก่อนกำหนด — อาจไม่ต้องคืน ({groups.deplete.length})
+              </button>
+              {depOpen && groups.deplete.map(Card)}
+            </section>
+          )}
+          {shown.length === 0 && <p className="text-center text-sm text-slate-500 dark:text-slate-400 py-10">ไม่มีรายการในตัวกรองนี้</p>}
+        </div>
+
+        <div className="border-t border-slate-200 dark:border-slate-700 px-3 sm:px-4 py-3 flex flex-wrap items-center gap-2 justify-between shrink-0">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 min-w-0">ดูทั้งหมดได้ที่ แผนผัง ▸ ใกล้หมดอายุ</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button type="button" onClick={openLineAll} disabled={shown.length === 0} className={`${swapBtnLine} text-sm px-3.5 py-2`}>
+              <MessageCircle size={15} /> คัดลอกส่งไลน์
             </button>
-            <button onClick={handleExport} disabled={exporting || rows.length === 0}
-              className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-medium transition-colors disabled:opacity-50">
-              {exporting ? <RefreshCcw size={15} className="animate-spin"/> : <FileDown size={15}/>} Excel
+            <button type="button" onClick={handlePrint} disabled={liveRows.length === 0} className={`${swapBtnLine} text-sm px-3.5 py-2`}>
+              <Printer size={15} /> พิมพ์ / PDF
             </button>
-            <button onClick={onClose} className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-sm font-medium transition-colors">
+            <button type="button" onClick={handleExport} disabled={exporting || liveRows.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-colors disabled:opacity-50">
+              {exporting ? <RefreshCcw size={15} className="animate-spin" /> : <FileDown size={15} />} Excel
+            </button>
+            <button type="button" onClick={onClose} className="px-5 py-2 bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white rounded-xl text-sm font-semibold transition-colors">
               รับทราบ
             </button>
           </div>
         </div>
       </div>
+
+      {lineDlg && (
+        <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={() => setLineDlg(null)}>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center gap-3">
+              <div className="w-9 h-9 bg-green-100 dark:bg-green-950/60 rounded-xl flex items-center justify-center text-green-600 dark:text-green-400 shrink-0"><MessageCircle size={18} /></div>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-sm text-slate-800 dark:text-slate-100">คัดลอกข้อมูลยาส่งไลน์</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{lineDlg.sub}</p>
+              </div>
+              <button type="button" onClick={() => setLineDlg(null)} aria-label="ปิด" className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={16} /></button>
+            </div>
+            <div className="px-5 pt-4 space-y-2 overflow-y-auto">
+              <label htmlFor="swapLineTxt" className="text-xs font-semibold text-slate-500 dark:text-slate-400">ข้อความ (แก้ก่อนคัดลอกได้)</label>
+              <textarea id="swapLineTxt" rows={12} value={lineDlg.text} onChange={e => setLineDlg(d => ({ ...d, text: e.target.value }))}
+                className="w-full text-[13px] leading-relaxed border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-green-500" />
+            </div>
+            <div className="px-5 py-4 flex gap-2">
+              <button type="button" onClick={doCopy} className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-semibold px-3.5 py-2 bg-green-600 hover:bg-green-700 text-white transition-colors">
+                <Copy size={15} /> คัดลอก
+              </button>
+              <button type="button" onClick={() => setLineDlg(null)} className={`${swapBtnLine} text-sm px-3.5 py-2`}>ปิด</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <Toast message={toast?.message} tone={toast?.tone} onClose={() => setToast(null)} />
     </div>
   );
 }

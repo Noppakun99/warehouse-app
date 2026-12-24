@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Popup ยาต้องเปลี่ยน/คืนบริษัท (mockup คิวข้อ 39)</title>
+<meta name="claude:search" content="Mockup หน้าต่างแจ้งเตือนในแอปคลังยา แสดงยาที่ต้องเปลี่ยนหรือคืนบริษัทก่อนพ้นกำหนด แต่ละ lot เป็นการ์ดที่มีกล่องนับวันถอยหลัง ข้อมูล lot คงเหลือ เรทการเบิก และขั้นการดำเนินการ คัดลอกข้อมูลยาเป็นข้อความส่งไลน์ได้ กดกรองตามสถานะ สลับมุมมองเจ้าหน้าที่หรือผู้ดูอย่างเดียว สลับจอคอมหรือมือถือ และดูตัวอย่างกระดาษพิมพ์ได้">
+<script>tailwind = { config: { darkMode: 'class' } };</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;600;700&display=swap">
+<script>
+  // ธีมตามผู้ดู: data-theme ของ viewer ก่อน แล้วค่อยตามระบบ
+  (function () {
+    const root = document.documentElement;
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => { const t = root.dataset.theme; root.classList.toggle('dark', t === 'dark' || (!t && mq.matches)); };
+    apply();
+    mq.addEventListener('change', apply);
+    new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
+</script>
+<style type="text/tailwindcss">
+  body { font-family: "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  svg.lucide { width: 1em; height: 1em; flex: none; }
+@layer components {
+  .box { @apply bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700 rounded-xl px-2.5 py-1.5 min-w-0; }
+  .box-k { @apply text-[11px] font-semibold text-slate-500 dark:text-slate-400; }
+  .box-v { @apply text-sm font-semibold text-slate-800 dark:text-slate-100 tabular-nums truncate; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-semibold px-3.5 py-2 transition-colors cursor-pointer disabled:opacity-50; }
+  .btn-line { @apply btn bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200; }
+  .seg { @apply text-xs font-semibold px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer whitespace-nowrap; }
+  .seg-off { @apply seg bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-400; }
+  .seg-done { @apply seg bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300; }
+  .seg-on { @apply seg bg-amber-500 border-amber-500 text-white; }
+  .seg-no { @apply seg bg-slate-600 border-slate-600 text-white; }
+  .fchip { @apply text-left rounded-xl border px-3 py-2 min-w-0 cursor-pointer transition-colors bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-amber-400; }
+  .fchip[aria-pressed="true"] { @apply border-amber-500 ring-1 ring-amber-500 bg-amber-50 dark:bg-amber-950/40; }
+}
+  .note h3 { @apply text-sm font-bold text-slate-800 dark:text-slate-100 mt-3 mb-1; }
+  .note li { @apply text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed; }
+  .paper { font-family: "Sarabun", sans-serif; color: #1e293b; }
+  .paper table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .paper th, .paper td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
+  .paper th { background: #f1f5f9; }
+</style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen">
+
+<div class="bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-b border-amber-300 dark:border-amber-900 text-xs sm:text-sm px-4 py-2 text-center">
+  mockup คิวข้อ 39 — popup ยาต้องเปลี่ยน/คืนบริษัท (<code>SwapReturnPopup</code>) อ่านง่ายขึ้น + พิมพ์ / PDF / Excel + คัดลอกส่งไลน์ · ข้อมูลสมมติ (วันนี้ = 24/12/2569)
+</div>
+
+<div class="max-w-6xl mx-auto px-4 py-4 space-y-4">
+  <div class="flex flex-wrap items-center gap-3 justify-between">
+    <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 gap-0.5" role="group" aria-label="บทบาท">
+      <button data-role="staff" class="role-btn px-3 py-1.5 rounded-lg text-sm font-semibold">เจ้าหน้าที่คลัง (แก้ได้)</button>
+      <button data-role="viewer" class="role-btn px-3 py-1.5 rounded-lg text-sm font-semibold">role อื่น (ดูอย่างเดียว)</button>
+    </div>
+    <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 gap-0.5" role="group" aria-label="ขนาดจอ">
+      <button data-size="desktop" class="size-btn px-3 py-1.5 rounded-lg text-sm font-semibold">คอม</button>
+      <button data-size="mobile" class="size-btn px-3 py-1.5 rounded-lg text-sm font-semibold">มือถือ 375px</button>
+    </div>
+  </div>
+
+  <div class="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
+    <!-- จอจำลอง: ฉากหลังมืด + โมดอล -->
+    <div class="flex justify-center min-w-0">
+      <div id="frame" class="w-full bg-slate-900/70 rounded-2xl p-3 sm:p-5 min-w-0">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl flex flex-col max-h-[860px] overflow-hidden">
+          <!-- หัว -->
+          <div class="bg-amber-500 text-white px-4 sm:px-5 py-4 flex items-start gap-3 shrink-0">
+            <i data-lucide="alarm-clock" class="text-2xl mt-0.5"></i>
+            <div class="min-w-0 flex-1">
+              <h2 class="text-lg font-bold leading-tight">ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด</h2>
+              <p id="headSub" class="text-amber-50 text-xs mt-0.5"></p>
+            </div>
+            <button class="p-2 rounded-xl bg-black/10 hover:bg-black/20" aria-label="ปิด"><i data-lucide="x"></i></button>
+          </div>
+
+          <!-- แถบกรอง -->
+          <div id="filters" class="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 sm:px-4 pt-3 shrink-0"></div>
+
+          <!-- รายการ -->
+          <div id="list" class="overflow-y-auto px-3 sm:px-4 py-3 space-y-4 flex-1 min-h-0"></div>
+
+          <!-- ท้าย -->
+          <div class="border-t border-slate-200 dark:border-slate-700 px-3 sm:px-4 py-3 flex flex-wrap items-center gap-2 justify-between shrink-0">
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 min-w-0">ดูทั้งหมดได้ที่ แผนผัง ▸ ใกล้หมดอายุ</p>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button data-line="all" class="btn-line"><i data-lucide="message-circle"></i> คัดลอกส่งไลน์</button>
+              <button id="printBtn" class="btn-line"><i data-lucide="printer"></i> พิมพ์ / PDF</button>
+              <button class="btn bg-emerald-600 hover:bg-emerald-700 text-white"><i data-lucide="file-spreadsheet"></i> Excel</button>
+              <button class="btn bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white px-5">รับทราบ</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- บันทึกการเปลี่ยนแปลง -->
+    <aside class="note bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 text-sm">
+      <p class="font-bold text-base">เปลี่ยนจากของเดิม</p>
+      <h3>การ์ดต่อ lot</h3>
+      <ul class="list-disc pl-5 space-y-1">
+        <li><b>กล่องนับวัน</b>ซ้ายมือ ตัวใหญ่ "เลย 42 วัน" / "เหลือ 12 วัน" + วันที่ต้องคืน — เดิมเป็นป้ายเล็กไม่บอกจำนวนวัน</li>
+        <li>ชื่อยาบรรทัดเดียวของมันเอง ไม่ต้องแย่งที่กับ Lot/EXP/บริษัท (เดิมเรียงต่อกันยาวจนตัดบรรทัดมั่ว)</li>
+        <li>Lot · ที่เก็บ · EXP · คงเหลือ เป็นกล่องเท่ากัน 4 ช่อง กวาดตาอ่านได้</li>
+        <li>บรรทัด<b>ควรคืนไหม</b>: เรทเบิก → พอใช้กี่เดือน → สรุปสั้นๆ "ควรคืน" หรือ "น่าจะใช้หมดเอง"</li>
+        <li>ดำเนินการเป็น<b>ขั้น</b>กดได้ (ยังไม่ทำ › แจ้งบริษัท › ส่งคืน › บริษัทรับ) แทน dropdown · มีคำว่า "บันทึกแล้ว"</li>
+        <li>ปุ่มแจ้งหัวหน้าอยู่แถวเดียวกับขั้นดำเนินการ กดแล้วเป็น "แจ้งหัวหน้าแล้ว" (เทาลง)</li>
+        <li><b>คัดลอกส่งไลน์</b> (ใหม่) รายตัวในการ์ด + ทั้งหมดที่ท้ายหน้าต่าง: ขึ้นต้น "ฝากพี่…" แยกหัวข้อ พ้นกำหนด/ใกล้พ้นกำหนด · ชื่อยา รหัส Lot EXP คงเหลือ ที่เก็บ บริษัท วันต้องคืน นโยบาย · เหตุผลลงท้ายครับ</li>
+      </ul>
+      <h3>ทั้งหน้าต่าง</h3>
+      <ul class="list-disc pl-5 space-y-1">
+        <li>แถบกรอง 4 ช่องบนสุด: ทั้งหมด · พ้นกำหนด · ใกล้พ้นกำหนด · ยังไม่ดำเนินการ</li>
+        <li>ตัวที่น่าจะใช้หมดเอง ย้ายไปกลุ่มล่างสุดแบบพับไว้ (เดิมปนอยู่ทำให้ดูเยอะเกินจริง)</li>
+        <li>ปุ่ม "พิมพ์ / PDF" เข้ากล่องเลือกเดียวกับหน้าเบิก (มีอยู่แล้วในโค้ด เปลี่ยนแค่ชื่อปุ่ม) · กระดาษใหม่ตัดเหลือ 9 คอลัมน์ + ช่องหมายเหตุเขียนมือ + ช่องเซ็น</li>
+        <li>มือถือ: กล่องนับวันขึ้นเป็นแถบบนการ์ด ขั้นดำเนินการเลื่อนข้างได้</li>
+      </ul>
+      <h3>ให้เคาะ</h3>
+      <ul class="list-decimal pl-5 space-y-1">
+        <li>กลุ่ม "น่าจะใช้หมดเอง" พับไว้ล่างสุด — โอเคไหม หรืออยากให้ซ่อนเลย</li>
+        <li>กระดาษพิมพ์ต้องมีช่องเซ็นหัวหน้าไหม</li>
+        <li>คัดลอกส่งไลน์: เปิดกล่องให้ดู/แก้ข้อความก่อน (แบบใน mockup) หรือกดแล้วคัดลอกทันที + แจ้ง "คัดลอกแล้ว"</li>
+        <li>"คัดลอกทั้งหมด" รวมกลุ่มน่าจะใช้หมดเองไหม (ตอนนี้รวมเฉพาะเมื่อกางกลุ่มนั้นอยู่)</li>
+      </ul>
+    </aside>
+  </div>
+</div>
+
+<!-- กล่องเลือกพิมพ์/PDF (เหมือน PrintChoiceModal ที่หน้าเบิกใช้) -->
+<div id="choice" hidden class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-sm overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center gap-3">
+      <div class="w-9 h-9 bg-blue-100 dark:bg-blue-950/60 rounded-xl flex items-center justify-center text-blue-600"><i data-lucide="printer"></i></div>
+      <div class="min-w-0 flex-1">
+        <p class="font-bold text-sm">พิมพ์ / บันทึก PDF</p>
+        <p class="text-xs text-slate-500 dark:text-slate-400 truncate">ยาต้องเปลี่ยนคืนบริษัท_24-12-2569</p>
+      </div>
+      <button data-close="choice" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="ปิด"><i data-lucide="x"></i></button>
+    </div>
+    <p class="px-5 pt-4 text-xs text-slate-500 dark:text-slate-400">"พิมพ์" ส่งเข้าเครื่องพิมพ์ · "บันทึก PDF" ได้ไฟล์ส่งไลน์ได้</p>
+    <div class="px-5 py-5 flex gap-2">
+      <button data-paper class="btn flex-1 bg-[#1E90FF] hover:bg-blue-600 text-white"><i data-lucide="printer"></i> พิมพ์</button>
+      <button data-paper class="btn-line flex-1"><i data-lucide="share-2"></i> บันทึก PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- คัดลอกส่งไลน์ -->
+<div id="lineDlg" hidden class="fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
+    <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center gap-3">
+      <div class="w-9 h-9 bg-green-100 dark:bg-green-950/60 rounded-xl flex items-center justify-center text-green-600"><i data-lucide="message-circle"></i></div>
+      <div class="min-w-0 flex-1">
+        <p class="font-bold text-sm">คัดลอกข้อมูลยาส่งไลน์</p>
+        <p id="lineSub" class="text-xs text-slate-500 dark:text-slate-400"></p>
+      </div>
+      <button data-close="lineDlg" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="ปิด"><i data-lucide="x"></i></button>
+    </div>
+    <div class="px-5 pt-4 space-y-2 overflow-y-auto">
+      <label for="lineTxt" class="text-xs font-semibold text-slate-500 dark:text-slate-400">ข้อความ (แก้ก่อนคัดลอกได้)</label>
+      <textarea id="lineTxt" rows="12" class="w-full text-[13px] leading-relaxed border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-green-500"></textarea>
+      <p id="lineOk" hidden class="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1"><i data-lucide="check"></i> คัดลอกแล้ว — เปิดไลน์แล้ววางได้เลย</p>
+    </div>
+    <div class="px-5 py-4 flex gap-2">
+      <button id="lineCopy" class="btn flex-1 bg-[#06C755] hover:brightness-95 text-white"><i data-lucide="copy"></i> คัดลอก</button>
+      <button data-close="lineDlg" class="btn-line">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<!-- ตัวอย่างกระดาษ -->
+<div id="paperWrap" hidden class="fixed inset-0 bg-slate-900/80 z-50 overflow-auto p-4">
+  <div class="max-w-[1100px] mx-auto">
+    <div class="flex justify-between items-center mb-2 text-white">
+      <p class="text-sm font-semibold">ตัวอย่างกระดาษ A4 แนวนอน</p>
+      <button data-close="paperWrap" class="btn bg-white/15 hover:bg-white/25 text-white"><i data-lucide="x"></i> ปิด</button>
+    </div>
+    <div class="overflow-x-auto"><div id="paper" class="paper bg-white min-w-[980px] p-8 rounded shadow-xl"></div></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script>
+{
+  const ROWS = [
+    { id: 1, status: 'overdue', days: -42, name: 'Dextromethorphan syrup 60 ml', code: '1990001', lot: 'A2401', loc: 'E-11', recv: '16/10/2569', exp: '12/5/2570', qty: 134, unit: 'ขวด', company: 'บริษัท ตัวอย่างฟาร์มา จำกัด', deadline: '12/11/2569', avg: 140, cover: 1, policy: 'คืนได้เมื่ออายุคงเหลือไม่ต่ำกว่า 6 เดือน', action: 'pending', actionDate: '', flagged: false,
+      bill: { no: 'IV-000123', date: '16/10/2569', qty: '300 ขวด', po: 'PO 0xx/2569', inspect: 'ตรวจรับแล้ว' } },
+    { id: 2, status: 'due', days: 12, name: 'Amoxicillin 500 mg capsule', code: '1990002', lot: 'B1187', loc: 'B-03', recv: '02/07/2569', exp: '30/6/2570', qty: 2400, unit: 'แคปซูล', company: 'บริษัท สมมติเมดิคอล จำกัด', deadline: '05/01/2570', avg: 600, cover: 4, policy: 'คืนได้ก่อนหมดอายุ 6 เดือน', action: 'pending', actionDate: '', flagged: false,
+      bill: { no: 'IV-000456', date: '02/07/2569', qty: '5,000 แคปซูล', po: 'PO 0xx/2569', inspect: 'ตรวจรับแล้ว' } },
+    { id: 3, status: 'due', days: 27, name: 'Omeprazole 20 mg capsule', code: '1990003', lot: 'C0932', loc: 'C-07', recv: '20/05/2569', exp: '20/7/2570', qty: 900, unit: 'แคปซูล', company: 'บริษัท ตัวอย่างฟาร์มา จำกัด', deadline: '20/01/2570', avg: 150, cover: 6, policy: 'คืนได้เมื่ออายุคงเหลือไม่ต่ำกว่า 6 เดือน', action: 'notified', actionDate: '20/12/2569', flagged: true, flaggedAt: '19/12/2569',
+      bill: null },
+    { id: 4, status: 'due', days: null, name: 'Cetirizine syrup 60 ml', code: '1990004', lot: 'D5520', loc: 'E-02', recv: '10/01/2569', exp: '30/11/2569', qty: 18, unit: 'ขวด', company: 'บริษัท สมมติเมดิคอล จำกัด', deadline: '', avg: 0, cover: null, policy: 'รับคืนหลังหมดอายุ ไม่จำกัดเวลา', action: 'pending', actionDate: '', flagged: false,
+      bill: { no: 'IV-000789', date: '10/01/2569', qty: '100 ขวด', po: 'PO 0xx/2569', inspect: 'ตรวจรับแล้ว' } },
+    { id: 5, status: 'due', days: 20, name: 'Sodium chloride 0.9% 100 ml', code: '1990005', lot: 'E7713', loc: 'F-01', recv: '01/08/2569', exp: '31/7/2570', qty: 60, unit: 'ขวด', company: 'บริษัท ตัวอย่างฟาร์มา จำกัด', deadline: '13/01/2570', avg: 300, cover: 0.2, coverDays: 6, policy: 'คืนได้ก่อนหมดอายุ 6 เดือน', action: 'pending', actionDate: '', flagged: false, willDeplete: true,
+      bill: null },
+  ];
+  const STEPS = [['pending', 'ยังไม่ทำ'], ['notified', 'แจ้งบริษัทแล้ว'], ['sent', 'ส่งคืนแล้ว'], ['accepted', 'บริษัทรับแล้ว']];
+  const LABEL = Object.fromEntries([...STEPS, ['no_return', 'ไม่คืน']]);
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => Number(n).toLocaleString('th-TH');
+
+  let S;
+  const start = (saved) => {
+    S = Object.assign({ role: 'staff', size: 'desktop', filter: 'all', open: null, depOpen: false, saved: null, rows: ROWS }, saved || {});
+    render();
+  };
+  window.claude?.hot?.snapshot?.(() => S);
+
+  const due = (r) => {
+    if (r.status === 'overdue') return { tone: 'rose', big: `เลย ${Math.abs(r.days)} วัน`, small: `ต้องคืนภายใน ${r.deadline}` };
+    if (r.days == null) return { tone: 'sky', big: 'คืนได้แล้ว', small: 'ไม่มีกำหนดคืน' };
+    return { tone: r.days <= 14 ? 'orange' : 'amber', big: `เหลือ ${r.days} วัน`, small: `ต้องคืนภายใน ${r.deadline}` };
+  };
+  const TONE = {
+    rose: 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900',
+    orange: 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900',
+    amber: 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900',
+    sky: 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-900',
+    slate: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700',
+  };
+
+  const need = (r) => {
+    if (r.willDeplete) return `<p class="text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-1.5"><i data-lucide="trending-down" class="mt-0.5"></i><span><b>น่าจะใช้หมดเองก่อนกำหนด</b> — เบิก ~${num(r.avg)} ${r.unit}/เดือน คงเหลือพอ ~${r.coverDays} วัน อาจไม่ต้องคืน</span></p>`;
+    if (!r.avg) return `<p class="text-xs text-rose-700 dark:text-rose-300 flex items-start gap-1.5"><i data-lucide="circle-alert" class="mt-0.5"></i><span><b>ควรคืน</b> — 6 เดือนล่าสุดไม่มีการเบิก</span></p>`;
+    return `<p class="text-xs text-rose-700 dark:text-rose-300 flex items-start gap-1.5"><i data-lucide="circle-alert" class="mt-0.5"></i><span><b>ควรคืน</b> — เบิก ~${num(r.avg)} ${r.unit}/เดือน คงเหลือพอ ~${r.cover} เดือน ใช้ไม่ทันก่อนกำหนดคืน</span></p>`;
+  };
+
+  const steps = (r) => {
+    if (S.role !== 'staff') {
+      const done = r.action !== 'pending';
+      return `<span class="text-xs font-semibold px-2.5 py-1 rounded-full border ${done ? TONE.sky : TONE.slate}">${LABEL[r.action]}</span>${r.actionDate ? `<span class="text-xs text-slate-500 dark:text-slate-400">${r.actionDate}</span>` : ''}`;
+    }
+    const idx = STEPS.findIndex(([k]) => k === r.action);
+    const seg = STEPS.map(([k, l], i) => {
+      const cls = r.action === 'no_return' ? 'seg-off' : i === idx ? 'seg-on' : i < idx ? 'seg-done' : 'seg-off';
+      return `<button data-act="${r.id}|${k}" class="${cls}">${i < idx && r.action !== 'no_return' ? '✓ ' : ''}${l}</button>${i < STEPS.length - 1 ? '<i data-lucide="chevron-right" class="text-slate-300 dark:text-slate-600 text-xs"></i>' : ''}`;
+    }).join('');
+    return `<div class="flex items-center gap-1 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">${seg}<span class="mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700"></span><button data-act="${r.id}|no_return" class="${r.action === 'no_return' ? 'seg-no' : 'seg-off'}">ไม่คืน</button></div>`;
+  };
+
+  const card = (r) => {
+    const d = due(r);
+    const open = S.open === r.id;
+    const tone = r.willDeplete ? 'slate' : d.tone;
+    const flagBtn = r.flagged
+      ? `<span class="text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1"><i data-lucide="check-circle-2"></i>แจ้งหัวหน้าแล้ว ${esc(r.flaggedAt || '24/12/2569')}</span>`
+      : `<button data-flag="${r.id}" class="btn-line !py-1.5 !px-3 !text-xs border-amber-400 dark:border-amber-700 text-amber-700 dark:text-amber-300"><i data-lucide="megaphone"></i> แจ้งหัวหน้า</button>`;
+    return `
+    <div class="rounded-2xl border ${r.willDeplete ? 'border-slate-200 dark:border-slate-700 opacity-90' : 'border-slate-200 dark:border-slate-700'} bg-white dark:bg-slate-900 overflow-hidden">
+      <div class="flex ${S.size === 'mobile' ? 'flex-col' : 'flex-col sm:flex-row'}">
+        <div class="${S.size === 'mobile' ? 'flex items-baseline justify-between gap-2 px-3 py-2 border-b' : 'flex sm:flex-col items-baseline sm:items-start justify-between sm:justify-center gap-2 sm:gap-0.5 px-3 py-2 sm:w-36 sm:shrink-0 border-b sm:border-b-0 sm:border-r'} ${TONE[tone]}">
+          <span class="text-lg font-bold leading-tight tabular-nums whitespace-nowrap">${d.big}</span>
+          <span class="text-[11px] font-medium leading-snug">${d.small}</span>
+        </div>
+        <div class="flex-1 min-w-0 p-3 space-y-2.5">
+          <div class="flex items-start gap-2">
+            <div class="min-w-0 flex-1">
+              <p class="font-bold text-[15px] leading-snug text-slate-800 dark:text-slate-100 break-words">${esc(r.name)}</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 truncate" title="${esc(r.company)}">${esc(r.code)} · ${esc(r.company)}</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 ${S.size === 'mobile' ? '' : 'sm:grid-cols-4'} gap-1.5">
+            <div class="box"><p class="box-k">Lot</p><p class="box-v">${esc(r.lot)}</p></div>
+            <div class="box"><p class="box-k">ที่เก็บ</p><p class="box-v">${esc(r.loc)}</p></div>
+            <div class="box"><p class="box-k">EXP</p><p class="box-v">${esc(r.exp)}</p></div>
+            <div class="box ${r.willDeplete ? '' : '!bg-amber-50 dark:!bg-amber-950/40 !border-amber-200 dark:!border-amber-900'}"><p class="box-k">คงเหลือ</p><p class="box-v">${num(r.qty)} ${esc(r.unit)}</p></div>
+          </div>
+          ${need(r)}
+          <p class="text-xs text-slate-500 dark:text-slate-400 flex items-start gap-1.5"><i data-lucide="file-text" class="mt-0.5"></i><span><b class="text-slate-600 dark:text-slate-300">นโยบาย:</b> ${esc(r.policy)} · คลังรับ ${esc(r.recv)}</span></p>
+        </div>
+      </div>
+      <div class="bg-slate-50 dark:bg-slate-800/60 border-t border-slate-100 dark:border-slate-800 px-3 py-2.5 space-y-2">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs font-bold text-slate-600 dark:text-slate-300 shrink-0">ดำเนินการ</span>
+          <div class="min-w-0 max-w-full">${steps(r)}</div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          ${S.role === 'staff' ? `
+            <label class="text-xs text-slate-500 dark:text-slate-400" for="d${r.id}">วันที่</label>
+            <input id="d${r.id}" data-date="${r.id}" value="${esc(r.actionDate)}" placeholder="วว/ดด/ปปปป" class="w-32 text-xs border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500">
+            ${S.saved === r.id ? '<span class="text-xs text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1"><i data-lucide="check"></i>บันทึกแล้ว</span>' : ''}` : ''}
+          <span class="flex-1"></span>
+          <button data-open="${r.id}" class="text-xs font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1 hover:underline">
+            <i data-lucide="chevron-down" class="transition-transform ${open ? 'rotate-180' : ''}"></i>${open ? 'ซ่อนประวัติรับยา' : `ประวัติรับยา (${r.bill ? '1 บิล' : 'ไม่พบบิล'})`}
+          </button>
+          <button data-line="${r.id}" class="btn-line !py-1.5 !px-3 !text-xs"><i data-lucide="message-circle"></i> คัดลอกส่งไลน์</button>
+          ${S.role === 'staff' ? flagBtn : ''}
+        </div>
+        ${open ? (r.bill ? `
+          <div class="rounded-xl border border-teal-100 dark:border-teal-900 bg-teal-50 dark:bg-teal-950/40 p-2.5 grid grid-cols-2 ${S.size === 'mobile' ? '' : 'sm:grid-cols-5'} gap-2 text-xs">
+            ${[['เลขที่บิล', r.bill.no], ['วันที่รับ', r.bill.date], ['จำนวนรับ', r.bill.qty], ['เลขที่ PO', r.bill.po], ['ตรวจรับ', r.bill.inspect]].map(([k, v]) => `<div class="min-w-0"><p class="text-[11px] font-semibold text-teal-700 dark:text-teal-300">${k}</p><p class="truncate">${esc(v)}</p></div>`).join('')}
+          </div>` : '<p class="text-xs text-rose-600 dark:text-rose-400">ไม่พบบิลของ lot/EXP นี้ในประวัติรับยา</p>') : ''}
+      </div>
+    </div>`;
+  };
+
+  const counts = () => ({
+    all: S.rows.length,
+    overdue: S.rows.filter(r => r.status === 'overdue').length,
+    due: S.rows.filter(r => r.status === 'due' && !r.willDeplete).length,
+    todo: S.rows.filter(r => r.action === 'pending' && !r.willDeplete).length,
+  });
+  const keep = (r) => S.filter === 'all' || (S.filter === 'overdue' && r.status === 'overdue') || (S.filter === 'due' && r.status === 'due' && !r.willDeplete) || (S.filter === 'todo' && r.action === 'pending' && !r.willDeplete);
+
+  function render() {
+    const c = counts();
+    $('frame').className = (S.size === 'mobile' ? 'w-[375px] max-w-full' : 'w-full') + ' bg-slate-900/70 rounded-2xl p-3 sm:p-5 min-w-0';
+    $('headSub').textContent = `${c.all} รายการ · พ้นกำหนดแล้ว ${c.overdue} · ยังไม่ดำเนินการ ${c.todo} — แจ้งหัวหน้าก่อนตกหล่น`;
+    const F = [['all', 'ทั้งหมด', c.all, 'text-slate-800 dark:text-slate-100'], ['overdue', 'พ้นกำหนดแล้ว', c.overdue, 'text-rose-600 dark:text-rose-400'], ['due', 'ใกล้พ้นกำหนด', c.due, 'text-amber-600 dark:text-amber-400'], ['todo', 'ยังไม่ดำเนินการ', c.todo, 'text-slate-800 dark:text-slate-100']];
+    $('filters').className = `grid grid-cols-2 ${S.size === 'mobile' ? '' : 'sm:grid-cols-4'} gap-2 px-3 sm:px-4 pt-3 shrink-0`;
+    $('filters').innerHTML = F.map(([k, l, n, t]) => `<button data-filter="${k}" aria-pressed="${S.filter === k}" class="fchip"><p class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">${l}</p><p class="text-xl font-bold leading-tight tabular-nums ${t}">${n} <span class="text-xs font-semibold">รายการ</span></p></button>`).join('');
+
+    const show = S.rows.filter(keep);
+    const g = [
+      ['พ้นกำหนดคืนแล้ว', 'text-rose-700 dark:text-rose-300', show.filter(r => r.status === 'overdue')],
+      ['ใกล้พ้นกำหนด — เรียงตามวันที่ต้องคืน', 'text-amber-700 dark:text-amber-300', show.filter(r => r.status === 'due' && !r.willDeplete).sort((a, b) => (a.days ?? 9999) - (b.days ?? 9999))],
+    ];
+    const dep = show.filter(r => r.willDeplete);
+    $('list').innerHTML = g.filter(x => x[2].length).map(([t, cls, rs]) => `<section class="space-y-2"><p class="text-xs font-bold ${cls} px-1">${t} (${rs.length})</p>${rs.map(card).join('')}</section>`).join('')
+      + (dep.length ? `<section class="space-y-2"><button data-dep class="w-full flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400 px-1"><i data-lucide="chevron-down" class="transition-transform ${S.depOpen ? 'rotate-180' : ''}"></i>น่าจะใช้หมดเองก่อนกำหนด — อาจไม่ต้องคืน (${dep.length})</button>${S.depOpen ? dep.map(card).join('') : ''}</section>` : '')
+      + (show.length ? '' : '<p class="text-center text-sm text-slate-500 py-10">ไม่มีรายการในตัวกรองนี้</p>');
+
+    document.querySelectorAll('.role-btn').forEach(b => b.className = 'role-btn px-3 py-1.5 rounded-lg text-sm font-semibold ' + (b.dataset.role === S.role ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500 dark:text-slate-400'));
+    document.querySelectorAll('.size-btn').forEach(b => b.className = 'size-btn px-3 py-1.5 rounded-lg text-sm font-semibold ' + (b.dataset.size === S.size ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500 dark:text-slate-400'));
+    window.lucide?.createIcons();
+  }
+
+  const paper = () => {
+    const sec = (title, color, rs) => !rs.length ? '' : `<h3 style="color:${color};margin:14px 0 4px;font-size:14px">${title} (${rs.length})</h3>
+      <table><thead><tr><th style="width:90px">ต้องคืนภายใน</th><th>ยา</th><th style="width:110px">Lot / EXP</th><th style="width:55px">ที่เก็บ</th><th style="width:85px;text-align:right">คงเหลือ</th><th style="width:150px">บริษัท</th><th style="width:85px;text-align:right">เบิก/เดือน</th><th style="width:110px">ดำเนินการ</th><th style="width:120px">หมายเหตุ</th></tr></thead><tbody>
+      ${rs.map(r => { const d = due(r); return `<tr><td><b>${esc(r.deadline || '-')}</b><br>${esc(d.big)}</td><td><b>${esc(r.name)}</b><br><span style="color:#64748b">${esc(r.code)} · ${esc(r.policy)}</span></td><td>${esc(r.lot)}<br>${esc(r.exp)}</td><td>${esc(r.loc)}</td><td style="text-align:right">${num(r.qty)} ${esc(r.unit)}</td><td>${esc(r.company)}</td><td style="text-align:right">${r.avg ? '~' + num(r.avg) : 'ไม่มีเบิก'}</td><td>${LABEL[r.action]}${r.actionDate ? '<br>' + esc(r.actionDate) : ''}</td><td></td></tr>`; }).join('')}
+      </tbody></table>`;
+    const c = counts();
+    $('paper').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1e293b;padding-bottom:6px">
+        <div><h2 style="font-size:18px;margin:0;font-weight:700">ยาต้องเปลี่ยน/คืนบริษัทก่อนพ้นกำหนด</h2><p style="margin:0;font-size:12px;color:#475569">คลังยา · ข้อมูล ณ 24/12/2569</p></div>
+        <p style="margin:0;font-size:12px">ทั้งหมด <b>${c.all}</b> · พ้นกำหนด <b style="color:#be123c">${c.overdue}</b> · ใกล้พ้นกำหนด <b style="color:#b45309">${c.due}</b> · ยังไม่ดำเนินการ <b>${c.todo}</b></p>
+      </div>
+      ${sec('พ้นกำหนดคืนแล้ว', '#be123c', S.rows.filter(r => r.status === 'overdue'))}
+      ${sec('ใกล้พ้นกำหนด', '#b45309', S.rows.filter(r => r.status === 'due' && !r.willDeplete))}
+      ${sec('น่าจะใช้หมดเองก่อนกำหนด (อาจไม่ต้องคืน)', '#475569', S.rows.filter(r => r.willDeplete))}
+      <div style="display:flex;justify-content:space-around;margin-top:36px;font-size:12px;text-align:center">
+        <div>ลงชื่อ ...................................... ผู้จัดทำ<br>วันที่ ........./........./.........</div>
+        <div>ลงชื่อ ...................................... หัวหน้า<br>วันที่ ........./........./.........</div>
+      </div>`;
+  };
+
+  const lineText = (rs) => {
+    const one = (r, i) => {
+      const d = due(r);
+      const why = r.willDeplete ? `เบิก ~${num(r.avg)} ${r.unit}/เดือน น่าจะใช้หมดเองก่อนกำหนด อาจไม่ต้องคืน`
+        : !r.avg ? '6 เดือนล่าสุดไม่มีการเบิก' : `เบิก ~${num(r.avg)} ${r.unit}/เดือน คงเหลือพอ ~${r.cover} เดือน ใช้ไม่ทันก่อนกำหนดคืน`;
+      return `${i}. ${r.name} (${r.code})\n   Lot ${r.lot} EXP ${r.exp} คงเหลือ ${num(r.qty)} ${r.unit} ที่เก็บ ${r.loc}\n   ${r.company} ${r.deadline ? `ต้องคืนภายใน ${r.deadline} (${d.big})` : 'คืนได้แล้ว ไม่มีกำหนดคืน'}\n   นโยบาย: ${r.policy}${r.action !== 'pending' ? `\n   ดำเนินการ: ${LABEL[r.action]}${r.actionDate ? ' ' + r.actionDate : ''}` : ''}\n   เหตุผล: ${why} ครับ`;
+    };
+    const groups = [['พ้นกำหนดคืนแล้ว', rs.filter(r => r.status === 'overdue')], ['ใกล้พ้นกำหนด', rs.filter(r => r.status === 'due' && !r.willDeplete)], ['น่าจะใช้หมดเอง (แจ้งไว้ก่อน)', rs.filter(r => r.willDeplete)]].filter(g => g[1].length);
+    let n = 0;
+    const body = groups.map(([t, g]) => (groups.length > 1 || rs.length > 1 ? `【${t}】\n\n` : '') + g.map(r => one(r, ++n)).join('\n\n')).join('\n\n');
+    return `ฝากพี่ดำเนินการเปลี่ยน/คืนบริษัท ตามรายการด้านล่างนี้ครับ\n\n${body}`;
+  };
+  const openLine = (key) => {
+    const rs = key === 'all' ? S.rows.filter(keep).filter(r => !r.willDeplete || S.depOpen) : S.rows.filter(r => r.id === +key);
+    $('lineTxt').value = lineText(rs);
+    $('lineSub').textContent = key === 'all' ? `${rs.length} รายการตามตัวกรองที่เลือกอยู่` : rs[0].name;
+    $('lineOk').hidden = true; $('lineDlg').hidden = false;
+  };
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.dataset.role) S.role = t.dataset.role;
+    else if (t.dataset.size) S.size = t.dataset.size;
+    else if (t.dataset.filter) S.filter = t.dataset.filter;
+    else if (t.dataset.open) S.open = S.open === +t.dataset.open ? null : +t.dataset.open;
+    else if (t.hasAttribute('data-dep')) S.depOpen = !S.depOpen;
+    else if (t.dataset.flag) { const r = S.rows.find(x => x.id === +t.dataset.flag); r.flagged = true; r.flaggedAt = '24/12/2569'; }
+    else if (t.dataset.act) {
+      const [id, k] = t.dataset.act.split('|'); const r = S.rows.find(x => x.id === +id);
+      r.action = k; if (k !== 'pending' && !r.actionDate) r.actionDate = '24/12/2569'; if (k === 'pending') r.actionDate = '';
+      S.saved = r.id;
+    }
+    else if (t.dataset.line) { openLine(t.dataset.line); return; }
+    else if (t.id === 'lineCopy') { const txt = $('lineTxt').value; (async () => { try { await navigator.clipboard.writeText(txt); } catch (_) { $('lineTxt').select(); } $('lineOk').hidden = false; })(); return; }
+    else if (t.id === 'printBtn') { $('choice').hidden = false; return; }
+    else if (t.hasAttribute('data-paper')) { $('choice').hidden = true; paper(); $('paperWrap').hidden = false; return; }
+    else if (t.dataset.close) { $(t.dataset.close).hidden = true; return; }
+    else return;
+    render();
+  });
+  document.addEventListener('change', (e) => {
+    const id = e.target.dataset?.date; if (!id) return;
+    const r = S.rows.find(x => x.id === +id); r.actionDate = e.target.value; S.saved = r.id; render();
+  });
+
+  const hot = window.claude?.hot;
+  hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>

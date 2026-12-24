@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import {
   RotateCcw, Search, CheckCircle,
-  AlertCircle, FileText, ChevronDown, ChevronRight, FileDown, Printer,
+  AlertCircle, FileText, ChevronRight, FileDown, Printer,
   Pencil, Trash2, X, MapPin, Pill, UserCheck,
-  Package, Hash, Layers, ArrowRight, Clock, PackageCheck,
+  Package, ArrowRight, Clock, PackageCheck,
+  Building2, Truck, Lock, PackageOpen, CopyPlus, Shuffle, PackageX, CalendarX, Siren, FileSignature, MoreHorizontal, ClipboardList,
 } from 'lucide-react'
 import { fetchReturnLogs, insertReturnLog, deleteReturnLog, updateReturnLog, confirmReturnReceived, fetchAllInventoryRows } from './lib/db'
-import { unitLabel } from './lib/drugProfile'
+import { unitLabel, parseExpDate } from './lib/drugProfile'
 import { exportToExcel } from './lib/exportExcel'
 import { openPrintView } from './lib/openPrintView'
 import { supabase } from './lib/supabase'
@@ -315,14 +316,27 @@ export default function ReturnApp({ onRefresh, auth, onGoBack, canGoBack, initia
 }
 
 // ============================================================
-// RecordTab — form บันทึก
+// RecordTab — form บันทึก (ทีละรายการ — 1 การบันทึก = 1 แถว return_logs · mockup คิวข้อ 8i)
 // ============================================================
+const REASON_ICON = {
+  leftover: PackageOpen, over_req: CopyPlus, wrong_drug: Shuffle, damaged: PackageX,
+  expired: CalendarX, recall: Siren, vendor_return: FileSignature, other: MoreHorizontal,
+}
+// exp ใน inventory = D/M/YYYY (ค.ศ.) → แสดง พ.ศ. · อ่านไม่ได้แสดงตามเดิม
+const expThai = (raw) => {
+  const d = parseExpDate(raw)
+  return d ? `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear() + 543}` : (raw || '-')
+}
+
 function RecordTab({ auth }) {
   const today = new Date().toISOString().split('T')[0]
+  const isStaff = auth?.role === 'staff' || auth?.role === 'admin'
+  // ผู้เบิก: หน่วยงาน = ของบัญชีที่ล็อกอิน (ไม่ต้องเลือกเอง) · บัญชีไม่มีหน่วยงาน → เลือกเองเหมือนเดิม
+  const lockedDept = !isStaff ? (auth?.department || '') : ''
 
   const emptyForm = () => ({
     return_date:   today,
-    return_source: '',
+    return_source: lockedDept ? deptToSource(lockedDept) : '',
     return_type:   '',
     drug_name:     '',
     drug_code:     '-',
@@ -331,8 +345,8 @@ function RecordTab({ auth }) {
     exp:           '-',
     qty_returned:  '',
     drug_unit:     '-',
-    department:    '',
-    returned_by:   '',
+    department:    lockedDept,
+    returned_by:   auth?.name || '',   // เติมจากบัญชีที่ล็อกอิน แก้ได้
     received_by:   '-',   // เติมตอนคลังยืนยันรับคืน (ADR-0009) — ไม่ให้ผู้ส่งกรอกเอง
     note:          '',
   })
@@ -344,8 +358,10 @@ function RecordTab({ auth }) {
   const [lastSubmitted, setLastSubmitted] = useState(null)
   const [drugNames, setDrugNames]   = useState([])   // [{ name, code, type, unit, lots: [{ lot, exp, qty }] }]
   const [drugSearch, setDrugSearch] = useState('')
+  const [picked, setPicked]         = useState(null)  // ยาที่เลือกจากคลัง (null = ยังไม่เลือก / พิมพ์ชื่อเอง)
   const [lotOptions, setLotOptions] = useState([])   // lot ของยาที่เลือก (จากคลัง)
   const [manualLot, setManualLot]   = useState(false) // true = พิมพ์ lot เอง (ไม่มีในคลัง)
+  const [kind, setKind]             = useState('dept') // staff: dept = หน่วยงานใน รพ. · vendor = บริษัทยา
 
   // โหลดยาจาก inventory (paginated — เลี่ยง 1000-row limit) + group lot ต่อชื่อยา
   useEffect(() => {
@@ -367,18 +383,28 @@ function RecordTab({ auth }) {
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
+  // เปลี่ยนแหล่งที่คืน → สาเหตุเดิมที่ใช้กับแหล่งใหม่ไม่ได้ ล้างให้เลือกใหม่
+  const setSource = (department) => {
+    const src = department ? deptToSource(department) : ''
+    setForm(f => ({
+      ...f, department, return_source: src,
+      return_type: REASON_MAP[f.return_type]?.sources.includes(src) ? f.return_type : '',
+    }))
+  }
+
   const selectDrug = (d) => {
     setDrugSearch(d.name)
-    // รวม lot ซ้ำ (คนละ location) เป็นรายการเดียว รวม qty
+    setPicked(d)
+    // รวม lot ซ้ำ (คนละ location) เป็นรายการเดียว รวม qty · เรียง EXP ใกล้ก่อน
     const lotMap = new Map()
     d.lots.forEach(({ lot, exp, qty }) => {
       const k = `${lot}|${exp}`
       if (!lotMap.has(k)) lotMap.set(k, { lot, exp, qty: 0 })
       lotMap.get(k).qty += qty
     })
-    const lots = [...lotMap.values()].sort((a, b) => (a.exp || '').localeCompare(b.exp || ''))
+    const lots = [...lotMap.values()].sort((a, b) => (parseExpDate(a.exp)?.getTime() ?? Infinity) - (parseExpDate(b.exp)?.getTime() ?? Infinity))
     setLotOptions(lots)
-    setManualLot(false)
+    setManualLot(lots.length === 0)
     setForm(f => ({
       ...f,
       drug_name: d.name,
@@ -389,15 +415,29 @@ function RecordTab({ auth }) {
       exp: '-',
     }))
   }
+  const clearDrug = () => {
+    setPicked(null); setDrugSearch(''); setLotOptions([]); setManualLot(false)
+    setForm(f => ({ ...f, drug_name: '', drug_code: '-', drug_type: '-', drug_unit: '-', lot: '-', exp: '-' }))
+  }
 
-  // เลือก lot จาก dropdown → เติม exp อัตโนมัติ
-  const selectLot = (v) => {
-    if (v === '__manual__') { setManualLot(true); set('lot', ''); set('exp', '-'); return }
-    const opt = lotOptions.find(o => o.lot === v)
-    if (opt) setForm(f => ({ ...f, lot: opt.lot, exp: opt.exp || '-' }))
+  // เลือกการ์ด lot → เติม exp อัตโนมัติ · lot อื่น = พิมพ์เอง
+  const selectLot = (opt) => {
+    if (!opt) { setManualLot(true); setForm(f => ({ ...f, lot: '-', exp: '-' })); return }
+    setManualLot(false)
+    setForm(f => ({ ...f, lot: opt.lot, exp: opt.exp || '-' }))
   }
 
   const reasonInfo = form.return_type ? REASON_MAP[form.return_type] : null
+  const unitText = unitLabel(form.drug_unit) || 'หน่วย'
+  const qtyNum = parseFloat(form.qty_returned)
+
+  // สิ่งที่ยังขาดก่อนบันทึก — โชว์ในสรุปใบคืน แทนการรู้ตัวตอนกดแล้วขึ้นแดง
+  const missing = []
+  if (!form.department) missing.push('แหล่งที่คืน')
+  if (!form.return_type) missing.push('สาเหตุ')
+  if (form.return_type === 'other' && !form.note.trim()) missing.push('ระบุสาเหตุ')
+  if (!form.drug_name.trim()) missing.push('ชื่อยา')
+  if (!(qtyNum > 0)) missing.push('จำนวนคืน')
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -429,10 +469,9 @@ function RecordTab({ auth }) {
       }, auth)
       setLastSubmitted({ ...form })
       setSuccess(true)   // เปิด popup ยืนยัน — ผู้ใช้กดปิดเอง
-      setForm(emptyForm())
-      setDrugSearch('')
-      setLotOptions([])
-      setManualLot(false)
+      // หน่วยงาน/ผู้คืน/วันที่ คงไว้ — ward มักคืนต่อหลายตัวในรอบเดียว
+      setForm(f => ({ ...emptyForm(), department: f.department, return_source: f.return_source, returned_by: f.returned_by, return_date: f.return_date }))
+      clearDrug()
     } catch (err) {
       setError('เกิดข้อผิดพลาด: ' + err.message)
     } finally {
@@ -441,11 +480,28 @@ function RecordTab({ auth }) {
   }
 
   // ต้องระบุ bg- เอง — ไม่งั้น input ใช้ค่า default ของ browser (ขาว) ทำให้ตัวหนังสือสีอ่อนในโหมดมืดจม
-  const inputCls = 'w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3.5 py-2.5 text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400 transition-shadow'
-  const labelCls = 'block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5'
+  const inputCls = 'w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400 transition-shadow'
+  const labelCls = 'block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5'
+  const optCls = (on) => `text-left rounded-xl border px-3 py-2.5 min-w-0 transition-colors ${on ? 'border-violet-500 ring-1 ring-violet-500 bg-violet-50 dark:bg-violet-950/40' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-violet-400'}`
+  const cardCls = 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm'
+  const cardHead = 'flex items-center gap-2.5 px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800'
+  const stepNum = 'ml-auto text-[11px] font-bold rounded-full w-6 h-6 flex items-center justify-center'
+  const tag = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+
+  const fromText = form.department === VENDOR_LABEL ? 'บริษัทยา' : (form.department || '-')
+  const hasItem = form.drug_name.trim() && qtyNum > 0
+  const missLine = missing.length
+    ? <p className="text-xs text-slate-500 dark:text-slate-400">ยังขาด: <span className="text-rose-600 dark:text-rose-400 font-semibold">{missing.join(' · ')}</span></p>
+    : <p className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">ครบแล้ว กดบันทึกได้</p>
+  const submitBtn = (
+    <button type="submit" disabled={submitting || missing.length > 0}
+      className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl text-sm transition-colors shadow-sm">
+      <CheckCircle size={16} /> {submitting ? 'กำลังบันทึก...' : 'บันทึกการคืนยา'}
+    </button>
+  )
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="grid lg:grid-cols-3 gap-4 items-start">
       {/* ── Popup ยืนยันบันทึกสำเร็จ ── */}
       {success && lastSubmitted && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={() => setSuccess(false)}>
@@ -474,46 +530,76 @@ function RecordTab({ auth }) {
           </div>
         </div>
       )}
-      {error && (
-        <div className="flex items-center gap-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-2xl px-4 py-3 text-red-600 text-sm">
-          <AlertCircle size={16} /> {error}
-        </div>
-      )}
 
-      {/* ── STEP 1: แหล่งที่คืน + สาเหตุ ── */}
-      {/* overflow-visible: ให้ dropdown ของ SearchableSelect ("คืนจากไหน") ล้นออกนอกการ์ดได้ ไม่โดน overflow-hidden ตัด */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-visible">
-        <div className="flex items-center gap-2.5 px-5 py-3.5 bg-gradient-to-r from-violet-50 dark:from-slate-900 to-white border-b border-slate-100 dark:border-slate-800 rounded-t-2xl">
-          <div className="p-1.5 rounded-lg bg-violet-600 text-white shrink-0"><MapPin size={15} /></div>
-          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">แหล่งที่คืน &amp; สาเหตุ</p>
-          <span className="ml-auto text-[11px] font-bold text-violet-600 bg-violet-100 dark:bg-violet-950/60 rounded-full w-6 h-6 flex items-center justify-center">1</span>
-        </div>
-        <div className="p-5 space-y-4">
-          <div className="grid sm:grid-cols-2 gap-4">
+      <div className="lg:col-span-2 space-y-4 min-w-0">
+        {error && (
+          <div className="flex items-center gap-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-2xl px-4 py-3 text-red-600 text-sm">
+            <AlertCircle size={16} /> {error}
+          </div>
+        )}
+
+        {/* ── STEP 1: คืนจากไหน + สาเหตุ ── */}
+        {/* overflow-visible: ให้ dropdown ของ SearchableSelect ล้นออกนอกการ์ดได้ */}
+        <section className={`${cardCls} overflow-visible`}>
+          <div className={cardHead}>
+            <div className="p-1.5 rounded-lg bg-violet-600 text-white shrink-0"><MapPin size={15} /></div>
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">คืนจากไหน · สาเหตุ</p>
+            <span className={`${stepNum} text-violet-600 bg-violet-100 dark:bg-violet-950/60`}>1</span>
+          </div>
+          <div className="p-4 sm:p-5 space-y-4">
+            {lockedDept ? (
+              <div className="flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5">
+                <Lock size={15} className="text-slate-400 shrink-0" />
+                <p className="text-sm min-w-0">
+                  <span className="text-slate-500 dark:text-slate-400">คืนจาก</span> <b className="text-slate-800 dark:text-slate-100">{lockedDept}</b>{' '}
+                  <span className="text-xs text-slate-400 dark:text-slate-500">(หน่วยงานของบัญชีที่ล็อกอิน)</span>
+                </p>
+              </div>
+            ) : (
+              <>
+                {isStaff && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" aria-pressed={kind === 'dept'} className={`${optCls(kind === 'dept')} flex items-center gap-2`}
+                      onClick={() => { setKind('dept'); if (form.department === VENDOR_LABEL) setSource('') }}>
+                      <Building2 size={16} className="text-violet-600 dark:text-violet-300 shrink-0" />
+                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">หน่วยงานใน รพ.</span>
+                    </button>
+                    <button type="button" aria-pressed={kind === 'vendor'} className={`${optCls(kind === 'vendor')} flex items-center gap-2`}
+                      onClick={() => { setKind('vendor'); setSource(VENDOR_LABEL) }}>
+                      <Truck size={16} className="text-orange-600 dark:text-orange-300 shrink-0" />
+                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">บริษัทยา</span>
+                    </button>
+                  </div>
+                )}
+                {!(isStaff && kind === 'vendor') && (
+                  <div>
+                    <label className={labelCls}>หน่วยงาน *</label>
+                    <SearchableSelect
+                      value={form.department === VENDOR_LABEL ? '' : form.department}
+                      onChange={v => setSource(v)}
+                      options={DEPARTMENTS}
+                      placeholder="-- เลือกหน่วยงาน --"
+                    />
+                  </div>
+                )}
+              </>
+            )}
             <div>
-              <label className={labelCls}>คืนจากไหน *</label>
-              <SearchableSelect
-                value={form.department}
-                onChange={v => {
-                  const newSource = deptToSource(v)
-                  const validReasons = RETURN_REASONS.filter(r => r.sources.includes(newSource))
-                  setForm(f => ({ ...f, department: v, return_source: newSource, return_type: validReasons[0]?.key || '' }))
-                }}
-                options={SOURCE_DEPARTMENTS}
-                placeholder="-- เลือกหน่วยงาน / แหล่งที่คืน --"
-              />
-            </div>
-            <div>
-              <label className={labelCls}>สาเหตุการคืน *</label>
-              {form.department ? (() => {
-                const validReasons = RETURN_REASONS.filter(r => r.sources.includes(form.return_source))
-                return (
-                  <select value={form.return_type} onChange={e => set('return_type', e.target.value)}
-                    className={`${inputCls} bg-white dark:bg-slate-900 appearance-none`}>
-                    {validReasons.map(r => <option key={r.key} value={r.key}>{r.label}</option>)}
-                  </select>
-                )
-              })() : (
+              <p className={labelCls}>สาเหตุการคืน *</p>
+              {form.return_source ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {RETURN_REASONS.filter(r => r.sources.includes(form.return_source)).map(r => {
+                    const Icon = REASON_ICON[r.key] || MoreHorizontal
+                    return (
+                      <button key={r.key} type="button" aria-pressed={form.return_type === r.key}
+                        onClick={() => set('return_type', r.key)} className={`${optCls(form.return_type === r.key)} flex items-center gap-2`}>
+                        <Icon size={16} className="text-violet-600 dark:text-violet-300 shrink-0" />
+                        <span className="text-sm font-medium leading-tight text-slate-800 dark:text-slate-100">{r.key === 'other' ? 'อื่นๆ (ระบุ)' : r.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
                 <div className="text-sm text-slate-400 dark:text-slate-500 border border-dashed border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5">
                   เลือกหน่วยงานก่อน
                 </div>
@@ -523,164 +609,191 @@ function RecordTab({ auth }) {
                   <textarea value={form.note} onChange={e => set('note', e.target.value)}
                     placeholder="ระบุสาเหตุการคืน..." rows={2} autoFocus
                     className={`${inputCls} resize-none mt-2 ring-2 ring-violet-300 border-violet-400`} />
-                  <p className="text-[11px] text-violet-600 mt-1">ระบุสาเหตุการคืนที่ไม่มีในตัวเลือก (บันทึกในหมายเหตุ)</p>
+                  <p className="text-[11px] text-violet-600 dark:text-violet-300 mt-1">ระบุสาเหตุการคืนที่ไม่มีในตัวเลือก (บันทึกในหมายเหตุ)</p>
                 </div>
               )}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── STEP 2: ข้อมูลยา ── */}
-      {/* overflow-visible: ให้ dropdown DrugSearchBar ("ชื่อยา") ล้นออกนอกการ์ดได้ */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-visible">
-        <div className="flex items-center gap-2.5 px-5 py-3.5 bg-gradient-to-r from-sky-50 dark:from-slate-900 to-white border-b border-slate-100 dark:border-slate-800 rounded-t-2xl">
-          <div className="p-1.5 rounded-lg bg-sky-500 text-white shrink-0"><Pill size={15} /></div>
-          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">ข้อมูลยา</p>
-          <span className="ml-auto text-[11px] font-bold text-sky-600 bg-sky-100 dark:bg-sky-950/60 rounded-full w-6 h-6 flex items-center justify-center">2</span>
-        </div>
-        <div className="p-5 space-y-4">
-          {/* ค้นหายา (เต็มแถว) — DrugSearchBar (autocomplete + badge ชนิดยา) */}
-          <div>
-            <label className={labelCls}>ชื่อยา *</label>
-            <DrugSearchBar
-              value={drugSearch || form.drug_name}
-              onChange={v => { setDrugSearch(v); set('drug_name', v); setLotOptions([]); setManualLot(true) }}
-              onSelect={name => { const d = drugNames.find(x => x.name === name); if (d) selectDrug(d) }}
-              options={drugNames}
-              placeholder="พิมพ์เพื่อค้นหายาในคลัง..."
-              ringClass="focus:ring-violet-400"
-              hoverClass="hover:bg-violet-50 dark:hover:bg-violet-950/50"
-              maxResults={10}
-            />
+        {/* ── STEP 2: ยาที่คืน ── */}
+        {/* overflow-visible: ให้ dropdown DrugSearchBar ล้นออกนอกการ์ดได้ */}
+        <section className={`${cardCls} overflow-visible`}>
+          <div className={cardHead}>
+            <div className="p-1.5 rounded-lg bg-sky-500 text-white shrink-0"><Pill size={15} /></div>
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">ยาที่คืน</p>
+            <span className={`${stepNum} text-sky-600 bg-sky-100 dark:bg-sky-950/60`}>2</span>
           </div>
-
-          {/* แถวที่ 1: รหัส / ชนิด */}
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>รหัสยา</label>
-              <div className="relative">
-                <Hash size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" />
-                <input type="text" value={form.drug_code === '-' ? '' : form.drug_code}
-                  onChange={e => set('drug_code', e.target.value || '-')} placeholder="-"
-                  className={`${inputCls} pl-10`} />
-              </div>
-            </div>
-            <div>
-              <label className={labelCls}>ชนิดยา</label>
-              <input type="text" value={form.drug_type === '-' ? '' : form.drug_type}
-                onChange={e => set('drug_type', e.target.value || '-')} placeholder="Tablet, Syrup..."
-                className={inputCls} />
-            </div>
-          </div>
-
-          {/* แถวที่ 2: Lot (dropdown) / Exp */}
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelCls}>Lot</label>
-              {lotOptions.length > 0 && !manualLot ? (
-                <div className="relative">
-                  <Layers size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none z-10" />
-                  <select value={form.lot === '-' ? '' : form.lot} onChange={e => selectLot(e.target.value)}
-                    className={`${inputCls} pl-10 bg-white dark:bg-slate-900 appearance-none`}>
-                    <option value="">-- เลือก lot จากคลัง --</option>
-                    {lotOptions.map(o => (
-                      <option key={o.lot} value={o.lot}>
-                        {o.lot}{o.exp !== '-' ? ` · Exp ${o.exp}` : ''}{o.qty ? ` · คงเหลือ ${o.qty.toLocaleString()}` : ''}
-                      </option>
-                    ))}
-                    <option value="__manual__">+ พิมพ์ lot เอง (ไม่มีในคลัง)</option>
-                  </select>
-                  <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" />
+          <div className="p-4 sm:p-5 space-y-4">
+            {picked ? (
+              <div className="flex items-start gap-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900 px-3.5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold leading-snug break-words text-slate-800 dark:text-slate-100">{picked.name}</p>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    <span className={tag}>รหัส {form.drug_code}</span>
+                    {form.drug_type !== '-' && <span className={tag}>{form.drug_type}</span>}
+                    <span className={tag}>หน่วย {unitText}</span>
+                  </div>
                 </div>
-              ) : (
-                <div className="relative">
-                  <input type="text" value={form.lot === '-' ? '' : form.lot}
-                    onChange={e => set('lot', e.target.value || '-')} placeholder="พิมพ์ lot..."
-                    className={inputCls} />
-                  {lotOptions.length > 0 && (
-                    <button type="button" onClick={() => { setManualLot(false); set('lot', '-'); set('exp', '-') }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-violet-600 font-semibold hover:underline">
-                      เลือกจากคลัง
-                    </button>
+                <button type="button" onClick={clearDrug}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-3 py-1.5 transition-colors">
+                  เปลี่ยนยา
+                </button>
+              </div>
+            ) : (
+              <div>
+                <label className={labelCls}>ชื่อยา *</label>
+                <DrugSearchBar
+                  value={drugSearch || form.drug_name}
+                  onChange={v => { setDrugSearch(v); set('drug_name', v); setLotOptions([]); setManualLot(true) }}
+                  onSelect={name => { const d = drugNames.find(x => x.name === name); if (d) selectDrug(d) }}
+                  options={drugNames}
+                  placeholder="พิมพ์ชื่อหรือรหัสยา..."
+                  ringClass="focus:ring-violet-400"
+                  hoverClass="hover:bg-violet-50 dark:hover:bg-violet-950/50"
+                  maxResults={10}
+                />
+                {form.drug_name.trim() && (
+                  <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">ไม่พบในคลัง? บันทึกชื่อที่พิมพ์ได้ — ระบุหน่วยและ lot เองด้านล่าง</p>
+                )}
+              </div>
+            )}
+
+            {(picked || form.drug_name.trim()) && (
+              <>
+                {picked && lotOptions.length > 0 && (
+                  <div>
+                    <p className={labelCls}>Lot <span className="font-normal">(จาก lot ที่มีในคลัง)</span></p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {lotOptions.map(o => {
+                        const on = !manualLot && form.lot === o.lot && form.exp === o.exp
+                        const exp = parseExpDate(o.exp)
+                        const expired = exp && exp < new Date(new Date().toDateString())
+                        return (
+                          <button key={`${o.lot}|${o.exp}`} type="button" aria-pressed={on} onClick={() => selectLot(o)} className={optCls(on)}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-semibold text-sm text-slate-800 dark:text-slate-100 break-all">{o.lot}</span>
+                              {expired && <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">หมดอายุแล้ว</span>}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">EXP {expThai(o.exp)} · {o.qty > 0 ? `ในคลัง ${o.qty.toLocaleString()} ${unitText}` : 'คลังไม่มีคงเหลือ'}</p>
+                          </button>
+                        )
+                      })}
+                      <button type="button" aria-pressed={manualLot} onClick={() => selectLot(null)} className={`${optCls(manualLot)} border-dashed`}>
+                        <p className="text-sm font-semibold flex items-center gap-1.5 text-slate-800 dark:text-slate-100"><Pencil size={13} /> lot อื่น</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">ไม่มีในคลัง / ไม่ทราบ — พิมพ์เอง</p>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {(manualLot || !picked || lotOptions.length === 0) && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelCls}>Lot</label>
+                      <input type="text" value={form.lot === '-' ? '' : form.lot}
+                        onChange={e => set('lot', e.target.value || '-')} placeholder="เลข lot" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>วันหมดอายุ (Exp)</label>
+                      <input type="text" value={form.exp === '-' ? '' : form.exp}
+                        onChange={e => set('exp', e.target.value || '-')} placeholder="DD/MM/YYYY" className={inputCls} />
+                    </div>
+                  </div>
+                )}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelCls}>จำนวนคืน *</label>
+                    <div className="relative">
+                      <Package size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" />
+                      <input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.qty_returned}
+                        onChange={e => set('qty_returned', e.target.value)} placeholder="0"
+                        className={`${inputCls} pl-10 pr-24`} />
+                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-500 dark:text-slate-400 pointer-events-none max-w-[5.5rem] truncate">{unitText}</span>
+                    </div>
+                  </div>
+                  {!picked && (
+                    <div>
+                      <label className={labelCls}>หน่วย</label>
+                      <input type="text" value={form.drug_unit === '-' ? '' : form.drug_unit}
+                        onChange={e => set('drug_unit', e.target.value || '-')} placeholder="เม็ด, ขวด..." className={inputCls} />
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
-            <div>
-              <label className={labelCls}>วันหมดอายุ (Exp)</label>
-              <input type="text" value={form.exp === '-' ? '' : form.exp}
-                onChange={e => set('exp', e.target.value || '-')} placeholder="DD/MM/YYYY"
-                className={inputCls} />
-            </div>
+              </>
+            )}
           </div>
+        </section>
 
-          {/* แถวที่ 3: จำนวน / หน่วย / วันที่ */}
-          <div className="grid sm:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>จำนวนคืน *</label>
-              <div className="relative">
-                <Package size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 pointer-events-none" />
-                <input type="number" min="0.01" step="0.01" value={form.qty_returned}
-                  onChange={e => set('qty_returned', e.target.value)} placeholder="0" required
-                  className={`${inputCls} pl-10`} />
+        {/* ── STEP 3: วันที่ · ผู้คืน ── */}
+        <section className={`${cardCls} overflow-hidden`}>
+          <div className={cardHead}>
+            <div className="p-1.5 rounded-lg bg-emerald-600 text-white shrink-0"><UserCheck size={15} /></div>
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">วันที่ · ผู้คืน</p>
+            <span className={`${stepNum} text-emerald-600 bg-emerald-100 dark:bg-emerald-950/60`}>3</span>
+          </div>
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className={labelCls}>วันที่คืน *</label>
+                <IsoDateInput value={form.return_date} onChange={v => set('return_date', v)} className="w-full" />
+              </div>
+              <div>
+                <label className={labelCls}>ผู้คืน / ผู้แจ้ง</label>
+                <input type="text" value={form.returned_by} onChange={e => set('returned_by', e.target.value)}
+                  placeholder="ชื่อ-สกุล" className={inputCls} />
+                <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">เติมจากบัญชีที่ล็อกอิน แก้ได้ · ผู้รับคืนเติมตอนคลังยืนยัน</p>
               </div>
             </div>
-            <div>
-              <label className={labelCls}>หน่วย</label>
-              <input type="text" value={form.drug_unit === '-' ? '' : form.drug_unit}
-                onChange={e => set('drug_unit', e.target.value || '-')} placeholder="เม็ด, ขวด..."
-                className={inputCls} />
-            </div>
-            <div>
-              <label className={labelCls}>วันที่คืน *</label>
-              <IsoDateInput value={form.return_date} onChange={v => set('return_date', v)} className="w-full" />
-            </div>
+            {/* เลือก 'อื่นๆ' ช่องหมายเหตุ (= form.note) ยกไปไว้ใต้สาเหตุใน STEP 1 แล้ว — ซ่อนที่นี่กันซ้ำ */}
+            {form.return_type !== 'other' && (
+              <div>
+                <label className={labelCls}>หมายเหตุ</label>
+                <textarea value={form.note} onChange={e => set('note', e.target.value)}
+                  placeholder="รายละเอียดเพิ่มเติม..." rows={2} className={`${inputCls} resize-none`} />
+              </div>
+            )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ── STEP 3: ผู้คืน / ผู้รับ ── */}
-      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm overflow-hidden">
-        <div className="flex items-center gap-2.5 px-5 py-3.5 bg-gradient-to-r from-emerald-50 dark:from-slate-900 to-white border-b border-slate-100 dark:border-slate-800">
-          <div className="p-1.5 rounded-lg bg-emerald-600 text-white shrink-0"><UserCheck size={15} /></div>
-          <p className="text-sm font-bold text-slate-800 dark:text-slate-100">ผู้คืน / ผู้รับ</p>
-          <span className="ml-auto text-[11px] font-bold text-emerald-600 bg-emerald-100 dark:bg-emerald-950/60 rounded-full w-6 h-6 flex items-center justify-center">3</span>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <label className={labelCls}>ชื่อผู้คืน / ผู้แจ้ง</label>
-            <input type="text" value={form.returned_by} onChange={e => set('returned_by', e.target.value)}
-              placeholder="ชื่อ-สกุล" className={inputCls} />
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5">เจ้าหน้าที่ผู้รับคืนจะถูกเติมอัตโนมัติเมื่อคลังกดยืนยันรับคืน</p>
-          </div>
-          {/* เมื่อเลือก 'อื่นๆ' ช่องหมายเหตุ (= form.note) ถูกยกไปไว้ใต้ dropdown สาเหตุใน STEP 1 แล้ว — ซ่อนที่นี่กันซ้ำ */}
-          {form.return_type !== 'other' && (
-            <div>
-              <label className={labelCls}>หมายเหตุ</label>
-              <textarea value={form.note} onChange={e => set('note', e.target.value)}
-                placeholder="รายละเอียดเพิ่มเติม..." rows={2}
-                className={`${inputCls} resize-none`} />
-            </div>
+        {/* จอเล็ก: สรุป + ปุ่มบันทึก ติดล่าง — ยกขึ้นพ้นแถบปุ่มล่างจอของ AppShell (h-16) */}
+        <div className="lg:hidden sticky bottom-16 z-10 -mx-4 px-4 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 space-y-2">
+          {hasItem && (
+            <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+              {form.drug_name} · {qtyNum.toLocaleString()} {unitText} · {fromText}{reasonInfo ? ` · ${reasonInfo.short}` : ''}
+            </p>
           )}
+          {missLine}
+          {submitBtn}
         </div>
-      </section>
-
-      {/* แถบสรุป + ปุ่มบันทึก (sticky bottom) — จอเล็กยกขึ้นพ้นแถบปุ่มล่างจอของ AppShell (h-16) */}
-      <div className="sticky bottom-16 lg:bottom-0 z-10 bg-slate-50 dark:bg-slate-800/80 backdrop-blur-sm pt-1 pb-1 -mx-4 px-4">
-        {form.drug_name && (
-          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500 dark:text-slate-400 mb-2 px-1">
-            <span className="font-semibold text-slate-700 dark:text-slate-200 truncate max-w-[200px]">{form.drug_name}</span>
-            {form.qty_returned && <span className="text-violet-700 dark:text-violet-300 font-bold">{Number(form.qty_returned).toLocaleString()} {form.drug_unit !== '-' ? form.drug_unit : 'หน่วย'}</span>}
-            {form.department && <><ArrowRight size={12} /><span className="text-slate-500 dark:text-slate-400 truncate max-w-[140px]">{form.department}</span></>}
-            {reasonInfo && <span className="text-slate-400 dark:text-slate-500">· {reasonInfo.short}</span>}
-          </div>
-        )}
-        <button type="submit" disabled={submitting}
-          className="w-full flex items-center justify-center gap-2 bg-violet-600 hover:bg-violet-700 disabled:opacity-60 text-white font-bold py-3 rounded-xl text-sm transition-colors shadow-sm">
-          <CheckCircle size={16} /> {submitting ? 'กำลังบันทึก...' : 'บันทึกการคืนยา'}
-        </button>
       </div>
+
+      {/* จอคอม: สรุปใบคืนด้านขวา */}
+      <aside className={`${cardCls} hidden lg:block p-4 space-y-3 lg:sticky lg:top-28`}>
+        <p className="font-bold flex items-center gap-2 text-slate-800 dark:text-slate-100"><ClipboardList size={17} className="text-violet-600 dark:text-violet-300" /> สรุปใบคืน</p>
+        <dl className="text-sm space-y-1">
+          {[['จาก', fromText], ['สาเหตุ', reasonInfo?.label || '-'], ['วันที่', isoToThai(form.return_date)]].map(([k, v]) => (
+            <div key={k} className="flex gap-2">
+              <dt className="text-slate-500 dark:text-slate-400 w-14 shrink-0">{k}</dt>
+              <dd className="font-semibold text-slate-800 dark:text-slate-100 min-w-0 break-words">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="border-t border-slate-100 dark:border-slate-800 pt-2">
+          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">รายการยา</p>
+          {hasItem ? (
+            <div className="flex items-start gap-2 py-1.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate" title={form.drug_name}>{form.drug_name}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Lot {form.lot || '-'} · EXP {form.exp === '-' ? '-' : expThai(form.exp)}</p>
+              </div>
+              <span className="text-sm font-bold text-violet-700 dark:text-violet-300 whitespace-nowrap">{qtyNum.toLocaleString()} {unitText}</span>
+            </div>
+          ) : <p className="text-sm text-slate-400 dark:text-slate-500 py-2">ยังไม่มีรายการ</p>}
+        </div>
+        {missLine}
+        {submitBtn}
+        <p className="text-[11px] text-slate-400 dark:text-slate-500">บันทึกแล้ว = สถานะ "รอรับคืน" จนคลังกดยืนยัน</p>
+      </aside>
     </form>
   )
 }
@@ -743,7 +856,7 @@ function EditReturnModal({ log, auth, onClose, onSaved }) {
     <div key={key}>
       <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">{label}</label>
       <input type={type} value={form[key]} onChange={e => set(key, e.target.value)}
-        className="w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-400" />
+        className="w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400" />
     </div>
   )
 
@@ -793,7 +906,7 @@ function EditReturnModal({ log, auth, onClose, onSaved }) {
           <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1">หมายเหตุ</label>
             <textarea value={form.note} onChange={e => set('note', e.target.value)} rows={2}
-              className="w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none" />
+              className="w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400 resize-none" />
           </div>
           {error && <p className="text-sm text-red-600 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2">{error}</p>}
         </div>
@@ -933,7 +1046,7 @@ function HistoryTab({ auth = {}, mode = 'history' }) {
             <input type="text" value={search} onChange={e => setSearch(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && load()}
               placeholder="ค้นหาชื่อยา / รหัส / Lot... (Enter)"
-              className="w-full border border-slate-300 dark:border-slate-600 rounded-xl pl-8 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-400" />
+              className="w-full border border-slate-300 dark:border-slate-600 rounded-xl pl-8 pr-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400" />
           </div>
           <button onClick={load}
             className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white rounded-xl text-sm font-semibold transition-colors">
@@ -1136,7 +1249,7 @@ function DispositionModal({ log, busy, onClose, onConfirm }) {
             <label className="text-sm font-semibold text-slate-600 dark:text-slate-300">หมายเหตุ / เหตุผล{disp === 'rejected' ? ' *' : ''}</label>
             <textarea value={note} onChange={e => setNote(e.target.value)} rows={2}
               placeholder={disp === 'rejected' ? 'ระบุเหตุผลที่ไม่รับคืน...' : 'เพิ่มเติม (ถ้ามี)'}
-              className="mt-1 w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400" />
+              className="mt-1 w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2 text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-400" />
           </div>
         </div>
         <div className="flex gap-2 px-5 pb-5">

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หน้าบันทึกคืนยา (mockup คิวข้อ 8i)</title>
+<meta name="claude:search" content="Mockup หน้าบันทึกคืนยาและยาเสียหายของแอปคลังยา เลือกแหล่งที่คืน สาเหตุแบบปุ่มกด ค้นหายาแล้วเลือก lot จากคลังเป็นการ์ด ใส่จำนวนพร้อมหน่วย และดูสรุปใบคืนด้านข้างก่อนบันทึก สลับบทบาทผู้เบิกหรือเจ้าหน้าที่ แบบทีละรายการหรือหลายรายการต่อใบ และจอคอมหรือมือถือได้">
+<script>tailwind = { config: { darkMode: 'class' } };</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
+<script>
+  (function () {
+    const root = document.documentElement;
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => { const t = root.dataset.theme; root.classList.toggle('dark', t === 'dark' || (!t && mq.matches)); };
+    apply();
+    mq.addEventListener('change', apply);
+    new MutationObserver(apply).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
+</script>
+<style type="text/tailwindcss">
+  body { font-family: "Noto Sans Thai", "Leelawadee UI", system-ui, sans-serif; }
+  [hidden] { display: none !important; }
+  svg.lucide { width: 1em; height: 1em; flex: none; }
+  @layer components {
+    .card { @apply bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm; }
+    .card-h { @apply flex items-center gap-2.5 px-4 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800; }
+    .card-b { @apply p-4 sm:p-5 space-y-4; }
+    .lbl { @apply block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5; }
+    .inp { @apply w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3.5 py-2.5 text-base sm:text-sm bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-violet-400; }
+    .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-xl text-sm font-semibold px-3.5 py-2.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed; }
+    .btn-line { @apply btn bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200; }
+    .opt { @apply text-left rounded-xl border px-3 py-2.5 min-w-0 cursor-pointer transition-colors bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-violet-400; }
+    .opt[aria-pressed="true"] { @apply border-violet-500 ring-1 ring-violet-500 bg-violet-50 dark:bg-violet-950/40; }
+    .num { @apply text-[11px] font-bold rounded-full w-6 h-6 flex items-center justify-center ml-auto; }
+    .tag { @apply text-[11px] font-semibold px-2 py-0.5 rounded-full; }
+  }
+  .note h3 { @apply text-sm font-bold text-slate-800 dark:text-slate-100 mb-1; }
+  .note li { @apply text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed; }
+</style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen">
+
+<div class="bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border-b border-amber-300 dark:border-amber-900 text-xs sm:text-sm px-4 py-2 text-center">
+  mockup คิวข้อ 8i — ระบบคืนยา / บันทึกยาเสียหาย แท็บ "บันทึกรายการ" (<code>ReturnApp.jsx</code> RecordTab) · ข้อมูลสมมติ
+</div>
+
+<div class="max-w-6xl mx-auto px-4 py-4 space-y-4">
+  <div class="flex flex-wrap items-center gap-2 justify-between">
+    <div class="flex flex-wrap gap-2">
+      <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 gap-0.5" role="group" aria-label="บทบาท" id="roleSw"></div>
+      <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 gap-0.5" role="group" aria-label="จำนวนรายการ" id="modeSw"></div>
+    </div>
+    <div class="inline-flex bg-slate-200/70 dark:bg-slate-800 rounded-xl p-0.5 gap-0.5" role="group" aria-label="ขนาดจอ" id="sizeSw"></div>
+  </div>
+
+  <div class="flex justify-center">
+    <div id="frame" class="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl overflow-hidden shadow-sm">
+      <!-- หัวระบบ (เหมือนของจริง) -->
+      <div class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-3 space-y-3">
+        <div class="flex items-center gap-3">
+          <button class="shrink-0 whitespace-nowrap inline-flex items-center gap-1 text-sm font-medium bg-slate-100 dark:bg-slate-800 rounded-full px-3 py-1.5"><i data-lucide="arrow-left"></i> ย้อนกลับ</button>
+          <div class="p-2 rounded-xl bg-violet-100 dark:bg-violet-950/60 text-violet-600 dark:text-violet-300"><i data-lucide="rotate-ccw"></i></div>
+          <div class="min-w-0"><p class="font-bold leading-tight">ระบบคืนยา / บันทึกยาเสียหาย</p><p class="text-xs text-slate-500 dark:text-slate-400">Return &amp; Write-off Management</p></div>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto" id="tabs"></div>
+      </div>
+      <div id="body" class="p-3 sm:p-4"></div>
+    </div>
+  </div>
+
+  <div class="note grid md:grid-cols-3 gap-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-4">
+    <div>
+      <h3>เปลี่ยนจากของเดิม</h3>
+      <ul class="list-disc pl-5 space-y-1">
+        <li>ผู้เบิก: หน่วยงาน + ชื่อผู้คืน<b>เติมจากบัญชีที่ล็อกอิน</b> ไม่ต้องเลือกเอง (เจ้าหน้าที่คลังยังเลือกได้ทุกหน่วยงาน)</li>
+        <li>สาเหตุเป็น<b>ปุ่มกด</b>มีไอคอน เห็นทุกตัวเลือกในครั้งเดียว แทน dropdown ที่ต้องเลือกหน่วยงานก่อนถึงจะเปิดได้</li>
+        <li>เลือกยาแล้วโชว์การ์ดยา (รหัส · ชนิด · หน่วย) แบบอ่านอย่างเดียว ไม่ต้องมีช่องกรอกรหัส/ชนิดว่างๆ ให้งง</li>
+        <li><b>Lot เป็นการ์ดให้กด</b> เห็น EXP + คงเหลือในคลัง · lot ที่หมดอายุแล้วมีป้ายแดง · ไม่มีในคลังกด "lot อื่น" แล้วพิมพ์เอง</li>
+      </ul>
+    </div>
+    <div>
+      <h3>&nbsp;</h3>
+      <ul class="list-disc pl-5 space-y-1">
+        <li>ช่องจำนวนมีหน่วยต่อท้ายในช่อง (เม็ด/ขวด) · เตือนถ้าเกินที่เคยเบิกไป</li>
+        <li><b>สรุปใบคืน</b>อยู่ด้านขวา (คอม) / แถบล่าง (มือถือ) พร้อมบอก "ยังขาดอะไร" ก่อนกดบันทึก — เดิมปุ่มบันทึกลอยทับช่อง EXP และรู้ว่าขาดก็ต่อเมื่อกดแล้วขึ้นแดง</li>
+        <li>บันทึกแล้ว: กล่องสำเร็จเดิม + ปุ่ม "พิมพ์ / PDF" ใบคืนให้เซ็น</li>
+      </ul>
+    </div>
+    <div>
+      <h3>ให้เคาะ</h3>
+      <ul class="list-decimal pl-5 space-y-1">
+        <li><b>หลายรายการต่อใบ</b> (สวิตช์บนสุด) — ward คืนทีละหลายตัวพร้อมใบเดียว ต้องเพิ่มเลขใบคืนในตาราง <code>return_logs</code> (ต้องขออนุญาต migration) · ถ้าไม่เอา ใช้แบบทีละรายการได้เลยไม่แตะ DB</li>
+        <li>เตือน "คืนเกินที่เบิก" ต้องอ่านประวัติเบิกของหน่วยงานนั้น — เอาไหม</li>
+        <li>คิวข้อ 8i เดิม: ระบบคืนยายังไม่ได้ใช้จริง — ทำหน้าตาตามนี้ไว้ก่อน หรือรอเริ่มใช้งานจริงแล้วค่อยลงโค้ด</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- บันทึกสำเร็จ -->
+<div id="done" hidden class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm p-6 text-center">
+    <div class="mx-auto w-14 h-14 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center mb-3 text-3xl"><i data-lucide="check-circle"></i></div>
+    <p class="text-base font-bold mb-1">บันทึกการคืนยาเรียบร้อยแล้ว</p>
+    <div id="doneBody" class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed"></div>
+    <p class="text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-lg px-3 py-2 mt-3">รอเจ้าหน้าที่คลังยืนยันรับคืน</p>
+    <div class="flex gap-2 mt-5">
+      <button class="btn flex-1 bg-violet-600 hover:bg-violet-700 text-white"><i data-lucide="printer"></i> พิมพ์ / PDF</button>
+      <button id="doneClose" class="btn flex-1 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">ปิด</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script>
+{
+  const DEPTS = ['ห้องจ่ายยาผู้ป่วยนอก', 'ห้องฉุกเฉิน (ER)', 'ห้องผ่าตัด (OR)', 'หอผู้ป่วยชาย', 'หอผู้ป่วยหญิง', 'หอผู้ป่วยเด็ก', 'ห้องคลอด', 'ทันตกรรม', 'รพ.สต. ตัวอย่าง'];
+  const srcOf = (d) => d.includes('ER') ? 'er' : d.includes('OR') ? 'or' : d.includes('ผู้ป่วยนอก') ? 'opd' : 'ward';
+  const REASONS = [
+    ['leftover', 'ยาเหลือจากการใช้', 'package-open', ['ward', 'or', 'er', 'opd']],
+    ['over_req', 'เบิกเกินจำนวน', 'copy-plus', ['ward', 'opd']],
+    ['wrong_drug', 'ยาผิดชนิด / ขนาด', 'shuffle', ['ward', 'or', 'er', 'opd', 'vendor']],
+    ['damaged', 'ยาเสียหาย / แตกหัก', 'package-x', ['ward', 'or', 'er', 'opd', 'vendor']],
+    ['expired', 'ยาหมดอายุ', 'calendar-x', ['ward', 'or', 'er', 'opd', 'vendor']],
+    ['recall', 'Lot เรียกคืน (Recall)', 'siren', ['vendor']],
+    ['vendor_return', 'ส่งคืนตามสัญญา', 'file-signature', ['vendor']],
+    ['other', 'อื่นๆ (ระบุ)', 'more-horizontal', ['ward', 'or', 'er', 'opd', 'vendor']],
+  ];
+  const DRUGS = [
+    { name: 'Paracetamol 500 mg tablet', code: '1990011', type: 'Tablet', unit: 'เม็ด', lots: [['P2311', '31/03/2570', 12000], ['P2402', '30/09/2570', 8000]] },
+    { name: 'Ceftriaxone 1 g injection', code: '1990012', type: 'Injection', unit: 'vial', lots: [['CF118', '30/06/2570', 400]] },
+    { name: 'Omeprazole 20 mg capsule', code: '1990013', type: 'Capsule', unit: 'แคปซูล', lots: [['OM771', '15/11/2569', 300], ['OM902', '20/07/2570', 2500]] },
+    { name: 'Sodium chloride 0.9% 1000 ml', code: '1990014', type: 'IV fluid', unit: 'ขวด', lots: [['NS556', '31/01/2571', 240]] },
+    { name: 'Salbutamol nebule 2.5 mg', code: '1990015', type: 'Nebule', unit: 'หลอด', lots: [['SB330', '28/02/2570', 600]] },
+    { name: 'Amoxicillin syrup 125 mg/5 ml', code: '1990016', type: 'Syrup', unit: 'ขวด', lots: [['AX015', '10/12/2569', 40], ['AX044', '30/08/2570', 150]] },
+    { name: 'Diclofenac gel 1%', code: '1990017', type: 'Gel', unit: 'หลอด', lots: [] },
+  ];
+  const today = '24/12/2569';
+  const expired = (exp) => { const [d, m, y] = exp.split('/').map(Number); return (y * 10000 + m * 100 + d) < 25691224; };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const num = (n) => Number(n).toLocaleString('th-TH');
+
+  const blankEd = () => ({ q: '', drug: null, lot: null, manual: false, mLot: '', mExp: '', qty: '' });
+  let S;
+  const start = (saved) => {
+    S = Object.assign({ role: 'requester', multi: false, size: 'desktop', kind: 'dept', dept: 'หอผู้ป่วยชาย', vendor: '', reason: '', note: '', date: today, by: 'ผู้ใช้ตัวอย่าง', items: [], ed: blankEd(), drop: false }, saved || {});
+    render();
+  };
+  window.claude?.hot?.snapshot?.(() => S);
+
+  const source = () => S.kind === 'vendor' ? 'vendor' : srcOf(S.dept || '');
+  const reasons = () => REASONS.filter(r => r[3].includes(source()));
+  const edReady = () => S.ed.drug && Number(S.ed.qty) > 0;
+  const edItem = () => ({ name: S.ed.drug.name, code: S.ed.drug.code, unit: S.ed.drug.unit, lot: S.ed.manual ? (S.ed.mLot || '-') : (S.ed.lot?.[0] || '-'), exp: S.ed.manual ? (S.ed.mExp || '-') : (S.ed.lot?.[1] || '-'), qty: Number(S.ed.qty) });
+  const allItems = () => S.multi ? S.items : (edReady() ? [edItem()] : []);
+  const missing = () => {
+    const m = [];
+    if (S.kind === 'dept' ? !S.dept : !S.vendor) m.push('แหล่งที่คืน');
+    if (!S.reason) m.push('สาเหตุ');
+    if (S.reason === 'other' && !S.note.trim()) m.push('ระบุสาเหตุ');
+    if (!allItems().length) m.push(S.multi ? 'รายการยาอย่างน้อย 1 ตัว' : (!S.ed.drug ? 'ชื่อยา' : 'จำนวนคืน'));
+    return m;
+  };
+  const sw = (id, key, opts) => { $(id).innerHTML = opts.map(([v, l]) => `<button data-sw="${key}|${v}" class="px-3 py-1.5 rounded-lg text-sm font-semibold ${String(S[key]) === String(v) ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500 dark:text-slate-400'}">${l}</button>`).join(''); };
+
+  const step1 = () => `
+    <section class="card">
+      <div class="card-h"><div class="p-1.5 rounded-lg bg-violet-600 text-white"><i data-lucide="map-pin"></i></div><p class="text-sm font-bold">คืนจากไหน · สาเหตุ</p><span class="num text-violet-600 bg-violet-100 dark:bg-violet-950/60">1</span></div>
+      <div class="card-b">
+        ${S.role === 'requester' ? `
+          <div class="flex items-center gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 px-3.5 py-2.5">
+            <i data-lucide="lock" class="text-slate-400"></i><p class="text-sm"><span class="text-slate-500 dark:text-slate-400">คืนจาก</span> <b>${esc(S.dept)}</b> <span class="text-xs text-slate-400">(หน่วยงานของบัญชีที่ล็อกอิน)</span></p>
+          </div>` : `
+          <div class="grid grid-cols-2 gap-2">
+            <button data-kind="dept" aria-pressed="${S.kind === 'dept'}" class="opt flex items-center gap-2"><i data-lucide="building-2" class="text-violet-600"></i><span class="text-sm font-semibold">หน่วยงานใน รพ.</span></button>
+            <button data-kind="vendor" aria-pressed="${S.kind === 'vendor'}" class="opt flex items-center gap-2"><i data-lucide="truck" class="text-orange-600"></i><span class="text-sm font-semibold">บริษัทยา</span></button>
+          </div>
+          ${S.kind === 'dept' ? `
+            <div><label class="lbl" for="dept">หน่วยงาน *</label>
+              <select id="dept" data-f="dept" class="inp"><option value="">-- เลือกหน่วยงาน --</option>${DEPTS.map(d => `<option ${S.dept === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>` : `
+            <div><label class="lbl" for="vendor">บริษัท *</label><input id="vendor" data-f="vendor" value="${esc(S.vendor)}" placeholder="พิมพ์ชื่อบริษัท..." class="inp"></div>`}`}
+        <div>
+          <p class="lbl">สาเหตุการคืน *</p>
+          <div class="grid grid-cols-2 ${S.size === 'mobile' ? '' : 'sm:grid-cols-3'} gap-2">
+            ${reasons().map(([k, l, ic]) => `<button data-reason="${k}" aria-pressed="${S.reason === k}" class="opt flex items-center gap-2"><i data-lucide="${ic}" class="text-violet-600 dark:text-violet-300 text-base"></i><span class="text-sm font-medium leading-tight">${l}</span></button>`).join('')}
+          </div>
+          ${S.reason === 'other' ? `<textarea id="note" data-f="note" rows="2" placeholder="ระบุสาเหตุการคืน..." class="inp mt-2 resize-none">${esc(S.note)}</textarea>` : ''}
+        </div>
+      </div>
+    </section>`;
+
+  const lotCards = () => {
+    const d = S.ed.drug;
+    const cards = d.lots.map(([lot, exp, qty]) => {
+      const on = !S.ed.manual && S.ed.lot?.[0] === lot;
+      return `<button data-lot="${lot}" aria-pressed="${on}" class="opt">
+        <div class="flex items-center gap-2 flex-wrap"><span class="font-semibold text-sm">${lot}</span>${expired(exp) ? '<span class="tag bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300">หมดอายุแล้ว</span>' : ''}</div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">EXP ${exp} · ในคลัง ${num(qty)} ${d.unit}</p></button>`;
+    }).join('');
+    return `<div><p class="lbl">Lot ${d.lots.length ? '<span class="font-normal">(จาก lot ที่มีในคลัง)</span>' : ''}</p>
+      <div class="grid grid-cols-1 ${S.size === 'mobile' ? '' : 'sm:grid-cols-3'} gap-2">
+        ${cards}
+        <button data-lot="__m" aria-pressed="${S.ed.manual}" class="opt border-dashed"><p class="text-sm font-semibold flex items-center gap-1.5"><i data-lucide="pencil"></i> lot อื่น</p><p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">ไม่มีในคลัง / ไม่ทราบ — พิมพ์เอง</p></button>
+      </div>
+      ${S.ed.manual ? `<div class="grid grid-cols-2 gap-2 mt-2"><input id="mLot" data-e="mLot" value="${esc(S.ed.mLot)}" placeholder="เลข lot" class="inp"><input id="mExp" data-e="mExp" value="${esc(S.ed.mExp)}" placeholder="EXP วว/ดด/ปปปป" class="inp"></div>` : ''}
+    </div>`;
+  };
+
+  const step2 = () => {
+    const d = S.ed.drug;
+    const hits = S.ed.q ? DRUGS.filter(x => (x.name + x.code).toLowerCase().includes(S.ed.q.toLowerCase())) : DRUGS;
+    return `
+    <section class="card">
+      <div class="card-h"><div class="p-1.5 rounded-lg bg-sky-500 text-white"><i data-lucide="pill"></i></div><p class="text-sm font-bold">ยาที่คืน</p>${S.multi && S.items.length ? `<span class="tag bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">ในใบแล้ว ${S.items.length} รายการ</span>` : ''}<span class="num text-sky-600 bg-sky-100 dark:bg-sky-950/60">2</span></div>
+      <div class="card-b">
+        ${!d ? `
+          <div class="relative"><label class="lbl" for="q">ชื่อยา *</label>
+            <div class="relative"><i data-lucide="search" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+              <input id="q" data-e="q" value="${esc(S.ed.q)}" autocomplete="off" placeholder="พิมพ์ชื่อหรือรหัสยา..." class="inp pl-10"></div>
+            ${S.drop ? `<div class="absolute z-20 left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg max-h-64 overflow-y-auto">
+              ${hits.map(x => `<button data-drug="${x.code}" class="w-full text-left px-3.5 py-2.5 hover:bg-violet-50 dark:hover:bg-violet-950/50 flex items-center gap-2"><span class="text-sm flex-1 min-w-0 truncate">${x.name}</span><span class="tag bg-slate-100 dark:bg-slate-800 text-slate-500">${x.type}</span></button>`).join('') || '<p class="px-3.5 py-3 text-sm text-slate-500">ไม่พบยาในคลัง</p>'}
+            </div>` : ''}
+          </div>` : `
+          <div class="flex items-start gap-3 rounded-xl bg-sky-50 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900 px-3.5 py-3">
+            <div class="min-w-0 flex-1"><p class="font-bold leading-snug break-words">${d.name}</p>
+              <div class="flex flex-wrap gap-1.5 mt-1.5"><span class="tag bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">รหัส ${d.code}</span><span class="tag bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">${d.type}</span><span class="tag bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300">หน่วย ${d.unit}</span></div></div>
+            <button data-x="drug" class="btn-line !py-1.5 !px-3 !text-xs shrink-0">เปลี่ยนยา</button>
+          </div>
+          ${lotCards()}
+          <div class="grid ${S.size === 'mobile' ? 'grid-cols-1' : 'sm:grid-cols-2'} gap-3">
+            <div><label class="lbl" for="qty">จำนวนคืน *</label>
+              <div class="relative"><input id="qty" data-e="qty" type="number" inputmode="decimal" min="0" value="${esc(S.ed.qty)}" placeholder="0" class="inp pr-16"><span class="absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-slate-500">${d.unit}</span></div>
+              ${Number(S.ed.qty) > 500 ? `<p class="text-xs text-amber-700 dark:text-amber-300 mt-1 flex items-center gap-1"><i data-lucide="alert-triangle"></i>มากกว่าที่หน่วยงานนี้เบิก 3 เดือนล่าสุด (500 ${d.unit}) — ตรวจอีกครั้ง</p>` : ''}
+            </div>
+            ${S.multi ? `<div class="flex items-end"><button data-add class="btn w-full bg-sky-600 hover:bg-sky-700 text-white" ${edReady() ? '' : 'disabled'}><i data-lucide="plus"></i> เพิ่มลงใบคืน</button></div>` : ''}
+          </div>`}
+      </div>
+    </section>`;
+  };
+
+  const step3 = () => `
+    <section class="card">
+      <div class="card-h"><div class="p-1.5 rounded-lg bg-emerald-600 text-white"><i data-lucide="user-check"></i></div><p class="text-sm font-bold">วันที่ · ผู้คืน</p><span class="num text-emerald-600 bg-emerald-100 dark:bg-emerald-950/60">3</span></div>
+      <div class="card-b">
+        <div class="grid ${S.size === 'mobile' ? 'grid-cols-1' : 'sm:grid-cols-2'} gap-3">
+          <div><label class="lbl" for="date">วันที่คืน *</label><div class="relative"><i data-lucide="calendar" class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i><input id="date" data-f="date" value="${esc(S.date)}" class="inp pl-10"></div></div>
+          <div><label class="lbl" for="by">ผู้คืน / ผู้แจ้ง</label><input id="by" data-f="by" value="${esc(S.by)}" class="inp"><p class="text-[11px] text-slate-400 mt-1">เติมจากบัญชีที่ล็อกอิน แก้ได้ · ผู้รับคืนเติมตอนคลังยืนยัน</p></div>
+        </div>
+        ${S.reason !== 'other' ? `<div><label class="lbl" for="note2">หมายเหตุ</label><textarea id="note2" data-f="note" rows="2" placeholder="รายละเอียดเพิ่มเติม..." class="inp resize-none">${esc(S.note)}</textarea></div>` : ''}
+      </div>
+    </section>`;
+
+  const summary = (mobile) => {
+    const items = allItems(); const miss = missing(); const rsn = REASONS.find(r => r[0] === S.reason);
+    const from = S.kind === 'vendor' ? (S.vendor || '-') : (S.dept || '-');
+    const list = items.map((it, i) => `<li class="flex items-start gap-2 py-1.5"><div class="min-w-0 flex-1"><p class="text-sm font-semibold truncate" title="${esc(it.name)}">${esc(it.name)}</p><p class="text-xs text-slate-500 dark:text-slate-400">Lot ${esc(it.lot)} · EXP ${esc(it.exp)}</p></div><span class="text-sm font-bold text-violet-700 dark:text-violet-300 whitespace-nowrap">${num(it.qty)} ${esc(it.unit)}</span>${S.multi ? `<button data-del="${i}" class="text-slate-400 hover:text-rose-600 p-1" aria-label="ลบ"><i data-lucide="x"></i></button>` : ''}</li>`).join('');
+    const btn = `<button data-submit class="btn w-full bg-violet-600 hover:bg-violet-700 text-white !py-3" ${miss.length ? 'disabled' : ''}><i data-lucide="check-circle"></i> บันทึกการคืนยา${items.length > 1 ? ` (${items.length} รายการ)` : ''}</button>`;
+    const missLine = miss.length ? `<p class="text-xs text-slate-500 dark:text-slate-400">ยังขาด: <span class="text-rose-600 dark:text-rose-400 font-semibold">${miss.join(' · ')}</span></p>` : '<p class="text-xs text-emerald-600 dark:text-emerald-400 font-semibold">ครบแล้ว กดบันทึกได้</p>';
+    if (mobile) return `
+      <div class="sticky bottom-0 -mx-3 sm:-mx-4 mt-4 px-3 py-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 space-y-2">
+        ${items.length ? `<p class="text-xs text-slate-600 dark:text-slate-300 truncate">${items.length} รายการ · ${esc(items[0].name)}${items.length > 1 ? ` +${items.length - 1}` : ''} · ${esc(from)}${rsn ? ' · ' + rsn[1] : ''}</p>` : ''}
+        ${missLine}${btn}
+      </div>`;
+    return `
+      <aside class="card p-4 space-y-3 lg:sticky lg:top-4">
+        <p class="font-bold flex items-center gap-2"><i data-lucide="clipboard-list" class="text-violet-600"></i> สรุปใบคืน</p>
+        <dl class="text-sm space-y-1">
+          <div class="flex gap-2"><dt class="text-slate-500 dark:text-slate-400 w-14 shrink-0">จาก</dt><dd class="font-semibold min-w-0 break-words">${esc(from)}</dd></div>
+          <div class="flex gap-2"><dt class="text-slate-500 dark:text-slate-400 w-14 shrink-0">สาเหตุ</dt><dd class="font-semibold">${rsn ? rsn[1] : '-'}</dd></div>
+          <div class="flex gap-2"><dt class="text-slate-500 dark:text-slate-400 w-14 shrink-0">วันที่</dt><dd class="font-semibold">${esc(S.date)}</dd></div>
+        </dl>
+        <div class="border-t border-slate-100 dark:border-slate-800 pt-2">
+          <p class="text-xs font-semibold text-slate-500 dark:text-slate-400">รายการยา (${items.length})</p>
+          ${items.length ? `<ul class="divide-y divide-slate-100 dark:divide-slate-800">${list}</ul>` : '<p class="text-sm text-slate-400 py-2">ยังไม่มีรายการ</p>'}
+        </div>
+        ${missLine}${btn}
+        <p class="text-[11px] text-slate-400">บันทึกแล้ว = สถานะ "รอรับคืน" จนคลังกดยืนยัน</p>
+      </aside>`;
+  };
+
+  function render() {
+    const mobile = S.size === 'mobile';
+    sw('roleSw', 'role', [['requester', 'ผู้เบิก (ward)'], ['staff', 'เจ้าหน้าที่คลัง']]);
+    sw('modeSw', 'multi', [[false, 'ทีละรายการ'], [true, 'หลายรายการต่อใบ (ข้อเสนอ)']]);
+    sw('sizeSw', 'size', [['desktop', 'คอม'], ['mobile', 'มือถือ 375px']]);
+    $('frame').className = (mobile ? 'w-[375px] max-w-full' : 'w-full') + ' bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-2xl overflow-hidden shadow-sm';
+    const tabs = [['record', 'บันทึกรายการ'], ...(S.role === 'staff' ? [['review', 'ตรวจสอบรายการ']] : []), ['history', 'ประวัติ']];
+    $('tabs').innerHTML = tabs.map(([k, l]) => `<span class="px-4 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap ${k === 'record' ? 'bg-violet-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">${l}</span>`).join('');
+    const forms = `<div class="space-y-4 min-w-0">${step1()}${step2()}${step3()}</div>`;
+    $('body').innerHTML = mobile ? forms + summary(true) : `<div class="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">${forms}<div class="hidden lg:block">${summary(false)}</div></div><div class="lg:hidden">${summary(true)}</div>`;
+    window.lucide?.createIcons();
+  }
+
+  const focusKeep = (fn) => { const a = document.activeElement; const id = a?.id; const pos = a?.selectionStart; fn(); if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(pos, pos); } catch (_) {} } };
+
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) { if (S.drop && !e.target.closest('#q')) { S.drop = false; render(); } return; }
+    const D = t.dataset;
+    if (D.sw) { const [k, v] = D.sw.split('|'); S[k] = v === 'true' ? true : v === 'false' ? false : v;
+      if (k === 'role') { S.kind = 'dept'; S.dept = v === 'requester' ? 'หอผู้ป่วยชาย' : ''; S.by = v === 'requester' ? 'ผู้ใช้ตัวอย่าง' : ''; S.reason = ''; }
+      if (k === 'multi') { S.items = []; } }
+    else if (D.kind) { S.kind = D.kind; S.reason = ''; }
+    else if (D.reason) S.reason = D.reason;
+    else if (D.drug) { S.ed = { ...blankEd(), drug: DRUGS.find(x => x.code === D.drug) }; S.ed.manual = !S.ed.drug.lots.length; S.drop = false; }
+    else if (D.x === 'drug') S.ed = blankEd();
+    else if (D.lot) { if (D.lot === '__m') { S.ed.manual = true; S.ed.lot = null; } else { S.ed.manual = false; S.ed.lot = S.ed.drug.lots.find(l => l[0] === D.lot); } }
+    else if (t.hasAttribute('data-add')) { S.items.push(edItem()); S.ed = blankEd(); }
+    else if (D.del) S.items.splice(+D.del, 1);
+    else if (t.hasAttribute('data-submit')) {
+      const items = allItems(); const from = S.kind === 'vendor' ? S.vendor : S.dept;
+      $('doneBody').innerHTML = `คืนยา ${items.map(it => `<b>${esc(it.name)}</b> <span class="text-violet-700 dark:text-violet-300 font-semibold">${num(it.qty)} ${esc(it.unit)}</span>`).join('<br>')}<br>จาก <b>${esc(from)}</b>`;
+      $('done').hidden = false; return;
+    }
+    else if (t.id === 'doneClose') { $('done').hidden = true; S.items = []; S.ed = blankEd(); S.reason = ''; S.note = ''; }
+    else return;
+    render();
+  });
+  document.addEventListener('focusin', (e) => { if (e.target.id === 'q' && !S.drop) { S.drop = true; focusKeep(render); } });
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.e) { S.ed[el.dataset.e] = el.value; if (el.dataset.e === 'q') S.drop = true; focusKeep(render); }
+    else if (el.dataset.f && el.tagName !== 'SELECT') { S[el.dataset.f] = el.value; focusKeep(render); }
+  });
+  document.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.f) { S[e.target.dataset.f] = e.target.value; S.reason = ''; render(); } });
+
+  const hot = window.claude?.hot;
+  hot?.ready ? hot.ready(start) : start(hot?.data);
+}
+</script>
+</body>
+</html>
