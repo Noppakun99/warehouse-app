@@ -1375,9 +1375,15 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
   const canEdit = auth?.role === 'staff' || auth?.role === 'admin';
   const [drugDetails, setDrugDetails] = React.useState(null); // receive_logs — คลิกรายการดูประวัติรับยา (ชุดเดียวกับโมดอลใกล้หมดอายุ)
   const [expandedKey, setExpandedKey] = React.useState(null);
+  // โหลดเมื่อกาง "ประวัติรับยา" ครั้งแรก ไม่ใช่ตอน popup เด้ง (receive_logs ทั้งตาราง ~3.4 MB — RSI ความเร็ว login 24/12/2569)
+  const [detailsState, setDetailsState] = React.useState('idle'); // idle | loading | ready | error
   React.useEffect(() => {
-    fetchDrugDetails().then(setDrugDetails).catch(() => setDrugDetails(null));
-  }, []);
+    if (expandedKey == null || detailsState !== 'idle') return;   // error → รอกด "ลองใหม่" (กันวนยิงซ้ำตอนเน็ตหลุด)
+    setDetailsState('loading');
+    fetchDrugDetails()
+      .then(d => { setDrugDetails(d); setDetailsState('ready'); })
+      .catch(() => setDetailsState('error'));
+  }, [expandedKey, detailsState]);
   // 2 key คนละหน้าที่ — อย่ารวมเป็นตัวเดียว:
   //   rowKey    = ต่อแถวที่แสดง (inventory row id) — React key / กาง-พับ / flag แจ้งหัวหน้า
   //   actionKey = identity ของ "สถานะดำเนินการ" ใน DB (code|lot|company ตาม unique index ของ
@@ -1566,7 +1572,22 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
               </button>
             ))}
           </div>
-          {isOpen && <div className="border-t border-slate-200 dark:border-slate-700"><ReceiveHistoryDetail details={det.rows} scope={det.scope} /></div>}
+          {isOpen && (
+            <div className="border-t border-slate-200 dark:border-slate-700">
+              {detailsState === 'ready' ? (
+                <ReceiveHistoryDetail details={det.rows} scope={det.scope} />
+              ) : detailsState === 'error' ? (
+                <p className="py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                  <AlertCircle size={14} className="shrink-0" />โหลดประวัติรับยาไม่ได้
+                  <button type="button" onClick={() => setDetailsState('idle')} className="font-semibold underline">ลองใหม่</button>
+                </p>
+              ) : (
+                <p className="py-2.5 text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                  <RefreshCcw size={13} className="animate-spin shrink-0" />กำลังโหลดประวัติรับยา…
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
