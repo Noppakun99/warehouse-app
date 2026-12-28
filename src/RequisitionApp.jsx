@@ -1818,7 +1818,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
         </div>
       )}
 
-      <div className="flex-1 p-4 space-y-2 pb-32">
+      <div className="flex-1 p-4 space-y-2 lg:pb-32">
         {cart.length === 0
           ? <p className="text-center text-slate-500 dark:text-slate-400 py-20">ยังไม่มีรายการยา</p>
           : filteredCart.length === 0
@@ -1968,7 +1968,8 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
         {error && <p className="text-red-600 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2 flex items-start gap-2 whitespace-pre-line"><AlertCircle size={14} className="shrink-0 mt-0.5"/>{error}</p>}
       </div>
       {cart.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 p-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700">
+        // จอเล็กอยู่ท้ายรายการ ห้ามตรึงขอบจอ: iPhone ที่เปิดจากไอคอนหน้าโฮม แถบ fixed ลอยกลางจอทับรายการยา (28/12/2569)
+        <div data-testid="cart-submit-bar" className="p-4 pb-10 lg:pb-4 lg:fixed lg:bottom-0 lg:left-0 lg:right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700">
           <button onClick={() => submit()} disabled={loading}
             className="w-full bg-[#1E90FF] hover:bg-[#1a7fe0] disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-xl py-3.5 font-semibold flex items-center justify-center gap-2 transition">
             <Send size={18} />{loading ? 'กำลังส่งใบเบิก...' : `ส่งใบเบิก (${cart.length} รายการ)`}
@@ -4489,7 +4490,8 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const partCount = views.filter(isPart).length;
   const wantCount = views.filter(v => v.want > 0).length;
   const sameAsPicker = stage === 'check' && actor.trim() && actor.trim() === (currentReq.picker_name || '').trim();
-  const barCls = 'no-print sticky bottom-0 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 px-4 py-3';
+  // จอเล็กไม่ตรึงขอบล่าง — iPhone ลอยกลางจอเหมือนปุ่มส่งใบเบิกในตะกร้า (28/12/2569)
+  const barCls = 'no-print lg:sticky lg:bottom-0 lg:z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-10 lg:pb-3';
   const actorInput = (label) => (
     <label className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">{label}
       <input type="text" value={actor} onChange={e => setActor(e.target.value)} className={`${inputCls} w-36`} aria-label={`ชื่อ${label}`} />
@@ -4654,7 +4656,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
           {error && <p className="text-red-600 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2 flex items-center gap-2"><AlertCircle size={14}/>{error}</p>}
         </div>
 
-        {/* แถบปุ่มล่างจอ — sticky ในคอลัมน์เนื้อหา (fixed left-0 ถูก sidebar บัง) */}
+        {/* แถบปุ่มท้ายใบ — จอคอม sticky ในคอลัมน์เนื้อหา (fixed left-0 ถูก sidebar บัง) */}
         {isPending && (
           <div className={barCls}>
             {rejecting ? (

@@ -186,8 +186,16 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
     await expect(bottomNav(page)).toBeHidden();
     // คงเหลือในตะกร้ามีบรรทัดกล่องเหมือนหน้าค้นหา (user 14/12/2569 — เดิมโชว์แค่ 74,000 เม็ด)
     await expect(page.getByText(/^= \d[\d,]* กล่อง/)).toBeVisible();
+    // 28/12/2569 (iPhone เปิดจากไอคอนหน้าโฮม): แถบปุ่ม fixed ลอยกลางจอทับรายการยา → จอเล็กอยู่ท้ายรายการ ไม่ตรึงขอบจอ
+    const bar = page.getByTestId('cart-submit-bar');
+    expect(await bar.evaluate(e => getComputedStyle(e).position)).toBe('static');
+    await send.scrollIntoViewIfNeeded();
     const s = await send.boundingBox();
     expect(s.y + s.height, 'ปุ่มส่งใบเบิกล้นขอบล่างจอ').toBeLessThanOrEqual(560);
+    const note = await page.getByRole('button', { name: 'เพิ่มหมายเหตุ' }).last().boundingBox();
+    expect(s.y, 'ปุ่มส่งใบเบิกทับรายการยา').toBeGreaterThanOrEqual(note.y + note.height);
+    await page.setViewportSize({ width: 1280, height: 560 });
+    expect(await bar.evaluate(e => getComputedStyle(e).position)).toBe('fixed');
   });
 
   test('หน้าคืนยา: ปุ่มบันทึกไม่ถูกแถบล่างบัง', async ({ page }) => {
