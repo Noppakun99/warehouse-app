@@ -492,7 +492,7 @@ const REQ_TYPE_HINT = {
 function ReqTypePicker({ info, onPick, onHistory, onBack }) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-800">
-      <PageHeader onBack={onBack} title={info.name} subtitle={info.department}>
+      <PageHeader onBack={onBack} title={info.name || 'เบิกแทนหน่วยงาน'} subtitle={info.department}>
         <button onClick={onHistory} className="transition-colors px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-400 flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
           <FileText size={16} strokeWidth={2} />
           <span className="text-sm font-medium">ประวัติการเบิก</span>
@@ -556,23 +556,23 @@ function RequesterLogin({ onLogin, onBack, proxyFrom = '' }) {
             <Package size={28} className="text-blue-600" />
           </div>
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">{proxyFrom ? 'เบิกแทนหน่วยงาน' : 'ข้อมูลผู้เบิก'}</h2>
-          {proxyFrom && <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">ใบนี้จะระบุว่า {proxyFrom} เบิกแทน{dept ? ` ${dept}` : 'หน่วยงานที่เลือก'}</p>}
+          {proxyFrom && <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">ใบนี้จะระบุว่า {proxyFrom} เบิกแทน{dept ? ` ${dept}` : 'หน่วยงานที่เลือก'} · ใช้เมื่อหน่วยงานส่งใบเบิกกระดาษมาแล้ว</p>}
         </div>
-        <form onSubmit={e => { e.preventDefault(); if (name.trim() && dept) onLogin({ name: name.trim(), department: dept }); }} className="space-y-4">
-          <div>
+        <form onSubmit={e => { e.preventDefault(); if ((proxyFrom || name.trim()) && dept) onLogin({ name: proxyFrom ? '' : name.trim(), department: dept }); }} className="space-y-4">
+          {!proxyFrom && <div>
             <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">ชื่อ-สกุล ผู้เบิก</label>
             <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="กรอกชื่อ-สกุล" required
               className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-xl px-4 py-2.5 text-slate-800 dark:text-slate-100 placeholder-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-[#1E90FF] focus:border-transparent" />
-          </div>
+          </div>}
           <div>
-            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">หน่วยงาน</label>
+            <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">{proxyFrom ? 'หน่วยงานที่จะเบิกแทน' : 'หน่วยงาน'}</label>
             <SearchableSelect value={dept} onChange={setDept}
               options={departments} placeholder="-- เลือกหน่วยงาน --"
               className="w-full" />
           </div>
-          <button type="submit" disabled={!name.trim() || !dept}
+          <button type="submit" disabled={(!proxyFrom && !name.trim()) || !dept}
             className="w-full bg-[#1E90FF] hover:bg-[#1a7fe0] disabled:bg-slate-200 disabled:text-slate-400 text-white rounded-xl py-3 font-semibold text-sm transition mt-2">
-            เข้าสู่ระบบเบิกยา →
+            {proxyFrom ? 'เริ่มเบิกยา →' : 'เข้าสู่ระบบเบิกยา →'}
           </button>
         </form>
       </div>
@@ -927,6 +927,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
   const [showDropdown, setShowDropdown] = useState(false);
   const [toast, setToast] = useState(null);
   const searchRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   const today = new Date(); today.setHours(0,0,0,0);
 
@@ -1011,7 +1012,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
 
   // โหลดและ subscribe ใบเบิกที่รอดำเนินการของหน่วยงาน (ตรงกับหน้าประวัติที่เห็นทั้งหน่วยงาน — คิวข้อ 58)
   useEffect(() => {
-    if (!supabase || !info?.department || !info?.name) return;
+    if (!supabase || !info?.department) return;
     const load = async () => {
       const { count } = await supabase.from('requisitions')
         .select('id', { count: 'exact', head: true })
@@ -1024,7 +1025,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       .on('postgres_changes', { event: '*', schema: 'public', table: 'requisitions' }, load)
       .subscribe();
     return () => supabase.removeChannel(ch);
-  }, [info?.department, info?.name]);
+  }, [info?.department]);
 
   // ไม่สนช่องว่าง/จุด/ขีด + แยกคำ + คำเรียกอื่น (lib/drugSearchText.js — ชื่อในใบเบิกจริง ≠ ชื่อ Master)
   const filteredSuggestions = q.trim()
@@ -1175,10 +1176,11 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     const safeQty = Math.max(1, parseInt(qty) || 1) * pack;
     const inCartQty = cart.find(i => i.code === drug.code && i.name === drug.name)?.requestedQty || 0;
     const total = inCartQty + safeQty;
-    if (total > drug.availableBase) {
-      setWarnMap(p => ({ ...p, [drugKey]: drug.availableBase > 0
+    const overWarn = total <= drug.availableBase ? '' : drug.availableBase > 0
         ? `ขอ ${total.toLocaleString()} ${unitLabel(drug.baseUnit)} เกินคงเหลือ ${drug.availableBase.toLocaleString()} — คลังจ่ายเท่าที่มี ส่วนที่ขาดบันทึกค้างจ่าย`
-        : 'ยาหมดในคลัง — ส่งคำขอได้ คลังบันทึกค้างจ่ายให้' }));
+        : 'ยาหมดในคลัง — ส่งคำขอได้ คลังบันทึกค้างจ่ายให้';
+    if (overWarn) {
+      setWarnMap(p => ({ ...p, [drugKey]: overWarn }));
     } else {
       setWarnMap(p => { const n = { ...p }; delete n[drugKey]; return n; });
     }
@@ -1198,7 +1200,9 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       return [...prev, { code: drug.code, name: drug.name, unit: drug.baseUnit, lot: null, drugType: drug.type || '', availableBase: drug.availableBase, fefoLots: drug.fefoLots || [], requestedQty: safeQty, entryPack: pack, entryLabel: label, entryUnit, entryInner: chosen?.caseInner || null, entryHint: chosen ? null : (drug.entry?.hint || null), note: '', addedAt: new Date().toISOString() }];
     });
     setQtyMap(p => ({ ...p, [drugKey]: 1 }));
-    setToast({ name: drug.name, type: drug.type || '', qty: safeQty / pack, unit: entryUnit ? label : entryText(label), at: Date.now() });
+    setToast({ name: drug.name, type: drug.type || '', qty: safeQty / pack, unit: entryUnit ? label : entryText(label), warn: overWarn, at: Date.now() });
+    // ล้างช่องค้นให้พิมพ์ตัวถัดไปได้เลย (user สั่ง 28/12/2569) · เพิ่มจากยาเบิกประจำ (ไม่ได้ค้น) ไม่ย้ายหน้าจอ
+    if (q.trim()) { setQ(''); setRawResults([]); setShowDropdown(false); searchInputRef.current?.focus(); }
   };
 
   // accent color bar ซ้ายของ card ตาม drug type
@@ -1217,11 +1221,11 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-800">
       {/* Toast notification */}
       {toast && (
-        <Toast key={toast.at} title={toast.name} duration={3000} onClose={() => setToast(null)}
-          message={`${toast.type ? `${toast.type} · ` : ''}${addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน ${toast.qty.toLocaleString()} ${toast.unit}` /* qty-unit-ok ห่อ entryText ตอน setToast */} />
+        <Toast key={toast.at} title={toast.name} tone={toast.warn ? 'warning' : 'success'} duration={toast.warn ? 7000 : 3000} onClose={() => setToast(null)}
+          message={`${toast.type ? `${toast.type} · ` : ''}${addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน ${toast.qty.toLocaleString()} ${toast.unit}${toast.warn ? `\n${toast.warn}` : ''}` /* qty-unit-ok ห่อ entryText ตอน setToast */} />
       )}
 
-      <PageHeader onBack={onBack} title={addTo ? `เพิ่มยาเข้าใบ ${addTo.reqNumber}` : info.name} subtitle={info.department}>
+      <PageHeader onBack={onBack} title={addTo ? `เพิ่มยาเข้าใบ ${addTo.reqNumber}` : (info.name || 'เบิกแทนหน่วยงาน')} subtitle={info.department}>
         {!addTo && <button onClick={onHistory} className="transition-colors px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 hover:border-slate-400 flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
           <FileText size={16} strokeWidth={2} />
           <span className="text-sm font-medium">ประวัติการเบิก</span>
@@ -1257,7 +1261,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
         <p className="text-slate-500 dark:text-slate-400 text-sm mb-2 font-medium">ค้นหายาในคลัง</p>
         <div className="relative" ref={searchRef}>
           <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 z-10" />
-          <input type="text" value={q}
+          <input ref={searchInputRef} type="text" value={q}
             onChange={e => { setQ(e.target.value); setShowDropdown(true); }}
             onFocus={() => { if (q.trim()) setShowDropdown(true); }}
             placeholder="ชื่อยาหรือรหัสยา..." autoFocus
@@ -1717,7 +1721,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
         // ถ้าไม่มี auth จริง (เช่น requester ที่ไม่ผ่าน app login) → ใช้ info.name เป็น actor เดิม
         const resolved = resolveAuditUserName(auth);
         const actorName = resolved !== '-' ? resolved : info.name;
-        const onBehalfOf = actorName !== info.name ? info.name : undefined;
+        const onBehalfOf = proxy ? (info.name || info.department) : (actorName !== info.name ? info.name : undefined);
 
         // ตรวจซ้ำหลังบันทึก (ADR-0028): ยอดจองรวมใบตัวเองแล้วเกินคงเหลือ = หน่วยงานอื่นส่งยาตัวเดียวกันพร้อมกัน
         // → ถอนใบตัวเอง (ทั้งสองใบอาจถูกถอน — ปลอดภัยกว่าจองเกิน) · ตะกร้าไม่ล้าง ผู้เบิกแก้จำนวนแล้วส่งใหม่
@@ -1779,7 +1783,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">เลขที่ใบเบิก</span><span className="font-bold text-[#1E90FF]">{doneInfo.reqNumber}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">วันที่</span><span className="font-semibold text-slate-800 dark:text-slate-100">{doneInfo.date} {doneInfo.time}</span></div>
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">หน่วยงาน</span><span className="font-semibold text-slate-800 dark:text-slate-100">{doneInfo.department}</span></div>
-          <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">ชื่อผู้ส่ง</span><span className="font-semibold text-slate-800 dark:text-slate-100">{doneInfo.name}</span></div>
+          {doneInfo.name && <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">ชื่อผู้ส่ง</span><span className="font-semibold text-slate-800 dark:text-slate-100">{doneInfo.name}</span></div>}
           <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">จำนวนรายการ</span><span className="font-bold text-emerald-600">{doneInfo.itemCount} รายการ</span></div>
         </div>
         <button onClick={onSubmitted}
@@ -1796,7 +1800,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
 
   return (
     <div className="min-h-screen flex flex-col">
-      <PageHeader onBack={onBack} title={reqType ? `ตะกร้าใบเบิก${reqTypeLabel(reqType)}` : 'ตะกร้าใบเบิก'} subtitle={`${info.department} · ${info.name}`} />
+      <PageHeader onBack={onBack} title={reqType ? `ตะกร้าใบเบิก${reqTypeLabel(reqType)}` : 'ตะกร้าใบเบิก'} subtitle={[info.department, info.name].filter(Boolean).join(' · ')} />
 
       {cart.length > 1 && (
         <div className="px-4 pt-3 pb-1">
@@ -2505,6 +2509,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [latestByType, setLatestByType] = useState({}); // ใบล่าสุดของแต่ละประเภท ไม่ขึ้นกับช่วงวันที่
   const [confirmingReceived, setConfirmingReceived] = useState(null); // req ที่เปิดโมดอลยืนยันรับยา
   const [receiving, setReceiving] = useState(false);
+  const receiverName = info.name || resolveAuditUserName(auth); // คลังเบิกแทนไม่มีชื่อผู้เบิก → ผู้กดรับ = บัญชีที่ login
   const [recvPickup, setRecvPickup] = useState({ on: false, name: '', department: '' }); // "มีคนอื่นมารับแทน" ในกล่องยืนยันรับยา
   const openReceive = (req) => { setRecvPickup({ on: false, name: '', department: '' }); setConfirmingReceived(req); };
   // ส่งต่อการรับยาให้คนรับ (คิวข้อ 88)
@@ -2630,7 +2635,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
     setReceiving(true);
     try {
       const pickup = !hasPickup(req) && recvPickup.on ? normalizePickup(recvPickup, req.department) : null;
-      await confirmReceivedRequisition(req.id, info.name, auth, pickup);
+      await confirmReceivedRequisition(req.id, receiverName, auth, pickup);
       setActionMsg({ text: 'ยืนยันรับยาสำเร็จ', tone: 'success' });
     } catch (e) {
       setActionMsg(e.message === ALREADY_RECEIVED_MSG ? { text: `${req.req_number} — ${e.message}`, tone: 'info' } : { text: 'เกิดข้อผิดพลาด: ' + e.message, tone: 'error' });
@@ -2906,8 +2911,8 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
           const cfg = STATUS_CONFIG[req.status] || STATUS_CONFIG.pending;
           const isPending = req.status === 'pending';
           // แก้/ลบได้เฉพาะใบตัวเอง + คลังยังไม่ลงชีท (คิวข้อ 58) — db.js เช็คสถานะซ้ำฝั่ง DB
-          const canModify = canRequesterModify(req, info.name);
-          const isMine = String(req.requester_name || '').trim() === String(info.name || '').trim();
+          const canModify = canRequesterModify(req, info.name, { proxy: !info.name && ['staff', 'admin'].includes(auth?.role) });
+          const isMine = !!info.name && String(req.requester_name || '').trim() === String(info.name || '').trim();
           return (
             <div key={req.id} id={`req-hist-${req.id}`} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-sm scroll-mt-20">
               {/* div ไม่ใช่ button — ข้างในมีปุ่มพิมพ์/แก้/ลบ (button ซ้อน button = invalid HTML, hydration error) */}
@@ -2932,7 +2937,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                   )}
                   {isPending && !canModify && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1">
-                      <Lock size={11} className="shrink-0" /> {req.sheet_entered_at || isMine ? 'คลังยารับใบแล้ว — ต้องการแก้ไขให้ติดต่อคลังยา' : `แก้ไข/ลบได้เฉพาะผู้ส่งใบ (${req.requester_name || '-'})`}
+                      <Lock size={11} className="shrink-0" /> {req.sheet_entered_at || isMine ? 'คลังยารับใบแล้ว — ต้องการแก้ไขให้ติดต่อคลังยา' : `แก้ไข/ลบได้เฉพาะผู้ส่งใบ (${req.requester_name || (isOnBehalf(req) ? 'คลังยา' : '-')})`}
                     </p>
                   )}
                   {req.status === 'dispensed' && (
@@ -3039,7 +3044,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         open={!!confirmingReceived}
         title={pickupStage(confirmingReceived) === 'picked' ? 'ยืนยันรับยาถูกต้อง?' : 'ยืนยันได้รับยาแล้ว?'}
         message={confirmingReceived ? `${confirmingReceived.req_number} · ${confirmingReceived.requisition_items?.length || 0} รายการ` : ''}
-        detail={`ผู้ยืนยัน: ${info.name} — ตรวจของครบตามใบแล้วจึงกดยืนยัน`}
+        detail={`ผู้ยืนยัน: ${receiverName} — ตรวจของครบตามใบแล้วจึงกดยืนยัน`}
         confirmText="ยืนยันรับยาแล้ว"
         cancelText="ยกเลิก"
         loading={receiving}
@@ -3506,6 +3511,37 @@ const splitLocs = (s) => String(s || '').split(',').map(x => x.trim()).filter(x 
 const defaultActor = (auth) => (auth.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name.trim() : (auth.username || '');
 const SORT_PREF_KEY = 'req_staff_sort';
 
+// ใบที่คลังเบิกแทน: หน่วยงานไม่ได้ใช้แอป → คลังกดรับให้ พร้อมลงชื่อผู้มารับยา (user สั่ง 28/12/2569)
+const canStaffReceive = (r) => isOnBehalf(r) && stageOf(r) === 'done' && pickupStage(r) !== 'assigned';
+
+function StaffReceiveModal({ req, auth, onClose, onDone }) {
+  const [form, setForm] = useState({ name: '', department: '' });
+  const [saving, setSaving] = useState(false);
+  const actor = resolveAuditUserName(auth);
+  const confirm = async () => {
+    setSaving(true);
+    try {
+      await confirmReceivedRequisition(req.id, actor, auth, hasPickup(req) ? null : normalizePickup(form, req.department));
+      onDone({ ok: true, text: `${req.req_number} รับยาแล้ว` });
+    } catch (e) {
+      onDone({ ok: false, text: `${req.req_number} — ${e.message}` });
+    }
+  };
+  return (
+    <ConfirmModal open loading={saving}
+      title="ยืนยันรับยาแล้ว?"
+      message={`${req.req_number} · ${onBehalfText(req)} · ${req.requisition_items?.length || 0} รายการ`}
+      detail={`ผู้กดรับในแอป: ${actor}${hasPickup(req) ? '' : ' · ไม่ทราบชื่อผู้มารับยา เว้นว่างได้'}`}
+      confirmText="ยืนยันรับยาแล้ว"
+      onConfirm={confirm}
+      onClose={() => !saving && onClose()}>
+      {hasPickup(req)
+        ? <RecvPickupSection req={req} value={form} onChange={setForm} />
+        : <PickupFields value={form} onChange={setForm} reqDepartment={req.department} idPrefix={`staff-recv-${req.id}`} />}
+    </ConfirmModal>
+  );
+}
+
 // ---- Staff Dashboard (คิวใบเบิก) ----
 // เพดานใบเบิกที่หน้าคลังโหลด (ใหม่สุดก่อน) · เตือนที่ 90%
 const STAFF_LIST_LIMIT = 200;
@@ -3519,6 +3555,8 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const [bulkLoading, setBulkLoading] = useState(false);
   const [q, setQ]               = useState('');
   const [qType, setQType]       = useState('');
+  const [behalfOnly, setBehalfOnly] = useState(false); // ประวัติ: เฉพาะใบที่คลังเบิกแทน
+  const [recvReq, setRecvReq]   = useState(null); // ใบที่เปิดกล่องรับยาแทน
   const [lots, setLots]         = useState({ key: '', byCode: {} });
   const tab = QUEUE_TABS.some(t => t.key === filter) ? filter : 'pending';
 
@@ -3592,6 +3630,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const ql = q.trim().toLowerCase();
   const filtered = byTab[tab].filter(r =>
     (!qType || r.req_type === qType) &&
+    (tab !== 'hist' || !behalfOnly || isOnBehalf(r)) &&
     (!ql || `${r.department || ''} ${r.req_number || ''} ${r.receipt_no || ''} ${r.requester_name || ''}`.toLowerCase().includes(ql)));
   // ติ๊กไว้แล้วเปลี่ยนแท็บ/ตัวกรอง → ใบที่ติ๊กค้างแต่มองไม่เห็นต้องไม่ถูกนับ/อนุมัติ/ลบ
   const visibleSelected = filtered.filter(r => selected.has(r.id)).map(r => r.id);
@@ -3739,6 +3778,12 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
         {!wide && <p className="text-[11px] text-slate-400 dark:text-slate-500">ขั้นถัดไป</p>}
         <Pill tone={ns.tone}>{ns.label}</Pill>
         {ns.sub && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{ns.sub}</p>}
+        {canStaffReceive(r) && (
+          <button type="button" onClick={e => { e.stopPropagation(); setRecvReq(r); }} onKeyDown={e => e.stopPropagation()}
+            className="mt-1.5 flex items-center gap-1 px-2.5 py-1.5 text-[13px] font-semibold rounded-lg bg-teal-600 hover:bg-teal-700 text-white transition-colors whitespace-nowrap">
+            <CheckCircle size={15} /> รับยาแล้ว
+          </button>
+        )}
       </div>
     );
   };
@@ -3795,7 +3840,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
             </select>
           )}
           {tab === 'hist' && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <div className="relative w-32 min-h-[34px] border border-slate-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-900 flex items-center cursor-pointer focus-within:ring-2 focus-within:ring-[#1E90FF]">
                 <span className={`px-2 text-sm pointer-events-none ${dateFilter ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400'}`}>{dateFilter ? thaiDateFromIso(dateFilter) : 'ทุกวันที่'}</span>
                 <input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label="วันที่ส่งใบ"
@@ -3805,6 +3850,11 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
               <button onClick={() => setDateFilter('')}
                 className={`text-xs px-2.5 py-1.5 rounded-xl border whitespace-nowrap ${!dateFilter ? 'bg-blue-50 dark:bg-blue-950/40 text-[#1E90FF] border-[#1E90FF]' : 'text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
                 ทุกวันที่
+              </button>
+              <button type="button" aria-pressed={behalfOnly}
+                onClick={() => { if (!behalfOnly) setDateFilter(''); setBehalfOnly(!behalfOnly); }}
+                className={`text-xs px-2.5 py-1.5 rounded-xl border whitespace-nowrap ${behalfOnly ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border-violet-400 dark:border-violet-700' : 'text-slate-500 dark:text-slate-400 border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
+                คลังยาเบิกแทน
               </button>
             </div>
           )}
@@ -3907,6 +3957,8 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
           })}
         </div>
       </div>
+      {recvReq && <StaffReceiveModal key={recvReq.id} req={recvReq} auth={auth} onClose={() => setRecvReq(null)}
+        onDone={({ ok, text }) => { setRecvReq(null); setAdvanceMsg({ tone: ok ? 'green' : 'red', text }); load(); }} />}
       <ConfirmModal open={advanceOpen} loading={bulkLoading}
         title={advanceKind === 'pick' ? 'จัดเสร็จหลายใบ' : 'ตรวจแล้ว จ่ายออกหลายใบ'}
         message={`${advanceKind === 'pick' ? 'จัดเสร็จตาม lot ในชีท' : 'จ่ายยาออกจากคลัง'} ${advPlan.go.length} ใบ: ${advPlan.go.map(r => `${r.department || '-'} ${r.receipt_no || r.req_number}`).join(' · ')} · ${advanceKind === 'pick' ? 'ผู้จัด' : 'ผู้ตรวจ'} ${actorName || '-'}`}
@@ -4020,6 +4072,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const [pickupOpen, setPickupOpen] = useState(false);
   const [pickupForm, setPickupForm] = useState({ name: '', department: '' });
   const [pickupSaving, setPickupSaving] = useState(false);
+  const [recvOpen, setRecvOpen] = useState(false); // กล่องรับยาแทน (ใบที่คลังเบิกแทน)
   const [pickupMsg, setPickupMsg] = useState(null);
   const openPickup = () => { setPickupForm({ name: currentReq.pickup_name || '', department: currentReq.pickup_department || '' }); setPickupOpen(true); };
   const savePickup = async () => {
@@ -4282,8 +4335,9 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         : stage === 'ready' ? ['violet', `ตรวจแล้ว${currentReq.verifier_name ? ` โดย ${currentReq.verifier_name}` : ''} — กดจ่ายออก`]
           : stage === 'done' && pickupStage(currentReq) === 'assigned' ? ['amber', `${doneMsg || 'จ่ายออกแล้ว'} — รอ ${formatPickup(currentReq)} กดรับของ · ผู้เบิกส่งให้รับแทน ${fmtPickupAt(currentReq.pickup_at)}`]
           : stage === 'done' && pickupStage(currentReq) === 'picked' ? ['teal', `${formatPickup(currentReq)} รับของแล้ว ${fmtPickupAt(currentReq.pickup_confirmed_at)} — รอผู้เบิกยืนยันรับยา`]
+          : stage === 'done' && isOnBehalf(currentReq) ? ['teal', `จ่ายออกแล้ว — คลังเบิกแทน ผู้มารับได้ของแล้วกด "รับยาแล้ว" ได้เลย${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
           : stage === 'done' ? ['teal', `${doneMsg || 'จ่ายออกแล้ว — รอผู้เบิกกดรับของ'}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
-            : stage === 'recv' ? ['green', `ผู้เบิกรับของแล้ว${currentReq.received_by ? ` (${currentReq.received_by}${currentReq.received_at ? ` · ${fmtDT(currentReq.received_at)}` : ''})` : ''}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
+            : stage === 'recv' ? ['green', `${isOnBehalf(currentReq) ? 'รับยาแล้ว · ผู้กดรับ' : 'ผู้เบิกรับของแล้ว'}${currentReq.received_by ? ` (${currentReq.received_by}${currentReq.received_at ? ` · ${fmtDT(currentReq.received_at)}` : ''})` : ''}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
               : ['red', `ไม่อนุมัติทั้งใบ${currentReq.note ? ` — ${currentReq.note}` : ''}`];
   const calloutCls = {
     amber: 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60',
@@ -4474,6 +4528,12 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
                 <Printer size={14}/> พิมพ์
               </button>
+              {canStaffReceive(currentReq) && (
+                <button type="button" onClick={() => setRecvOpen(true)}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-semibold rounded-lg px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white transition-colors">
+                  <CheckCircle size={15}/> รับยาแล้ว
+                </button>
+              )}
               {(stage === 'done' || stage === 'recv') && (
                 <button type="button" onClick={openPickup}
                   title="คนที่มารับของจากคลัง — เช่น คนห้องยา G มารับยาของห้องยา 1"
@@ -4712,6 +4772,8 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         onClose={() => setSelfDispenseOpen(false)} />
       {/* หน้าคลังเปิดมาเรียงตามที่เก็บเสมอ = ใบ lot คุมเดิม (รวมปุ่ม 24/11/2569) · ฉบับห้องยาสลับเป็นเรียงตามใบในโมดอล */}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_LOG} onClose={() => setOutReq(null)} />}
+      {recvOpen && <StaffReceiveModal req={currentReq} auth={auth} onClose={() => setRecvOpen(false)}
+        onDone={async ({ ok, text }) => { setRecvOpen(false); setPickupMsg({ tone: ok ? 'success' : 'error', text }); await refresh(); }} />}
       <ConfirmModal open={pickupOpen} loading={pickupSaving}
         title="บันทึกผู้มารับยา"
         message={`${currentReq.req_number || ''} · ${currentReq.department}`}

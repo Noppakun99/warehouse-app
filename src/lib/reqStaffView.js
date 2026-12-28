@@ -7,6 +7,7 @@ import { isPendingRow } from './drugProfile.js'
 import { pendingRequestFor, purchaseDatesByCode, todayIso } from './purchaseReportSheet.js'
 import { isoToThaiBE } from './alreadyGot.js'
 import { hasPickup, formatPickup } from './reqPickup.js'
+import { isOnBehalf } from './reqOnBehalf.js'
 
 const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
 const lotKey = (lot) => String(lot ?? '').trim()
@@ -39,6 +40,8 @@ export function nextStep(req) {
   // ผู้มารับยา (คนหิ้วของ เช่น ห้องยา G มารับของห้องยา 1) ≠ ผู้รับ (คนกดยืนยันในแอป)
   const pk = hasPickup(req) ? `ผู้มารับยา ${formatPickup(req)}` : ''
   if (st === 'done') return { label: 'จ่ายแล้ว รอผู้เบิกรับ', sub: pk, tone: 'teal' }
+  // ใบที่คลังเบิกแทน: คนกดในแอปมักเป็นคลัง ไม่ใช่ผู้เบิก — คนที่ได้ของจริงคือผู้มารับยา
+  if (st === 'recv' && isOnBehalf(req)) return { label: 'รับยาแล้ว', sub: [pk, req.received_by ? `ผู้กดรับ ${req.received_by}` : ''].filter(Boolean).join(' · '), tone: 'green' }
   if (st === 'recv') return { label: 'ผู้เบิกรับแล้ว', sub: [req.received_by ? `ผู้รับ ${req.received_by}` : '', pk].filter(Boolean).join(' · '), tone: 'green' }
   return { label: 'ไม่อนุมัติ', sub: '', tone: 'red' }
 }

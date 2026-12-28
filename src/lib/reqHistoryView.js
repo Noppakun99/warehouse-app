@@ -2,6 +2,8 @@
 // pure module (ไม่ import supabase) — test: npm run test:reqhistory
 // ประวัติเห็นทั้งหน่วยงาน แต่แก้/ลบได้เฉพาะใบที่ตัวเองส่ง (user ตัดสิน 18/12/2569)
 
+import { isOnBehalf } from './reqOnBehalf.js'
+
 const ALREADY_GOT = (qty) => qty !== '' && qty != null && Number(qty) === 0
 
 // lot ที่จ่ายจริงของบรรทัด — picked_allocation (ADR-0005) ก่อน · ไม่มีค่อยใช้ picked_lot เดี่ยว
@@ -72,8 +74,10 @@ export function summarizeDrugLines(rows) {
 }
 
 // แก้/ลบได้: ใบตัวเอง + ยังรอดำเนินการ + คลังยังไม่ลงชีท (db.js เช็คสถานะซ้ำฝั่ง DB · เจ้าของใบกันที่ UI)
-export function canRequesterModify(req, name) {
+// proxy = เจ้าหน้าที่คลังที่เบิกแทน (ไม่มีชื่อผู้เบิก) → แก้ได้ทุกใบที่คลังเบิกแทน
+export function canRequesterModify(req, name, { proxy = false } = {}) {
+  if (req?.status !== 'pending' || req?.sheet_entered_at) return false
+  if (proxy) return isOnBehalf(req)
   const me = String(name || '').trim()
-  return !!me && req?.status === 'pending' && !req?.sheet_entered_at &&
-    String(req?.requester_name || '').trim() === me
+  return !!me && String(req?.requester_name || '').trim() === me
 }

@@ -64,6 +64,11 @@ check('ชื่อมีช่องว่างหัวท้ายยัง�
 check('คลังลงชีทแล้ว แก้ไม่ได้', canRequesterModify({ ...list[0], sheet_entered_at: '2026-12-15T03:00:00Z' }, 'jeab'), false)
 check('ไม่ใช่ pending แก้ไม่ได้', canRequesterModify(list[2], 'jeab'), false)
 check('ชื่อว่าง แก้ไม่ได้', canRequesterModify({ ...list[0], requester_name: '' }, ''), false)
+const behalf = { ...list[0], requester_name: '', created_by_name: 'สมชาย', created_by_department: 'คลังยา' }
+check('คลังเบิกแทน (ไม่มีชื่อผู้เบิก) คลังแก้ได้', canRequesterModify(behalf, '', { proxy: true }), true)
+check('คลังเบิกแทน ลงชีทแล้ว แก้ไม่ได้', canRequesterModify({ ...behalf, sheet_entered_at: '2026-12-15T03:00:00Z' }, '', { proxy: true }), false)
+check('คลังแก้ใบที่หน่วยงานส่งเองไม่ได้', canRequesterModify(list[0], '', { proxy: true }), false)
+check('ผู้เบิกแก้ใบที่คลังเบิกแทนไม่ได้', canRequesterModify(behalf, 'jeab'), false)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

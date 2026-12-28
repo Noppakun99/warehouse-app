@@ -24,6 +24,7 @@ check('จ่ายแล้ว ยังไม่มีผู้มารับ
 check('จ่ายแล้ว คนห้องยา G มารับ', nextStep({ status: 'dispensed', department: 'ห้องยา 1', pickup_name: 'สมใจ', pickup_department: 'ห้องยา G' }).sub, 'ผู้มารับยา สมใจ (ห้องยา G)')
 check('รับแล้ว ผู้รับ + ผู้มารับ', nextStep({ status: 'received', department: 'ห้องยา 1', received_by: 'Kae', pickup_name: 'สมใจ', pickup_department: 'ห้องยา G' }).sub, 'ผู้รับ Kae · ผู้มารับยา สมใจ (ห้องยา G)')
 check('รับแล้ว ไม่มีผู้มารับ = เดิม', nextStep({ status: 'received', received_by: 'Kae' }).sub, 'ผู้รับ Kae')
+check('คลังเบิกแทน รับแล้ว = ผู้มารับยาก่อน + ผู้กดรับ', nextStep({ status: 'received', department: 'ER', created_by_department: 'คลังยา', received_by: 'Kae', pickup_name: 'สมใจ', pickup_department: 'ER' }).sub, 'ผู้มารับยา สมใจ · ผู้กดรับ Kae')
 check('รอตรวจ บอกชื่อผู้จัด', nextStep({ status: 'picking', picker_name: 'นพคุณ' }).sub, 'ผู้จัด นพคุณ')
 
 // 3) รอกี่วัน — นับวันปฏิทิน
