@@ -156,8 +156,10 @@ def code_from_label(label, bill, names, labels):
     toks = re.findall(r'[a-z]+|[ก-๏]+|\d+(?:\.\d+)?', lab)
     word = next((t for t in toks if not t[0].isdigit() and len(t) >= 3), None)
     nums = [t for t in toks if t[0].isdigit()]
+    # ทุกคำ ≥3 ตัวต้องอยู่ในชื่อ — คำแรกคำเดียวเดาผิด: "Saline-Irrigate" → D-5-S "...Normal Saline" (24/12/2569)
+    words = [t for t in toks if not t[0].isdigit() and len(t) >= 3]
     if word:
-        hit = {c for c, n in names.items() if word in re.sub(r'[^a-zก-๏]', '', n.lower())
+        hit = {c for c, n in names.items() if all(w in re.sub(r'[^a-zก-๏]', '', n.lower()) for w in words)
                and all(x in re.findall(r'\d+(?:\.\d+)?', n) for x in nums)}
         if len(hit) == 1:
             return hit.pop(), 'ชื่อยา'
