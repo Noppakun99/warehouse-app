@@ -10,7 +10,7 @@ import {
   waitDaysSince, lotBills, usageRate, normDept, dispenseHistory, HISTORY_LIMIT,
   buildLotReturnPolicies, latestPolicyByCompany, searchCompanies, buildCompanyPolicyIndex, groupCompanyLots,
   buildBillIndex, searchBills, searchPOs,
-  returnPolicyLabel, searchPolicyDrugs, drugPolicyView, searchPolicyLots, policyNextAction, policyCategory,
+  returnPolicyLabel, requesterPolicyText, searchPolicyDrugs, drugPolicyView, searchPolicyLots, policyNextAction, policyCategory,
 } from './drugProfile.js'
 
 let pass = 0, fail = 0
@@ -708,6 +708,27 @@ section('ป้ายสถานะคืนบริษัท (returnPolicyLab
   const expiredAfter = policyNextAction({ returnPolicy: { status: 'ok', shape: 'after_exp', afterExpMonths: null, expDate: new Date(2026, 0, 1), expired: true } })
   assertDeep([expiredAfter.kind, expiredAfter.text.startsWith('หมดอายุแล้ว')], ['return', true], 'คืนได้หลังหมดอายุ + หมดอายุแล้ว → ทำ VX (ไม่ใช่ "ถ้าใช้ไม่ทัน")')
   assertEq(act({ status: 'no_company', ambiguous: true }), 'check', 'lot หลายบริษัท → เช็กบิล ไม่ใช่ "ไม่มีข้อมูล"')
+}
+
+section('นโยบายคืนสำหรับผู้เบิก (requesterPolicyText)')
+{
+  const today = new Date(2026, 11, 28)
+  const recv = (lot, tier, co = 'บ.ก') => ({ drug_code: 'X', lot, supplier_current: co, swap_tier_detail: tier, receive_date: '2026-10-01' })
+  const rows = [
+    recv('B6', 'แจ้งก่อนหมดอายุ 6 เดือน'), recv('LATE', 'แจ้งก่อนหมดอายุ 6 เดือน'), recv('AFT', 'คืนได้หลังหมดอายุ'), recv('AFT3', 'หมดอายุไปแล้วภายใน 3 เดือน'),
+    recv('NO', 'ไม่รับเปลี่ยนคืน'), recv('TIER', 'อายุ > 2 ปี → คืน 100%\nอายุ 6 เดือน - 2 ปี → คืน 50%\nอายุ < 6 เดือน → คืน 25%'), recv('NONE', null),
+  ]
+  const exp = { B6: new Date(2029, 3, 8), LATE: new Date(2027, 1, 1), AFT: new Date(2028, 0, 1), AFT3: new Date(2028, 0, 1), NO: new Date(2028, 0, 1), TIER: new Date(2028, 0, 1), NONE: new Date(2028, 0, 1) }
+  const t = (lot) => requesterPolicyText(buildLotReturnPolicies({ lots: [{ code: 'X', lot, expDate: exp[lot] }], receiveRows: rows, today })[0])
+  assertEq(t('B6').text, 'ต้องเปลี่ยนคืนก่อนหมดอายุ 6 เดือน (ภายใน 08/10/2571)', 'ก่อนหมดอายุ 6 เดือน + วันสุดท้าย')
+  assertDeep([t('LATE').tone, t('LATE').text], ['red', 'พ้นกำหนดเปลี่ยนคืนแล้ว — เบิกเท่าที่ใช้ทัน'], 'พ้นกำหนด')
+  assertEq(t('AFT').text, 'เปลี่ยนคืนได้หลังหมดอายุ', 'หลังหมดอายุ ไม่จำกัด')
+  assertEq(t('AFT3').text, 'เปลี่ยนคืนได้หลังหมดอายุ ภายใน 3 เดือน', 'หลังหมดอายุ 3 เดือน')
+  assertDeep([t('NO').tone, t('NO').text], ['red', 'บริษัทไม่รับเปลี่ยนคืน — เบิกเท่าที่ใช้ทัน'], 'ไม่รับคืน')
+  assertEq(t('TIER').text, 'เปลี่ยนคืนได้ 50% (ภายใน 01/07/2570)', 'ชั้น % ถึงวันสิ้นสุดชั้น')
+  assertDeep([t('NONE').known, t('ไม่มีบิล').known], [false, false], 'ไม่มีนโยบาย/ไม่พบบิล = ไม่มีข้อมูล')
+  assertDeep(['B6', 'LATE', 'NO', 'TIER', 'AFT', 'NONE'].map(l => t(l).useBy ?? null), ['deadline', 'exp', 'exp', 'deadline', null, null], 'ต้องยืนยันว่าใช้ทันก่อนวันไหน')
+  assertEq(requesterPolicyText(null), null, 'ไม่มี rp')
 }
 
 console.log(`\n${pass} ผ่าน · ${fail} ตก`)

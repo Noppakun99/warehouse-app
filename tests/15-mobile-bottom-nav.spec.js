@@ -198,6 +198,53 @@ test.describe('แถบปุ่มล่างจอ — ผู้เบิก
     expect(await bar.evaluate(e => getComputedStyle(e).position)).toBe('fixed');
   });
 
+  // user แจ้ง 28/12/2569: ห้องยา G กดส่งใบแล้วไม่เคยถาม "ลืมเบิกไหม" (เดิมปิดไว้ให้หน่วยงานเบิกถี่) + ขอนโยบายเปลี่ยนคืนในหน้าเบิก
+  // ปิดการเขียนทุกตัว — นับคำขอส่งใบที่ถูกกันไว้แทน
+  test('กดส่งใบเบิก: ถามยาที่ถึงรอบแต่ลืมเบิก · เบิกเพิ่มแล้วไม่ถามซ้ำ · ตะกร้าบอกนโยบายเปลี่ยนคืน', async ({ page }) => {
+    test.setTimeout(60_000); // โหลดประวัติเบิกทั้งปีของห้องยา G
+    const draft = {
+      user_id: 0, department: 'ห้องยา G', requester_name: 'test', req_type: 'drug', updated_at: new Date().toISOString(),
+      items: [{ code: '1000270', name: 'SalbutamolSulfate 2mg', unit: 'เม็ด', lot: null, drugType: 'Tablet', requestedQty: 1000,
+        entryPack: 1000, entryLabel: 'กล่อง (1,000 เม็ด)', entryUnit: null, entryInner: null, entryHint: null, note: '', addedAt: new Date().toISOString() }],
+    };
+    const submits = [];
+    await page.route('**/rest/v1/**', (route) => {
+      const r = route.request();
+      if (r.method() !== 'GET' && r.method() !== 'HEAD') {
+        if (r.url().includes('/rpc/') && r.url().includes('requisition')) submits.push(r.url());
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      }
+      if (r.url().includes('/requisition_cart_draft')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(draft) });
+      return route.continue();
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'เบิกต่อ' }).click({ timeout: 15_000 });
+    // บรรทัด "เบิกล่าสุด" ขึ้น = ประวัติเบิกโหลดเสร็จ ป๊อปอัปมีข้อมูลแล้ว
+    await expect(page.getByText(/เบิกล่าสุด/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('lot-policy').first()).toContainText(/เปลี่ยนคืน/, { timeout: 15_000 });
+    const send = page.getByRole('button', { name: /^ส่งใบเบิก/ });
+    await send.click();
+    await expect(page.getByText('ลืมเบิกยารายการอื่นไหม')).toBeVisible();
+    expect(await page.getByTestId('due-list').getByRole('listitem').count()).toBeGreaterThan(0);
+    expect(submits, 'ต้องถามก่อนส่ง').toHaveLength(0);
+    const no = await page.getByRole('button', { name: 'ไม่เบิกเพิ่ม ส่งใบเลย' }).boundingBox();
+    expect(no.y + no.height, 'ปุ่มป๊อปอัปล้นจอ').toBeLessThanOrEqual(812);
+    await page.getByRole('button', { name: 'เบิกเพิ่ม', exact: true }).click();
+    await expect(page.getByTestId('regular-row').first()).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('button', { name: /ตะกร้า/ }).last().click();
+    await send.click();
+    await expect(page.getByText('ลืมเบิกยารายการอื่นไหม')).toBeHidden();
+    // ยามีกำหนดเปลี่ยนคืน → ต้องยืนยันว่าใช้ทันก่อนส่ง (user สั่ง 28/12/2569)
+    await expect(page.getByTestId('use-list')).toContainText('SalbutamolSulfate 2mg');
+    await expect(page.getByTestId('use-list')).toContainText(/ตามเรทเบิกเดิม|ไม่มีเรทเบิก/);
+    expect(submits, 'ต้องยืนยันก่อนส่ง').toHaveLength(0);
+    await page.getByRole('button', { name: 'กลับไปแก้จำนวน' }).click();
+    expect(submits, 'กลับไปแก้ = ไม่ส่ง').toHaveLength(0);
+    await send.click();
+    await page.getByRole('button', { name: 'ยืนยัน ใช้ทัน' }).click();
+    await expect.poll(() => submits.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  });
+
   test('หน้าคืนยา: ปุ่มบันทึกไม่ถูกแถบล่างบัง', async ({ page }) => {
     // จอเตี้ยให้ฟอร์มยาวกว่าจอ → แถบบันทึก (sticky) ต้องติดขอบล่างจริง ไม่งั้นเทสผ่านแม้แถบจมใต้แถบล่าง
     await page.setViewportSize({ width: 375, height: 560 });

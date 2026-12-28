@@ -2,7 +2,7 @@
 // เกณฑ์ทุกตัวมาจากการทดสอบย้อนหลังกับชีทเบิกจริง ต.ค.–ธ.ค.69 (CONTEXT §ยาเบิกประจำ):
 //   จำนวนแนะนำ = ค่ากลาง 5 ครั้งล่าสุด (คลาดเคลื่อน 20% · เรท×ระยะรอบหน่วยงาน 91%)
 //   ถึงรอบ = วันนับจากเบิกล่าสุด + ระยะรอบหน่วยงาน ≥ 1.5 × ระยะห่างปกติของยานั้น
-//   ป๊อปอัปก่อนส่งใบ เฉพาะหน่วยงานที่รอบห่าง > 7 วัน (หน่วยงานเบิกถี่เด้งใบละ 5+ รายการ ส่วนใหญ่ไม่ได้เบิก)
+//   ป๊อปอัปก่อนส่งใบ ทุกหน่วยงาน (user สั่ง 28/12/2569 — เดิมเฉพาะรอบห่าง > 7 วัน ห้องยา G/1 · ER จึงไม่เคยเห็น)
 // pure — ไม่ import supabase · test: node src/lib/regularDrugs.test.js
 import { isRealDispense } from './headReports.js'
 import { reqTypeOfMainLog } from './reqType.js'
@@ -12,8 +12,8 @@ export const HISTORY_DAYS = 365
 export const MIN_REQUESTS = 3
 export const TYPICAL_LAST_N = 5
 export const DUE_FACTOR = 1.5
-export const POPUP_MIN_DEPT_GAP = 7
-export const POPUP_MAX = 5
+export const STALE_DAYS = 90
+export const STALE_FACTOR = 2
 
 const clean = (v) => String(v ?? '').trim()
 const DAY = 86400000
@@ -37,7 +37,7 @@ function unitInfo(u) {
 
 /**
  * rows = dispense_logs ของหน่วยงานเดียว (dispense_date, drug_code, drug_name, drug_unit, qty_out, item_type, department, main_log)
- * คืน { deptGap, dataUntil, popup, drugs } — drugs เฉพาะยาที่เบิก ≥ MIN_REQUESTS ครั้งใน HISTORY_DAYS วัน
+ * คืน { deptGap, dataUntil, drugs } — drugs เฉพาะยาที่เบิก ≥ MIN_REQUESTS ครั้งใน HISTORY_DAYS วัน
  * ตัวเลขจำนวนเป็นหน่วยย่อยสุด (base) — ผู้เรียกแปลงเป็นหน่วยคีย์ด้วย suggestedEntryQty
  */
 export function summarizeRegularDrugs(rows = [], { today, reqType = 'drug' } = {}) {
@@ -81,6 +81,7 @@ export function summarizeRegularDrugs(rows = [], { today, reqType = 'drug' } = {
       const ratio = sumSince(g, d90) / sumSince(g, addDays(today, -180), d90)
       trend = ratio > 2 ? 'up' : ratio < 0.5 ? 'down' : null
     }
+    const isStale = gapDays > 0 && daysSince > STALE_DAYS && daysSince >= STALE_FACTOR * gapDays
     drugs.push({
       code: g.code,
       name: top(g.names),
@@ -94,15 +95,15 @@ export function summarizeRegularDrugs(rows = [], { today, reqType = 'drug' } = {
       gapDays,
       daysSince,
       overdue: gapDays > 0 ? reach / gapDays : 0,
-      isDue: gapDays > 0 && reach >= DUE_FACTOR * gapDays,
+      isDue: !isStale && gapDays > 0 && reach >= DUE_FACTOR * gapDays,
+      isStale, // น่าจะเลิกใช้แล้ว — แยกกลุ่ม ไม่นับถึงรอบ ไม่เข้าป๊อปอัป
     })
   }
-  // ถึงรอบขึ้นก่อน (เลยรอบนานสุดก่อน) → ที่เหลือเรียงตามความถี่
-  drugs.sort((a, b) => (b.isDue - a.isDue) || (a.isDue ? b.overdue - a.overdue : 0) || (b.requests - a.requests) || a.name.localeCompare(b.name, 'th'))
+  // ถึงรอบขึ้นก่อน (เลยรอบนานสุดก่อน) → ที่เหลือเรียงตามความถี่ → ไม่ได้เบิกนานท้ายสุด
+  drugs.sort((a, b) => (a.isStale - b.isStale) || (b.isDue - a.isDue) || (a.isDue ? b.overdue - a.overdue : 0) || (b.requests - a.requests) || a.name.localeCompare(b.name, 'th'))
   return {
     deptGap,
     dataUntil: use.reduce((m, r) => (clean(r.dispense_date) > m ? clean(r.dispense_date) : m), '') || null,
-    popup: deptGap != null && deptGap > POPUP_MIN_DEPT_GAP,
     drugs,
   }
 }
@@ -110,9 +111,17 @@ export function summarizeRegularDrugs(rows = [], { today, reqType = 'drug' } = {
 // ป๊อปอัปก่อนส่งใบ: ถึงรอบแต่ไม่อยู่ในตะกร้า · cartCodes = รหัสในตะกร้า
 // norm = ตัวทำรหัสให้เทียบกันได้ (หน้าเบิกส่ง codeKey — รหัสในตะกร้ากับชีทเบิกอาจพิมพ์ต่างรูป)
 export function dueNotInCart(summary, cartCodes = [], norm = clean) {
-  if (!summary?.popup) return []
+  if (!summary) return []
   const inCart = new Set(cartCodes.map(norm))
-  return summary.drugs.filter(d => d.isDue && !inCart.has(norm(d.code))).slice(0, POPUP_MAX)
+  return summary.drugs.filter(d => d.isDue && !inCart.has(norm(d.code)))
+}
+
+// จำนวนที่ขอใช้ได้กี่เดือนตามเรทเบิกของหน่วยงาน และหมดหลังวันกำหนดไหม (ยืนยันก่อนส่งใบ · user สั่ง 28/12/2569)
+// ไม่นับของที่หน่วยงานเหลืออยู่ (ระบบไม่รู้) · null = ไม่มีเรท
+export function usageUntil({ qtyBase, perMonthBase, useByIso, today }) {
+  if (!(perMonthBase > 0) || !(qtyBase > 0)) return null
+  const months = qtyBase / perMonthBase
+  return { months, late: !!useByIso && addDays(today, Math.ceil(months * 30)) > useByIso }
 }
 
 // หน่วยย่อย → หน่วยคีย์ (ปัดขึ้น อย่างน้อย 1)
@@ -122,4 +131,14 @@ export const suggestedEntryQty = (base, pack = 1) => Math.max(1, Math.ceil((Numb
 export const shortThaiDate = (iso) => {
   const m = clean(iso).match(/^(\d{4})-(\d{2})-(\d{2})/)
   return m ? `${m[3]}/${m[2]}/${String(Number(m[1]) + 543).slice(-2)}` : ''
+}
+
+// หมวดยาบนปุ่มกรอง — ใช้ชื่ออังกฤษตามประเภทใน Master (user สั่ง 28/12/2569) · "Herb_สสจ" รวมกับ Herb
+const TYPE_ORDER = ['Tablet', 'Injection', 'Apply', 'Syrup', 'Inhaler', 'Herb', 'Narcotic']
+export const drugTypeGroup = (type) => { const t = clean(type).split('_')[0].trim(); return t && t !== '-' ? t : 'Other' }
+export function countTypes(groups = []) {
+  const n = new Map()
+  groups.forEach(g => n.set(g, (n.get(g) || 0) + 1))
+  const rank = (g) => { const i = TYPE_ORDER.indexOf(g); return g === 'Other' ? 99 : i < 0 ? 50 : i }
+  return [...n].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
 }

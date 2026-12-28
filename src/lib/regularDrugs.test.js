@@ -1,5 +1,5 @@
 // golden test: src/lib/regularDrugs.js — npm run test:regulardrugs (ข้อมูลสมมติทั้งหมด · repo public)
-import { summarizeRegularDrugs, dueNotInCart, suggestedEntryQty, shortThaiDate, median } from './regularDrugs.js';
+import { usageUntil, summarizeRegularDrugs, dueNotInCart, suggestedEntryQty, shortThaiDate, median, drugTypeGroup, countTypes } from './regularDrugs.js';
 
 let pass = 0, fail = 0;
 const eq = (name, got, want) => {
@@ -39,7 +39,6 @@ const by = Object.fromEntries(s.drugs.map(d => [d.code, d]));
 eq('รายเดือน: ยาประจำ = A C D (B เบิก 2 ครั้ง · S ใบน้ำเกลือ · แถวรหัสว่างไม่นับ)', Object.keys(by).sort(), ['A', 'C', 'D']);
 eq('รายเดือน: ระยะรอบหน่วยงาน = ค่ากลางห่างระหว่างวันเบิก', s.deptGap, 30);
 eq('รายเดือน: ข้อมูลเบิกถึงวันล่าสุดของประเภทใบนี้', s.dataUntil, day(TODAY, -1));
-eq('รายเดือน: เด้งป๊อปอัปได้ (รอบ > 7 วัน)', s.popup, true);
 eq('A: ปกติครั้งละ 10 (ตัด บันทึกเท่านั้น/จำนวน 0)', [by.A.typicalBase, by.A.requests, by.A.lastBase], [10, 4, 10]);
 eq('A: ห่างปกติ 30 วัน · ถึงรอบ', [by.A.gapDays, by.A.isDue], [30, true]);
 eq('C: แปลงหน่วยย่อยก่อนหาค่ากลาง', [by.C.typicalBase, by.C.baseUnit], [1000, 'เม็ด']);
@@ -56,20 +55,21 @@ eq('Y: เบิกใน 6 เดือนไม่ถึง 3 ครั้ง 
 
 // ── ใบน้ำเกลือของหน่วยงานเดียวกันคิดแยก ──
 const sal = summarizeRegularDrugs(monthly, { today: TODAY, reqType: 'saline' });
-eq('ใบน้ำเกลือ: เฉพาะ S · รอบ 1 วัน → ไม่เด้งป๊อปอัป', [sal.drugs.map(d => d.code), sal.deptGap, sal.popup], [['S'], 1, false]);
+eq('ใบน้ำเกลือ: เฉพาะ S · รอบ 1 วัน', [sal.drugs.map(d => d.code), sal.deptGap], [['S'], 1]);
 
-// ── หน่วยงานเบิกถี่ (ทุก 2 วัน) → ไม่มีป๊อปอัป แม้มียาถึงรอบ ──
+// ── หน่วยงานเบิกถี่ (ทุก 2 วัน) → เด้งป๊อปอัปเหมือนหน่วยงานอื่น (28/12/2569) ──
 const freq = [];
 for (let n = 0; n < 60; n += 2) freq.push(row(day('2026-10-01', n), 'F', 1));
 [0, 10, 20].forEach(n => freq.push(row(day('2026-10-01', n), 'G', 2)));
 const f = summarizeRegularDrugs(freq, { today: day('2026-10-01', 60) });
-eq('เบิกถี่: รอบ 2 วัน · ไม่เด้ง', [f.deptGap, f.popup], [2, false]);
-eq('เบิกถี่: G ถึงรอบ (ป้ายในรายการ) แต่ป๊อปอัปว่าง', [f.drugs.find(d => d.code === 'G').isDue, dueNotInCart(f, [])], [true, []]);
+eq('เบิกถี่: รอบ 2 วัน', f.deptGap, 2);
+eq('เบิกถี่: ยาถึงรอบอยู่ในป๊อปอัป · ที่อยู่ในตะกร้าแล้วไม่ขึ้น', [dueNotInCart(f, []).map(d => d.code), dueNotInCart(f, ['F']).map(d => d.code)], [['G', 'F'], ['G']]);
 
-// ── ป๊อปอัปไม่เกิน 5 รายการ ──
+// ── ป๊อปอัปคืนครบทุกรายการ (หน้าจอพับส่วนเกินเอง) ──
 const many = [];
-for (const c of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']) [0, 30, 60].forEach(n => many.push(row(day('2026-06-01', n), c, 1)));
-eq('ป๊อปอัปสูงสุด 5 รายการ', dueNotInCart(summarizeRegularDrugs(many, { today: TODAY }), []).length, 5);
+for (const c of ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']) [-140, -110, -80].forEach(n => many.push(row(day(TODAY, n), c, 1)));
+eq('ป๊อปอัป: คืนครบทุกรายการ', dueNotInCart(summarizeRegularDrugs(many, { today: TODAY }), []).length, 7);
+eq('ป๊อปอัป: ยังไม่มีประวัติ = ไม่เด้ง', dueNotInCart(null, []), []);
 
 // ── แนวโน้ม: 90 วันล่าสุดเบิกเกิน 2 เท่าของ 90 วันก่อนหน้า ──
 const tr = [
@@ -80,11 +80,34 @@ eq('แนวโน้ม: เบิกมากขึ้น', summarizeRegularD
 const flat = tr.map(r => ({ ...r, qty_out: 5 }));
 eq('แนวโน้ม: เท่าเดิม = null', summarizeRegularDrugs(flat, { today: TODAY }).drugs[0].trend, null);
 
+// ── ไม่ได้เบิกนาน: เกิน 90 วัน และเกิน 2 เท่าของรอบปกติของยาตัวนั้น (user สั่ง 28/12/2569) ──
+const old = summarizeRegularDrugs([
+  ...[-330, -300, -270, -200].map(n => row(day(TODAY, n), 'OLD', 5)),   // ทุก 30 วัน หยุดไป 200 วัน
+  ...[-340, -220, -100].map(n => row(day(TODAY, n), 'SLOW', 5)),        // รอบปกติ 120 วัน เพิ่ง 100 วัน
+  ...[-170, -140, -110, -80].map(n => row(day(TODAY, n), 'DUE', 5)),    // เลยรอบ แต่ไม่ถึง 90 วัน
+  ...[-61, -31, -1].map(n => row(day(TODAY, n), 'NOW', 5)),
+], { today: TODAY });
+const ob = Object.fromEntries(old.drugs.map(d => [d.code, [d.isDue, d.isStale]]));
+eq('ไม่ได้เบิกนาน: ไม่นับเป็นถึงรอบ', ob.OLD, [false, true]);
+eq('รอบปกติยาว 120 วัน เพิ่ง 100 วัน = ไม่ใช่ไม่ได้เบิกนาน', ob.SLOW[1], false);
+eq('เลยรอบไม่ถึง 90 วัน = ถึงรอบ', ob.DUE, [true, false]);
+eq('เรียง: ไม่ได้เบิกนานอยู่ท้ายสุด', old.drugs.at(-1).code, 'OLD');
+eq('ป๊อปอัป: ไม่เตือนยาที่ไม่ได้เบิกนาน', dueNotInCart(old, []).some(d => d.code === 'OLD'), false);
+
+// ── หมวดยา (ป้ายอังกฤษ) ──
+eq('หมวด: Herb_สสจ รวมกับ Herb · ว่าง/- = Other', ['Herb_สสจ', ' Tablet ', '', '-', null].map(drugTypeGroup), ['Herb', 'Tablet', 'Other', 'Other', 'Other']);
+eq('หมวด: เรียงตามลำดับที่กำหนด แล้ว Other ท้ายสุด', countTypes(['Other', 'Syrup', 'Tablet', 'Zed', 'Tablet', 'Injection']), [['Tablet', 2], ['Injection', 1], ['Syrup', 1], ['Zed', 1], ['Other', 1]]);
+
+// ── ใช้ทันก่อนกำหนดเปลี่ยนคืนไหม ──
+eq('ใช้ทัน: 1000 เม็ด เดือนละ 500 = 2 เดือน', usageUntil({ qtyBase: 1000, perMonthBase: 500, useByIso: '2027-06-01', today: '2026-12-28' }), { months: 2, late: false });
+eq('ใช้ไม่ทัน: 10 เดือน แต่กำหนดอีก 5 เดือน', usageUntil({ qtyBase: 5000, perMonthBase: 500, useByIso: '2027-06-01', today: '2026-12-28' }).late, true);
+eq('ไม่มีเรท = ไม่คำนวณ', usageUntil({ qtyBase: 10, perMonthBase: 0, useByIso: '2027-06-01', today: '2026-12-28' }), null);
+
 // ── helper ──
 eq('จำนวนแนะนำ: หน่วยย่อย → หน่วยคีย์ปัดขึ้น', [suggestedEntryQty(1000, 500), suggestedEntryQty(1200, 500), suggestedEntryQty(7, 1), suggestedEntryQty(0, 1)], [2, 3, 7, 1]);
 eq('ค่ากลาง: จำนวนคู่ใช้ตัวบน', [median([1, 2, 3, 4]), median([5]), median([])], [3, 5, null]);
 eq('วันที่สั้น พ.ศ.', shortThaiDate('2026-12-03'), '03/12/69');
-eq('ไม่มีข้อมูล', summarizeRegularDrugs([], { today: TODAY }), { deptGap: null, dataUntil: null, popup: false, drugs: [] });
+eq('ไม่มีข้อมูล', summarizeRegularDrugs([], { today: TODAY }), { deptGap: null, dataUntil: null, drugs: [] });
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);
 if (fail) process.exit(1);

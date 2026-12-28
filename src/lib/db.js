@@ -1197,6 +1197,26 @@ export async function fetchSwapPolicies() {
   return map
 }
 
+// ข้อมูลคิดนโยบายคืนราย lot ของยาหลายรหัส (หน้าเบิกยา) → ส่งเข้า buildLotReturnPolicies · ไม่ดึงข้อความนโยบายดิบ (หนัก ไม่ได้แสดง)
+export async function fetchLotPolicyInputs(codes) {
+  if (!supabase || !codes?.length) return { receiveRows: [], companyPolicies: {} }
+  const receiveRowsOf = async (chunk) => {
+    const rows = []
+    for (let from = 0; ; from += 1000) {   // Rule #2
+      const { data, error } = await supabase.from('receive_logs')
+        .select('drug_code, lot, supplier_current, swap_tier_detail, swap_condition_am, receive_date')
+        .in('drug_code', chunk).order('id').range(from, from + 999)
+      if (error) throw error
+      rows.push(...(data || []))
+      if (!data || data.length < 1000) return rows
+    }
+  }
+  const chunks = []
+  for (let i = 0; i < codes.length; i += 200) chunks.push(codes.slice(i, i + 200))
+  const [companyPolicies, ...parts] = await Promise.all([fetchSwapPolicies(), ...chunks.map(receiveRowsOf)])
+  return { receiveRows: parts.flat(), companyPolicies }
+}
+
 // seed/refresh ตาราง swap_return_policy จาก receive_logs.drug_swap_policy สด
 // derive เดือน/คืนได้ ผ่าน parseReturnPolicy (pure, golden-tested) — ไม่ override แถว source='manual'
 // เรียกครั้งเดียวหลัง migration หรือหลัง import receive ใหม่ (admin)

@@ -1132,6 +1132,29 @@ export function returnPolicyLabel(rp) {
   }
 }
 
+// นโยบายคืนราย lot สำหรับผู้เบิก (หน้าเบิกยา · user สั่ง 28/12/2569: ห้องยาเบิกไปแล้วคืนไม่ทันกำหนดบริษัท)
+// บอกเงื่อนไข + วันสุดท้ายที่บริษัทรับ ให้ตัดสินใจก่อนเบิก · สถานะ/วันกำหนด = returnPolicyLabel · null = ไม่มี rp
+// useBy = ต้องใช้ให้หมดก่อน: 'deadline' (วันสุดท้ายที่บริษัทรับ = rp.deadlineIso) · 'exp' (คืนไม่ได้แล้ว) · ไม่มี = ไม่ต้องยืนยันก่อนส่งใบ
+export function requesterPolicyText(rp) {
+  const label = returnPolicyLabel(rp)
+  if (!label) return null
+  const d = label.date
+  const on = d ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear() + 543}` : ''
+  const cat = policyCategory(rp)
+  if (cat.key === 'none') return { tone: 'slate', known: false, text: 'ไม่มีข้อมูลนโยบายเปลี่ยนคืน' }
+  if (cat.key === 'review') return { tone: 'slate', known: true, text: 'เปลี่ยนคืนแล้วแต่รายการ — สอบถามคลังยา' }
+  if (cat.key === 'no_return') return { tone: 'red', known: true, useBy: 'exp', text: 'บริษัทไม่รับเปลี่ยนคืน — เบิกเท่าที่ใช้ทัน' }
+  if (label.tone === 'red') return { tone: 'red', known: true, useBy: 'exp', text: 'พ้นกำหนดเปลี่ยนคืนแล้ว — เบิกเท่าที่ใช้ทัน' }
+  if (rp.shape === 'after_exp') {
+    return { tone: 'emerald', known: true, text: rp.afterExpMonths != null ? `เปลี่ยนคืนได้หลังหมดอายุ ภายใน ${monthsText(rp.afterExpMonths)}` : 'เปลี่ยนคืนได้หลังหมดอายุ' }
+  }
+  const until = on ? ` (ภายใน ${on})` : ''
+  const useBy = rp.deadline ? 'deadline' : undefined
+  if (rp.shape === 'age_tier') return { tone: label.tone, known: true, useBy, text: rp.percent != null ? `เปลี่ยนคืนได้ ${rp.percent}%${until}` : 'เปลี่ยนคืนได้เป็น % ตามอายุยาที่เหลือ' }
+  if (rp.shape === 'receive_threshold') return { tone: label.tone, known: true, useBy, text: `เปลี่ยนคืนได้ก่อนหมดอายุ${until}` }
+  return { tone: label.tone, known: true, useBy, text: `ต้องเปลี่ยนคืนก่อนหมดอายุ ${monthsText(rp.returnMonths)}${until}` }
+}
+
 // ป้ายที่มาของข้อความนโยบาย — ข้อความจากบิลยาอื่นต้องบอกบิล/ยา/วันรับ (ไม่ใช่หลักฐานของ lot นี้)
 export function policySourceNote(rp) {
   if (!rp?.policySource) return null

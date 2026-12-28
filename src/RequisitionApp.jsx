@@ -16,7 +16,7 @@ import { findOverReserved, availableForOwn } from './lib/reservationCheck';
 import { RESERVING_STATUSES, summarizeHolds, applyHolds } from './lib/reservation';
 import { REQ_TYPES, reqTypeLabel, reqTypeOfRows, entryUnitOf, entryUnitForLots, entryQtyText, packWord, caseOfLots, caseLine, entryPackLabel, CART_KEY, CART_TYPE_KEY } from './lib/reqType';
 import { awaitsSheetEntry } from './lib/onlineReqPlan';
-import { unitLabel, qtyWithUnit, parseUnitFactor, isPendingRow } from './lib/drugProfile';
+import { unitLabel, qtyWithUnit, parseUnitFactor, isPendingRow, buildLotReturnPolicies, requesterPolicyText } from './lib/drugProfile';
 import { lineKey, duplicateAdded, splitEditRound, overBeforeSave, increasedOver, postCheckKeys, rollbackRound, editAuditDetails, packView } from './lib/reqEditRound';
 import { QUEUE_TABS, stageOf, tabOf, nextStep, waitText, itemAllocation, defaultPickResult, pickPayload, verifyNoteText, sortByLog, reqFlags, splitPendingLots, PICK_REASONS, VERIFY_ISSUES, supplyKey, supplyStatusLines } from './lib/reqStaffView';
 import { rankDrugs, matchDrugQuery, compareDrugNames } from './lib/drugSearchText';
@@ -33,11 +33,11 @@ import PickupFields, { RecvPickupSection } from './PickupFields';
 import { normalizePickup, hasPickup, formatPickup, pickupStage, fmtPickupAt } from './lib/reqPickup';
 import { PickupHandoffBlock, PickupPersonModal, CancelPickupModal } from './PickupHandoff';
 import Toast from './Toast';
-import { fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes, fetchDeptDispenseHistory } from './lib/db';
+import { fetchLotPolicyInputs, fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes, fetchDeptDispenseHistory } from './lib/db';
 import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
 import DrugImages from './DrugImages';
-import { summarizeRegularDrugs, dueNotInCart, suggestedEntryQty, shortThaiDate } from './lib/regularDrugs';
+import { summarizeRegularDrugs, usageUntil, dueNotInCart, suggestedEntryQty, shortThaiDate, drugTypeGroup, countTypes } from './lib/regularDrugs';
 import { todayIso } from './lib/purchaseReportSheet';
 
 // ============================================================
@@ -395,6 +395,62 @@ function useDeptDispenseHistory(department) {
   return state.dept === department ? state.rows : undefined;
 }
 
+// นโยบายเปลี่ยนคืนบริษัทราย lot (กฎเดียวกับบัตรยา) — โหลดเฉพาะรหัสที่ยังไม่เคยโหลด
+// คืน (code, lot, exp) → { tone, known, text, useByIso } · null = กำลังโหลด/โหลดไม่สำเร็จ (ไม่แสดงบรรทัด ไม่บล็อกการเบิก)
+const loadLotPolicies = async (codes) => {
+  const { receiveRows, companyPolicies } = await fetchLotPolicyInputs(codes);
+  const add = Object.fromEntries(codes.map(c => [c, { receiveRows: [], companyPolicies }]));
+  receiveRows.forEach(r => add[String(r.drug_code || '').trim()]?.receiveRows.push(r));
+  return add;
+};
+const lotPolicyFrom = (byCode, code, lot, exp) => {
+  const c = String(code || '').trim();
+  const src = byCode[c];
+  if (!src) return null;
+  const expDate = parseExp(exp);
+  const rp = buildLotReturnPolicies({ lots: [{ code: c, lot, expDate }], ...src })[0];
+  const p = requesterPolicyText(rp);
+  const useByIso = p?.useBy === 'deadline' ? rp.deadlineIso
+    : p?.useBy === 'exp' && expDate ? `${expDate.getFullYear()}-${String(expDate.getMonth() + 1).padStart(2, '0')}-${String(expDate.getDate()).padStart(2, '0')}` : null;
+  return p && { ...p, useByIso };
+};
+function useLotPolicies(codesKey) {
+  const [byCode, setByCode] = useState({}); // รหัส → { receiveRows, companyPolicies }
+  const missing = codesKey ? codesKey.split('|').filter(c => !(c in byCode)) : [];
+  useEffect(() => {
+    if (!missing.length) return;
+    let alive = true;
+    loadLotPolicies(missing).then(add => { if (alive) setByCode(p => ({ ...p, ...add })); })
+      .catch(e => console.warn('โหลดนโยบายเปลี่ยนคืนไม่สำเร็จ', e));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- byCode ใช้กันโหลดซ้ำเท่านั้น
+  }, [codesKey]);
+  const policyOf = useCallback((code, lot, exp) => lotPolicyFrom(byCode, code, lot, exp), [byCode]);
+  // ก่อนส่งใบ: กดเร็วกว่าที่โหลดเสร็จ → รอให้ครบ ไม่งั้นข้ามการยืนยันเงียบๆ · โหลดไม่สำเร็จ = ส่งต่อได้
+  const policyReady = async () => {
+    if (!missing.length) return policyOf;
+    const all = { ...byCode, ...(await loadLotPolicies(missing).catch(() => ({}))) };
+    return (code, lot, exp) => lotPolicyFrom(all, code, lot, exp);
+  };
+  return { policyOf, policyReady };
+}
+
+const POLICY_TEXT_CLS = {
+  red: 'text-red-700 dark:text-red-300',
+  amber: 'text-amber-700 dark:text-amber-300',
+  orange: 'text-amber-700 dark:text-amber-300',
+  emerald: 'text-emerald-700 dark:text-emerald-300',
+  slate: 'text-slate-500 dark:text-slate-400',
+};
+function LotPolicyLine({ policy, prefix = '', className = '' }) {
+  if (!policy) return null;
+  return (
+    <p data-testid="lot-policy" className={`text-xs font-medium flex items-start gap-1 ${POLICY_TEXT_CLS[policy.tone]} ${className}`}>
+      <Undo2 size={12} className="shrink-0 mt-0.5" /><span>{prefix}{policy.text}</span>
+    </p>
+  );
+}
+
 // ยาเบิกประจำของประเภทใบนี้ — null = ไม่มีข้อมูล
 function useRegularSummary(rows, reqType) {
   return useMemo(() => (rows?.length && reqType ? summarizeRegularDrugs(rows, { today: todayIso(), reqType }) : null), [rows, reqType]);
@@ -413,6 +469,7 @@ function RequesterRoot({ onBack, prefilledUser, initialStep = null, auth = {} })
     try { return sessionStorage.getItem(CART_TYPE_KEY) || null; } catch { return null; }
   });
   const regularRows = useDeptDispenseHistory(info?.department);
+  const [dueAskedFor, setDueAskedFor] = useState(null); // ประเภทใบที่ถาม "ลืมเบิกไหม" แล้ว — กลับมาส่งอีกรอบไม่ถามซ้ำ
 
   // ตะกร้าค้างข้ามเครื่อง (requisition_cart_draft) — เฉพาะผู้เบิกที่ login เอง · คลังเบิกแทน (prefilledUser = null) ไม่บันทึก
   const draftUserId = prefilledUser && auth?.id ? auth.id : null;
@@ -463,6 +520,7 @@ function RequesterRoot({ onBack, prefilledUser, initialStep = null, auth = {} })
 
   const clearCart = () => {
     setCart([]);
+    setDueAskedFor(null);
     setReqType(null);
     try { sessionStorage.removeItem(CART_KEY); } catch {}
     // ส่งใบแล้ว — ลบทันที ไม่รอรอบหน่วง (การ์ดตะกร้าค้างต้องหายเมื่อกลับหน้าหลัก)
@@ -477,7 +535,7 @@ function RequesterRoot({ onBack, prefilledUser, initialStep = null, auth = {} })
   if (step === 'login')   return <RequesterLogin proxyFrom={proxy ? (auth.department || 'คลังยา') : ''} onLogin={v => { setInfo(v); setStep('search'); }} onBack={onBack} />;
   if (step === 'search' && !reqType) return <ReqTypePicker info={info} onPick={setReqType} onHistory={() => setStep('history')} onBack={onBack} />;
   if (step === 'search')  return <DrugSearch info={info} reqType={reqType} regularRows={regularRows} onChangeType={() => setReqType(null)} cart={cart} setCart={setCart} onCart={() => setStep('cart')} onHistory={() => setStep('history')} onBack={onBack} />;
-  if (step === 'cart')    return <CartView info={info} reqType={reqType} regularRows={regularRows} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSent={clearCart} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} proxy={proxy} />;
+  if (step === 'cart')    return <CartView info={info} reqType={reqType} regularRows={regularRows} dueAsked={!!reqType && dueAskedFor === reqType} onDueAsked={() => setDueAskedFor(reqType)} cart={cart} setCart={setCart} onBack={() => setStep('search')} onSent={clearCart} onSubmitted={() => { clearCart(); setStep('history'); }} auth={auth} proxy={proxy} />;
   if (step === 'history') return <RequisitionHistory info={info} onBack={() => setStep('search')} auth={auth} />;
   return null;
 }
@@ -792,6 +850,14 @@ const entryText = (label) => unitLabel(label) || label;
 const cartUnitText = (item) => (item.entryUnit ? item.entryLabel : entryText(item.entryLabel || item.unit || '', item.entryPack || 1));
 
 const REGULAR_PAGE = 30;
+const DUE_PROMPT_SHOWN = 5; // ป๊อปอัป "ลืมเบิกไหม" แสดงก่อน ที่เหลือกดดูเพิ่ม
+// กลุ่มยาเบิกประจำ — เปิดเฉพาะ "ถึงรอบ" ที่เหลือพับไว้ (user สั่ง 28/12/2569: 230 การ์ดเลื่อนดูไม่ไหว)
+const REGULAR_GROUPS = [
+  { key: 'due', label: 'ถึงรอบเบิก' },
+  { key: 'normal', label: 'ยังไม่ถึงรอบ' },
+  { key: 'stale', label: 'ไม่ได้เบิกนาน', hint: 'เกิน 90 วัน ยังใช้อยู่ไหม' },
+];
+const NO_NAMES = [];
 // แถบยาเบิกประจำบนการ์ดยา (regularDrugs.js) — ตัวเลขเป็นหน่วยย่อยจากชีทเบิก · compact = บรรทัดเดียวในตะกร้า
 function RegularDrugStrip({ reg, compact = false }) {
   if (!reg) return null;
@@ -913,17 +979,38 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
   const [supply, setSupply]         = useState({}); // supplyKey → สถานะแจ้งซื้อ ของยาที่หมดสต็อก (คิวข้อ 62)
   // ยาเบิกประจำ (regularDrugs.js) — ช่องค้นว่าง = แสดงการ์ดยาประจำ (ถึงรอบก่อน) ทีละ REGULAR_PAGE
   const regular = useRegularSummary(regularRows, reqType);
-  const [regularLimit, setRegularLimit] = useState(REGULAR_PAGE);
+  const [regularLimit, setRegularLimit] = useState({ normal: REGULAR_PAGE, stale: REGULAR_PAGE });
+  const [groupToggle, setGroupToggle] = useState({}); // key กลุ่ม → เปิด/พับที่ผู้ใช้กด
+  const [typeFilter, setTypeFilter] = useState('');   // หมวดยา ('' = All)
+  const [openRows, setOpenRows] = useState({});       // drugKey → กางเป็นการ์ดเต็มไหม
   const regularByCode = useMemo(() => new Map((regular?.drugs || []).map((d, i) => [codeKey(d.code), { ...d, order: i }])), [regular]);
   // รหัสยาประจำ → รายชื่อยาในคลัง (ชุดเดียวกับช่องค้น) เพื่อโหลดการ์ดด้วยตัวโหลดเดิม
-  const regularRanked = useMemo(() => {
-    if (!regular?.drugs.length || !drugNames.length) return [];
+  const regularGroups = useMemo(() => {
+    const out = { due: [], normal: [], stale: [] };
+    if (!regular?.drugs.length || !drugNames.length) return out;
     const byCode = new Map();
     drugNames.forEach(n => { if (n.reqType === reqType) n.codes.forEach(c => { const k = codeKey(c); if (!byCode.has(k)) byCode.set(k, []); byCode.get(k).push(n); }); });
+    regular.drugs.forEach(d => {
+      const names = byCode.get(codeKey(d.code));
+      if (names) out[d.isStale ? 'stale' : d.isDue ? 'due' : 'normal'].push({ key: codeKey(d.code), names, type: drugTypeGroup(names.find(n => n.type)?.type) });
+    });
+    return out;
+  }, [regular, drugNames, reqType]);
+  const isGroupOpen = (key) => groupToggle[key] ?? (key === 'due' || (key === 'normal' && !regularGroups.due.length));
+  const normalOpen = isGroupOpen('normal'), staleOpen = isGroupOpen('stale');
+  const regularMode = !q.trim() && !addTo && REGULAR_GROUPS.some(g => regularGroups[g.key].length > 0);
+  // หมวดที่ไม่มีในกลุ่มที่เปิดอยู่ = ไม่กรอง (พับกลุ่มแล้วปุ่มหมวดหาย จะค้างหน้าว่างไม่ได้)
+  const typeCounts = countTypes(REGULAR_GROUPS.filter(g => isGroupOpen(g.key)).flatMap(g => regularGroups[g.key].map(d => d.type)));
+  const activeType = typeCounts.some(([t]) => t === typeFilter) ? typeFilter : '';
+  // "ถึงรอบ" โหลดครบทุกตัว กรองหมวดบนจอ · กลุ่มที่พับโหลดเมื่อเปิด ทีละ REGULAR_PAGE หลังกรองหมวด
+  const pageOf = (list, open, limit, type) => (open ? list.filter(d => !type || d.type === type).slice(0, limit) : NO_NAMES);
+  const normalShown = useMemo(() => pageOf(regularGroups.normal, normalOpen, regularLimit.normal, activeType), [regularGroups, normalOpen, regularLimit.normal, activeType]);
+  const staleShown = useMemo(() => pageOf(regularGroups.stale, staleOpen, regularLimit.stale, activeType), [regularGroups, staleOpen, regularLimit.stale, activeType]);
+  const regularRanked = useMemo(() => {
     const seen = new Set();
-    return regular.drugs.slice(0, regularLimit).flatMap(d => (byCode.get(codeKey(d.code)) || []).filter(n => !seen.has(n.name) && seen.add(n.name)));
-  }, [regular, drugNames, reqType, regularLimit]);
-  const regularMode = !q.trim() && !addTo && regularRanked.length > 0;
+    return [...regularGroups.due, ...normalShown, ...staleShown].flatMap(d => d.names.filter(n => !seen.has(n.name) && seen.add(n.name)));
+  }, [regularGroups, normalShown, staleShown]);
+  const [rawIsRegular, setRawIsRegular] = useState(false); // rawResults ชุดนี้มาจากยาเบิกประจำ → โหลดเพิ่มไม่ต้องล้างจอ
   const [showDropdown, setShowDropdown] = useState(false);
   const [toast, setToast] = useState(null);
   const searchRef = useRef(null);
@@ -993,7 +1080,8 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
 
   // รูปยาบนการ์ด (user สั่ง 23/12/2569) — โหลดเฉพาะรหัสที่ยังไม่เคยโหลด · โหลดไม่ได้ = การ์ดไม่มีรูป (ไม่บล็อกการเบิก)
   const [imagesByCode, setImagesByCode] = useState({});
-  const imgCodesKey = [...new Set(results.slice(0, 60).map(d => String(d.code || '').trim()).filter(Boolean))].sort().join('|');
+  const imgCodesKey = [...new Set((regularMode ? results.filter(d => openRows[d.code + d.name]) : results.slice(0, 60)).map(d => String(d.code || '').trim()).filter(Boolean))].sort().join('|');
+  const { policyOf } = useLotPolicies(imgCodesKey);
   useEffect(() => {
     const need = imgCodesKey ? imgCodesKey.split('|').filter(c => !(c in imagesByCode)) : [];
     if (!need.length) return;
@@ -1134,6 +1222,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
       if (seq !== searchSeqRef.current) return; // มีคำค้นใหม่กว่าแล้ว
       // เฉพาะยาของประเภทใบนี้ (ประเภทของยา = MainLog ที่แถวส่วนใหญ่อยู่ — lib/reqType.js)
       setRawResults(Object.values(grouped).filter(g => reqTypeOfRows(g.mainLogs) === reqType));
+      setRawIsRegular(!!preset);
       setReservedMap(reservedQtyMap); // initial snapshot; realtime will update this
     }
     if (seq === searchSeqRef.current) setLoading(false);
@@ -1217,6 +1306,47 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     return '#94A3B8';
   };
 
+  // ขนาดที่เลือก + จำนวนตั้งต้นของช่องขอเบิก — แถวสั้นกับการ์ดเต็มใช้ชุดเดียวกัน
+  const entryState = (drug, reg) => {
+    const drugKey = drug.code + drug.name;
+    const opts = drug.entry?.options;
+    const chosen = opts ? (opts.find(o => o.packSize === packChoice[drugKey]) || opts.find(o => o.packSize === drug.entry.defaultPack)) : null;
+    const pack = chosen ? chosen.packSize : (drug.entry?.packSize || 1);
+    // ยาเบิกประจำ: ช่องจำนวนตั้งต้น = ปกติเบิกครั้งละ (หน่วยย่อย → หน่วยคีย์ · หน่วยย่อยไม่ตรงกัน = 1)
+    const defQty = reg && (!reg.baseUnit || reg.baseUnit === drug.baseUnit) ? suggestedEntryQty(reg.typicalBase, pack) : 1;
+    const unitText = chosen && (chosen.unit || chosen.packSize === 1) ? chosen.label : entryText(chosen?.label || drug.entry?.label || drug.baseUnit, pack);
+    return { opts, chosen, pack, defQty, unitText };
+  };
+  const changeQty = (drugKey, value) => {
+    setQtyMap(p => ({ ...p, [drugKey]: value }));
+    setWarnMap(p => { const n = { ...p }; delete n[drugKey]; return n; });
+  };
+
+  const busy = loading && !(regularMode && rawIsRegular);
+  // มีของขึ้นก่อน → หมดสต็อกท้ายสุด · ยาเบิกประจำเรียงตาม regularDrugs ภายในกลุ่ม
+  const sorted = [...results].sort((a, b) => {
+    const aOut = a.availableBase <= 0, bOut = b.availableBase <= 0;
+    if (aOut !== bOut) return aOut ? 1 : -1;
+    if (regularMode) return (regularByCode.get(codeKey(a.code))?.order ?? 1e9) - (regularByCode.get(codeKey(b.code))?.order ?? 1e9);
+    return compareDrugNames(a.name, b.name);
+  });
+  // ยาเบิกประจำ = หัวกลุ่ม + แถวยาของกลุ่มที่เปิด + ปุ่มแสดงเพิ่ม · ค้นหา = การ์ดยาอย่างเดียว
+  const listItems = !regularMode ? sorted : REGULAR_GROUPS.flatMap(g => {
+    const all = regularGroups[g.key];
+    if (!all.length) return [];
+    const open = isGroupOpen(g.key);
+    const inType = activeType ? all.filter(d => d.type === activeType) : all;
+    const shown = g.key === 'due' ? inType : g.key === 'normal' ? normalShown : staleShown;
+    const keys = new Set(shown.map(d => d.key));
+    const rows = open ? sorted.filter(d => keys.has(codeKey(d.code))) : [];
+    return [
+      { group: g, open, count: open ? inType.length : all.length },
+      ...rows,
+      ...(open && loading && !rows.length ? [{ wait: g.key }] : []),
+      ...(open && inType.length > shown.length ? [{ more: g.key, left: inType.length - shown.length }] : []),
+    ];
+  });
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-800">
       {/* Toast notification */}
@@ -1294,7 +1424,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
 
       {/* Results list */}
       <div className="flex-1 px-4 pt-4 pb-28 space-y-3">
-        {loading && (
+        {busy && (
           <div className="flex flex-col items-center justify-center py-16 text-slate-400 dark:text-slate-500">
             <div className="w-8 h-8 border-4 border-[#1E90FF] border-t-transparent rounded-full animate-spin mb-3" />
             <p className="text-sm">{regularMode ? 'กำลังโหลดยาที่หน่วยงานเบิกประจำ...' : 'กำลังค้นหา...'}</p>
@@ -1325,26 +1455,44 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
           </div>
         )}
 
-        {!loading && regularMode && (
+        {!busy && regularMode && (
           <div className="px-1">
             <p className="font-bold text-lg text-slate-800 dark:text-slate-100">ยาที่หน่วยงานเบิกประจำ</p>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-              {(() => { const due = regular.drugs.filter(d => d.isDue).length; return due ? `ถึงรอบเบิก ${due} รายการ · ` : ''; })()}
-              จำนวนในช่องขอเบิก = ปกติเบิกครั้งละ · ข้อมูลเบิกถึง {shortThaiDate(regular.dataUntil)} · ค้นยาอื่นได้ที่ช่องด้านบน
+              แตะชื่อยาเพื่อดู lot และรูป · จำนวนในช่อง = ปกติเบิกครั้งละ · ข้อมูลเบิกถึง {shortThaiDate(regular.dataUntil)}
             </p>
+            {typeCounts.length > 1 && (
+              <div className="flex flex-wrap gap-2 mt-3" role="group" aria-label="หมวดยา">
+                {[['', typeCounts.reduce((n, [, c]) => n + c, 0)], ...typeCounts].map(([t, n]) => (
+                  <button key={t || 'all'} type="button" aria-pressed={activeType === t} onClick={() => setTypeFilter(t)}
+                    className={`px-3 py-1.5 rounded-full border text-sm font-semibold transition-colors ${activeType === t
+                      ? 'bg-[#1E90FF] border-[#1E90FF] text-white'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-[#1E90FF]'}`}>
+                    {t || 'All'} <span className="tabular-nums font-normal">{n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* การ์ดระดับยา (B-base): มีของขึ้นก่อน เรียงตามชื่อ → หมดสต็อกจางๆ ท้ายสุด · ซ่อนระหว่างค้นหา (การ์ดเก่าค้าง = คีย์ผิดตัว) */}
-        {!loading && [...results]
-          .sort((a, b) => {
-            const aOut = a.availableBase <= 0, bOut = b.availableBase <= 0;
-            if (aOut !== bOut) return aOut ? 1 : -1;
-            // ยาเบิกประจำ: ลำดับเดียวกับ regularDrugs (ถึงรอบก่อน → เบิกบ่อย)
-            if (regularMode) return (regularByCode.get(codeKey(a.code))?.order ?? 1e9) - (regularByCode.get(codeKey(b.code))?.order ?? 1e9);
-            return compareDrugNames(a.name, b.name);
-          })
-          .map(drug => {
+        {!busy && listItems.map(drug => {
+            if (drug.group) return (
+              <button key={drug.group.key} type="button" aria-expanded={drug.open} onClick={() => setGroupToggle(p => ({ ...p, [drug.group.key]: !drug.open }))}
+                className="w-full flex items-center gap-2 px-1 pt-3 pb-1 text-left">
+                {drug.open ? <ChevronUp size={18} className="shrink-0 text-slate-400" /> : <ChevronDown size={18} className="shrink-0 text-slate-400" />}
+                <span className="font-bold text-slate-800 dark:text-slate-100">{drug.group.label} <span className="tabular-nums">{drug.count}</span> รายการ</span>
+                {drug.group.hint && <span className="text-sm text-slate-500 dark:text-slate-400">{drug.group.hint}</span>}
+              </button>
+            );
+            if (drug.wait) return <p key={`wait-${drug.wait}`} className="flex items-center gap-2 px-1 py-2 text-sm text-slate-500 dark:text-slate-400"><Loader2 size={16} className="animate-spin" /> กำลังโหลด...</p>;
+            if (drug.more) return (
+              <button key={`more-${drug.more}`} type="button" disabled={loading} onClick={() => setRegularLimit(p => ({ ...p, [drug.more]: p[drug.more] + REGULAR_PAGE }))}
+                className="w-full py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors">
+                {loading ? 'กำลังโหลด...' : `แสดงเพิ่ม (อีก ${Math.min(REGULAR_PAGE, drug.left)} จาก ${drug.left} รายการ)`}
+              </button>
+            );
             const drugKey = drug.code + drug.name;
             const reg = regularByCode.get(codeKey(drug.code));
             const inCart = cart.find(i => i.code === drug.code && i.name === drug.name);
@@ -1352,6 +1500,40 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
             const outOfStock = drug.availableBase <= 0;
             const remaining = Math.max(0, drug.availableBase - (inCart?.requestedQty || 0));
             const inReq = !!addTo?.keys.has(lineKey(drug.code, drug.name, codeKey)); // grill ข้อ 4 — แก้จำนวนบรรทัดเดิมแทน
+            const toggleRow = () => setOpenRows(p => ({ ...p, [drugKey]: !p[drugKey] }));
+            if (regularMode && !openRows[drugKey]) {
+              const { chosen, defQty, unitText } = entryState(drug, reg);
+              const blocked = discontinuedNoStock(drug);
+              return (
+                <div key={drugKey} data-testid="regular-row" className="!mt-1.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700 pl-3 pr-2.5 py-2"
+                  style={{ borderLeft: `4px solid ${outOfStock ? '#CBD5E1' : accentColor}` }}>
+                  <div className="flex items-center gap-3">
+                    <button type="button" onClick={toggleRow} aria-expanded={false} className="flex-1 min-w-0 text-left">
+                      <span className="block font-bold text-slate-800 dark:text-slate-100 leading-snug break-words">{drug.name}</span>
+                      <span className="block text-sm text-slate-500 dark:text-slate-400">
+                        {blocked ? <span className="font-semibold text-red-600 dark:text-red-400">เบิกไม่ได้ ตัดออกจากบัญชี</span>
+                          : outOfStock ? <span className="font-semibold text-red-600 dark:text-red-400">หมดสต็อก</span>
+                          : <>คงเหลือ <span className="font-semibold text-emerald-600">{remaining.toLocaleString()}</span> {unitLabel(drug.baseUnit)}</>}
+                        {reg && <span> · ล่าสุด {shortThaiDate(reg.lastDate)}</span>}
+                      </span>
+                      {inCart && <span className="block text-sm font-semibold text-[#1E90FF]">ในตะกร้า {inCart.requestedQty === 0 ? ALREADY_GOT_PREFIX : `${(inCart.requestedQty / (inCart.entryPack || 1)).toLocaleString()} ${cartUnitText(inCart)}`}</span>}
+                    </button>
+                    {!blocked && (
+                      <div className="shrink-0 max-w-[45%]">
+                        <div className="flex items-center justify-end gap-2">
+                          <input type="number" min="1" aria-label={`จำนวนขอเบิก ${drug.name}`} value={qtyMap[drugKey] ?? defQty} onChange={e => changeQty(drugKey, e.target.value)}
+                            className="w-16 h-10 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg px-1 text-slate-800 dark:text-slate-100 text-center text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#1E90FF]" />
+                          <button type="button" aria-label={`เพิ่ม ${drug.name} เข้าตะกร้า`} title="เพิ่มเข้าตะกร้า" onClick={() => addToCart(drug, qtyMap[drugKey] ?? defQty, chosen)}
+                            className="w-10 h-10 shrink-0 rounded-lg bg-[#1E90FF] hover:bg-[#1a7fe0] text-white flex items-center justify-center transition-colors"><Plus size={18} /></button>
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 text-right break-words">{unitText}</p>
+                      </div>
+                    )}
+                  </div>
+                  {warnMap[drugKey] && <p className="text-xs text-amber-700 dark:text-amber-300 font-medium mt-1 flex items-center gap-1"><AlertCircle size={12} className="shrink-0" /> {warnMap[drugKey]}</p>}
+                </div>
+              );
+            }
             return (
               <div key={drugKey} className="bg-white dark:bg-slate-900 rounded-xl overflow-hidden shadow-sm border border-slate-200 dark:border-slate-700"
                 style={{ borderLeft: `4px solid ${outOfStock ? '#CBD5E1' : accentColor}` }}>
@@ -1359,6 +1541,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                   <div className="flex items-start gap-2 flex-wrap">
                     <p className="font-bold text-lg text-slate-800 dark:text-slate-100 leading-snug flex-1">{drug.name}</p>
                     {drug.type && drug.type !== '-' && <DrugTypeBadge type={drug.type} />}
+                    {regularMode && <button type="button" onClick={toggleRow} aria-label={`ย่อ ${drug.name}`} className="p-1 -my-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"><ChevronUp size={20} /></button>}
                   </div>
                   <div className="flex items-center gap-3 mt-1 flex-wrap">
                     <span className="text-sm text-slate-400 dark:text-slate-500">รหัส: {drug.code}</span>
@@ -1430,6 +1613,12 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                     </p>
                   )}
 
+                  {/* นโยบายเปลี่ยนคืนของ lot ที่จะจ่ายก่อน — ให้รู้ก่อนกดเบิก · ราย lot อยู่ในรายละเอียด */}
+                  {!outOfStock && drug.fefoLots?.[0] && (
+                    <LotPolicyLine policy={policyOf(drug.code, drug.fefoLots[0].lot, drug.fefoLots[0].exp)}
+                      prefix={drug.fefoLots.length > 1 ? `Lot ${drug.fefoLots[0].lot || '-'}: ` : ''} className="mt-1.5" />
+                  )}
+
                   {/* รายละเอียดราย lot — บรรจุภัณฑ์/exp/ที่เก็บ/บริษัท (กดขยาย, ประมาณการ FEFO) */}
                   {!outOfStock && drug.fefoLots?.length > 0 && (
                     <div className="mt-2">
@@ -1458,6 +1647,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                                   {l.supplier && <span>บริษัท: <span className="text-slate-600 dark:text-slate-300">{l.supplier}</span></span>}
                                   {!drug.entry?.caseInfo && caseOfLots([l]) && <span>{caseLine(caseOfLots([l]))}</span>}
                                 </div>
+                                <LotPolicyLine policy={policyOf(drug.code, l.lot, l.exp)} className="mt-1" />
                               </div>
                             );
                           })}
@@ -1486,11 +1676,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                       </div>
                     );
                   })() : (() => {
-                    const opts = drug.entry?.options;
-                    const chosen = opts ? (opts.find(o => o.packSize === packChoice[drugKey]) || opts.find(o => o.packSize === drug.entry.defaultPack)) : null;
-                    const pack = chosen ? chosen.packSize : (drug.entry?.packSize || 1);
-                    // ยาเบิกประจำ: ช่องจำนวนตั้งต้น = ปกติเบิกครั้งละ (หน่วยย่อย → หน่วยคีย์ · หน่วยย่อยไม่ตรงกัน = ไม่เดา)
-                    const defQty = reg && (!reg.baseUnit || reg.baseUnit === drug.baseUnit) ? suggestedEntryQty(reg.typicalBase, pack) : 1;
+                    const { opts, chosen, pack, defQty, unitText } = entryState(drug, reg);
                     const keyed = Math.max(1, parseInt(qtyMap[drugKey] ?? defQty) || 1);
                     return (
                     <div className="flex items-center gap-2 flex-wrap mt-3">
@@ -1511,13 +1697,10 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
                       <span className="text-sm text-slate-500 dark:text-slate-400 font-medium">ขอเบิก</span>
                       <input type="number" min="1"
                         value={qtyMap[drugKey] ?? defQty}
-                        onChange={e => {
-                          setQtyMap(p => ({ ...p, [drugKey]: e.target.value }));
-                          setWarnMap(p => { const n = { ...p }; delete n[drugKey]; return n; });
-                        }}
+                        onChange={e => changeQty(drugKey, e.target.value)}
                         className={`w-24 bg-white dark:bg-slate-900 border rounded-lg px-2 py-2 text-slate-800 dark:text-slate-100 text-center text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#1E90FF] ${warnMap[drugKey] ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40' : 'border-slate-300 dark:border-slate-600'}`} />
                       <span className="text-sm text-slate-500 dark:text-slate-400">
-                        {chosen && (chosen.unit || chosen.packSize === 1) ? chosen.label : entryText(chosen?.label || drug.entry?.label || drug.baseUnit, pack)}
+                        {unitText}
                         {pack > 1 && <span className="text-xs text-slate-400 dark:text-slate-500"> (= {(keyed * pack).toLocaleString()} {unitLabel(drug.baseUnit)})</span>}
                       </span>
                       <button onClick={() => addToCart(drug, qtyMap[drugKey] ?? defQty, chosen)}
@@ -1537,12 +1720,6 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
               </div>
             );
           })}
-        {!loading && regularMode && regular.drugs.length > regularLimit && (
-          <button type="button" onClick={() => setRegularLimit(n => n + REGULAR_PAGE)}
-            className="w-full py-3 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-200 transition-colors">
-            แสดงยาเบิกประจำเพิ่ม (อีก {Math.min(REGULAR_PAGE, regular.drugs.length - regularLimit)} จาก {regular.drugs.length - regularLimit} รายการ)
-          </button>
-        )}
       </div>
 
       {/* Floating Cart Button */}
@@ -1605,17 +1782,19 @@ function AlreadyGotPicker({ department, item, onPick }) {
   );
 }
 
-function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, auth = {}, proxy = false, regularRows = null }) {
+function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, auth = {}, proxy = false, regularRows = null, dueAsked = false, onDueAsked }) {
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [doneInfo, setDoneInfo] = useState(null);
   const [search, setSearch]   = useState('');
   const [openNotes, setOpenNotes] = useState({}); // index → เปิดช่องหมายเหตุ
   const submittingRef = useRef(false); // กัน double-click ก่อน state loading ทัน re-render → ใบซ้ำ
-  // ยาเบิกประจำ: บรรทัด "เบิกล่าสุด" ในตะกร้า + ป๊อปอัปก่อนส่ง (เฉพาะหน่วยงานที่รอบเบิกห่าง > 7 วัน · regularDrugs.js)
+  // ยาเบิกประจำ: บรรทัด "เบิกล่าสุด" ในตะกร้า + ป๊อปอัป "ลืมเบิกไหม" ก่อนส่ง (regularDrugs.js)
   const regular = useRegularSummary(regularRows, reqType);
   const regularByCode = useMemo(() => new Map((regular?.drugs || []).map(d => [codeKey(d.code), d])), [regular]);
   const [duePrompt, setDuePrompt] = useState(null); // รายการยาถึงรอบที่ไม่อยู่ในใบ
+  const [dueShowAll, setDueShowAll] = useState(false);
+  const [usePrompt, setUsePrompt] = useState(null); // ยาที่มีกำหนดเปลี่ยนคืน/คืนไม่ได้ → ยืนยันว่าใช้ทัน
 
   // v = จำนวนในหน่วยคีย์ (entryPack) → เก็บหน่วยย่อยสุด · ไม่จำกัดที่คงเหลือ (ขอได้เสมอ — คลังจ่ายเท่าที่มี)
   // 0 = "ได้ยาไปแล้ว" บันทึกเท่านั้น (alreadyGot.js) → เติมคำนำหน้าในหมายเหตุ · กลับเป็น >0 ล้างคำนำหน้าเปล่าทิ้ง
@@ -1639,6 +1818,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
     fetchDispenseCheckData(codesKey.split('|')).then(r => { if (alive) setChk(r); }).catch(() => {});
     return () => { alive = false; };
   }, [codesKey]);
+  const { policyOf, policyReady } = useLotPolicies(codesKey);
   // แจ้งซื้อแล้ว / ตัดออกจากบัญชี · มติ PTC ใต้รายการ (คิวข้อ 62 — helper เดียวกับหน้าใบเบิกเจ้าหน้าที่)
   const [supply, setSupply] = useState({});
   useEffect(() => {
@@ -1663,7 +1843,21 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
   // คลังพิมพ์แทนหน่วยงาน → เก็บชื่อ+หน่วยงานคนพิมพ์ในหัวใบ (ป้าย "เบิกแทน")
   const createdBy = proxy ? { created_by_name: resolveAuditUserName(auth), created_by_department: auth.department || 'คลังยา' } : {};
 
-  const submit = async (skipDue = false) => {
+  // ยาในใบที่บริษัทกำหนดวันเปลี่ยนคืนหรือไม่รับคืน — ดู lot ที่คาดว่าจะจ่าย เอา lot ที่กำหนดถึงก่อน · ใช้ไม่ทันขึ้นก่อน
+  const itemsToConfirmUse = (getPolicy) => cart.flatMap(item => {
+    if (!(item.requestedQty > 0) || !item.fefoLots?.length) return [];
+    const first = allocateFefo(item.requestedQty, item.fefoLots).allocation
+      .map(a => ({ lot: a.lot, policy: getPolicy(item.code, a.lot, a.exp) }))
+      .filter(x => x.policy?.useByIso)
+      .sort((a, b) => a.policy.useByIso.localeCompare(b.policy.useByIso))[0];
+    if (!first) return [];
+    const reg = regularByCode.get(codeKey(item.code));
+    const usage = reg && (!reg.baseUnit || reg.baseUnit === item.unit)
+      ? usageUntil({ qtyBase: qtyByCode[String(item.code || '').trim()], perMonthBase: reg.perMonthBase, useByIso: first.policy.useByIso, today: todayIso() }) : null;
+    return [{ ...first, code: item.code, name: item.name, qty: item.requestedQty, unit: item.unit, usage }];
+  }).sort((a, b) => Number(!!b.usage?.late) - Number(!!a.usage?.late));
+
+  const submit = async (skipDue = false, skipUse = false) => {
     if (!cart.length || submittingRef.current) return;
     const missingGot = missingAlreadyGotDetail(cart);
     if (missingGot.length) {
@@ -1675,10 +1869,12 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
       setError(`ขอ lot ใหม่ต้องบอกเหตุผลในหมายเหตุ:\n${missingReason.join('\n')}`);
       return;
     }
-    const due = skipDue ? [] : dueNotInCart(regular, cart.map(i => i.code), codeKey);
-    if (due.length) { setDuePrompt(due); return; }
+    const due = skipDue || dueAsked ? [] : dueNotInCart(regular, cart.map(i => i.code), codeKey);
+    if (due.length) { setDueShowAll(false); setDuePrompt(due); return; }
     submittingRef.current = true;
     setLoading(true); setError('');
+    const toConfirm = skipUse ? [] : itemsToConfirmUse(await policyReady());
+    if (toConfirm.length) { setUsePrompt(toConfirm); setLoading(false); submittingRef.current = false; return; }
     try {
       if (supabase) {
         // Re-validate ณ เวลา submit — ระดับรหัสยา หน่วยย่อยสุด (B-base, ADR-0004)
@@ -1919,6 +2115,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
                             <span className="font-bold text-emerald-600">{a.base.toLocaleString()} {unitLabel(item.unit)}</span>
                             <span className="text-xs text-slate-400 dark:text-slate-500"> ({qtyWithUnit(a.packs, a.unit)})</span>
                           </div>
+                          {(() => { const pol = policyOf(item.code, a.lot, a.exp); return pol?.known ? <LotPolicyLine policy={pol} className="col-span-2" /> : null; })()}
                         </div>
                       ))}
                     </div>
@@ -1976,17 +2173,41 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
           </button>
         </div>
       )}
-      <ConfirmModal open={!!duePrompt} title="ยาที่ถึงรอบเบิกแต่ยังไม่อยู่ในใบ"
-        message={`ยา ${duePrompt?.length || 0} รายการนี้หน่วยงานเบิกเป็นประจำและถึงรอบแล้ว ต้องการเพิ่มก่อนส่งใบไหม`}
-        icon={<CalendarClock size={20} />} confirmText="ส่งใบเลย" cancelText="กลับไปเพิ่มยา"
-        onConfirm={() => { setDuePrompt(null); submit(true); }}
-        onClose={() => { setDuePrompt(null); onBack(); }}>
-        <ul className="space-y-2">
-          {(duePrompt || []).map(d => (
+      <ConfirmModal open={!!duePrompt} title="ลืมเบิกยารายการอื่นไหม"
+        message={`ยา ${duePrompt?.length || 0} รายการนี้หน่วยงานเบิกเป็นประจำและถึงรอบเบิกแล้ว แต่ยังไม่อยู่ในใบ`}
+        icon={<CalendarClock size={20} />} confirmText="ไม่เบิกเพิ่ม ส่งใบเลย" cancelText="เบิกเพิ่ม"
+        onConfirm={() => { setDuePrompt(null); onDueAsked?.(); submit(true); }}
+        onClose={() => { setDuePrompt(null); onDueAsked?.(); onBack(); }}>
+        <ul data-testid="due-list" className="space-y-2 max-h-[45vh] overflow-y-auto">
+          {(duePrompt || []).slice(0, dueShowAll ? undefined : DUE_PROMPT_SHOWN).map(d => (
             <li key={d.code} className="text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2">
               <p className="font-semibold text-slate-800 dark:text-slate-100">{d.name}</p>
               <p className="text-slate-500 dark:text-slate-400 text-xs mt-0.5">
                 ปกติครั้งละ {qtyWithUnit(d.typicalBase, d.baseUnit)} · เบิกล่าสุด {shortThaiDate(d.lastDate)} · ปกติเบิกทุก ~{d.gapDays} วัน
+              </p>
+            </li>
+          ))}
+        </ul>
+        {!dueShowAll && duePrompt?.length > DUE_PROMPT_SHOWN && (
+          <button type="button" onClick={() => setDueShowAll(true)} className="text-sm font-semibold text-[#1E90FF] hover:text-[#1a7fe0]">
+            ดูอีก {duePrompt.length - DUE_PROMPT_SHOWN} รายการ
+          </button>
+        )}
+      </ConfirmModal>
+      <ConfirmModal open={!!usePrompt} title="ใช้ทันก่อนกำหนดเปลี่ยนคืนบริษัทไหม"
+        message="ยืนยันเบิกตามเรทที่หน่วยงานคำนวณ และประเมินแล้วว่าใช้ทันก่อนกำหนดเปลี่ยนคืนบริษัท"
+        icon={<Undo2 size={20} />} confirmText="ยืนยัน ใช้ทัน" cancelText="กลับไปแก้จำนวน"
+        onConfirm={() => { setUsePrompt(null); submit(true, true); }}
+        onClose={() => setUsePrompt(null)}>
+        <ul data-testid="use-list" className="space-y-2 max-h-[45vh] overflow-y-auto">
+          {(usePrompt || []).map((d, i) => (
+            <li key={`${d.code}-${i}`} className="text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2">
+              <p className="font-semibold text-slate-800 dark:text-slate-100">{d.name}</p>
+              <p className="text-slate-600 dark:text-slate-300 text-xs mt-0.5">ขอเบิก {qtyWithUnit(d.qty, d.unit)} · Lot {d.lot || '-'}</p>
+              <LotPolicyLine policy={d.policy} className="mt-0.5" />
+              <p className={`text-xs mt-0.5 ${d.usage?.late ? 'font-bold text-red-700 dark:text-red-300' : 'text-slate-500 dark:text-slate-400'}`}>
+                {!d.usage ? 'ไม่มีเรทเบิกของหน่วยงาน — ประเมินเอง'
+                  : `ตามเรทเบิกเดิม ใช้หมดใน ${d.usage.months < 1 ? 'ไม่ถึง 1' : `~${Math.ceil(d.usage.months)}`} เดือน${d.usage.late ? ' — อาจใช้ไม่ทันกำหนด' : ''}`}
               </p>
             </li>
           ))}
