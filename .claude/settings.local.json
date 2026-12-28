@@ -61,5 +61,38 @@
       "C:\\Users\\Admin\\OneDrive\\Desktop\\warehouse-app\\.git\\rebase-merge",
       "c:\\Users\\Admin\\OneDrive\\Desktop\\warehouse-app\\docs"
     ]
+  },
+  "skillOverrides": {
+    "scrutinize:scrutinize": "off",
+    "grill-with-docs:grill-with-docs": "off",
+    "karpathy:karpathy": "off",
+    "karpathy-guidelines:karpathy-guidelines": "off",
+    "init:init": "off",
+    "verify-bill-v2:verify-bill-v2": "off",
+    "update-purchase-report-v2:update-purchase-report-v2": "off",
+    "notify-drug-followup:notify-drug-followup": "off",
+    "product-management:brainstorm": "off",
+    "product-management:competitive-brief": "off",
+    "product-management:metrics-review": "off",
+    "product-management:product-brainstorming": "off",
+    "product-management:roadmap-update": "off",
+    "product-management:sprint-planning": "off",
+    "product-management:stakeholder-update": "off",
+    "product-management:synthesize-research": "off",
+    "product-management:write-spec": "off",
+    "design:accessibility-review": "off",
+    "design:design-critique": "off",
+    "design:design-handoff": "off",
+    "design:design-system": "off",
+    "design:research-synthesis": "off",
+    "design:user-research": "off",
+    "design:ux-copy": "off",
+    "cowork-plugin-management:cowork-plugin-customizer": "off",
+    "cowork-plugin-management:create-cowork-plugin": "off",
+    "anthropic-skills:algorithmic-art": "off",
+    "anthropic-skills:canvas-design": "off",
+    "anthropic-skills:android-widget-builder": "off",
+    "anthropic-skills:iphone-widget-builder": "off",
+    "anthropic-skills:web-artifacts-builder": "off"
   }
 }
