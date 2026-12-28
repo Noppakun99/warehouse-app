@@ -25,7 +25,7 @@ input.json: {"date": "14/12/2569",                    ← วันรับข�
                         {"file": "S__3.jpg", "doc": "COA", "lot": "26P125", "note": "COA lot 26P125 ตรงบิล"}]}]}
   ช่องยืนยันเอง (23/12/2569 — ไม่ใส่ = หยุดตามเดิม): บิล "partial": "<เหตุผล>" = ลงบางรายการ (ยอดรายการ < ยอดบิล
     → apply --skip-handover · ห้าม --po-commit จนครบบิล) · รายการ "confirm_supplier": "<user ยืนยัน …>" = บริษัทใหม่ของรหัส
-    หน่วยเท่าแถวต้นแบบ (/bill-entry ข้อ 2b ถาม user แล้ว · หน่วยเปลี่ยน = ยังหยุด)
+    (/bill-entry ข้อ 2b ถาม user แล้ว) · หน่วยเปลี่ยนใส่ "unit" ได้เมื่อรหัสนี้เคยมีหน่วยนั้นใน Master (ใช้แถวนั้นเป็นต้นแบบ) ไม่เคยมี = หยุด
   company = ชื่อเต็มตามชีท รับยา R ·exp = วว/ดด/ปปปป (ค.ศ. หรือ พ.ศ.) หรือ "-" (เวชภัณฑ์ไม่มีวันหมดอายุ) · unit = ใส่แล้วต้องตรง Master (ไม่ตรง = หยุด)
   req = วันที่แจ้งสั่ง ไม่ใส่ = หาจากรายงานการซื้อยา (แจ้งล่าสุดที่ < วันรับ · ไม่มีค่อยใช้วันรับ) · "-" = ไม่มีวันแจ้ง
   photos: file = ชื่อไฟล์ในโฟลเดอร์พัก บิลยา\\ (คืน = ใบคืนยา\\) หรือ path เต็ม · doc = เอกสารในดัชนี (บิล/COA/PO/ใบเสนอราคา/ใบนำส่ง/ใบคืน/รูปยา…)
@@ -238,8 +238,15 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 same = [r for r in recv.values() if k(r[1]) == code and co_key(r[17]) == co_key(co)]
                 if not same and x.get('confirm_supplier'):
                     # บริษัทใหม่ของรหัสนี้ — user ยืนยันหน่วย/packsize แล้ว (/bill-entry ข้อ 2b) · หน่วยต้องเท่าแถวต้นแบบ
-                    if str(x.get('unit') or unit).strip() != unit:
-                        stop(f'{code} {name}: confirm_supplier ใช้ได้เฉพาะหน่วยเท่าแถวต้นแบบ {unit} — หน่วยเปลี่ยน ทำมือ')
+                    want = str(x.get('unit') or unit).strip()
+                    if want != unit:
+                        # หน่วยเปลี่ยน แต่รหัสนี้เคยมีหน่วยนั้นใน Master → ใช้แถวนั้นเป็นต้นแบบ (ด่าน packsize AQ เทียบกับแถวหน่วยเดียวกัน)
+                        alt = [r for r in by_code[code] if k(master[r][8]) == want]
+                        if not alt:
+                            stop(f'{code} {name}: หน่วย {want} ไม่เคยมีใน Master ของรหัสนี้ (แถวต้นแบบ {unit}) — ทำมือ')
+                        tpl = alt[-1]
+                        t = master[tpl]
+                        unit, form, tco = want, k(t[6]), k(t[16])
                     same = [None]
                     warn.append(f'{code} {name}: บริษัทใหม่ {co} (เดิม {tco}) · user ยืนยันหน่วย {unit}: {x["confirm_supplier"]}'
                                 f' · ขนาดลังของ {co} ยังไม่มี')
