@@ -70,7 +70,7 @@ function monthsIn(text) {
 
 // parseReturnPolicyV2(detail) → { shape, canReturn, tiers, afterExpMonths, beforeExpMonths, receiveThresholdMonths, differsByItem, needsReview, raw }
 //   detail = ข้อความ structured จาก col 28 "รายละเอียดเงื่อนไข (Auto-Match)"
-//   shape: 'after_exp' | 'before_exp' | 'age_tier' | 'receive_threshold' | 'binary' | 'ambiguous'
+//   shape: 'after_exp' | 'before_exp' | 'age_tier' | 'receive_threshold' | 'receive_window' | 'binary' | 'ambiguous'
 //   tiers: [{ ageMonthsMin, ageMonthsMax, percent }] สำหรับ age_tier (อายุยาเหลือ ณ วันที่คืน — 3a)
 // หมวด 6 (ambiguous) → needsReview=true, ไม่คำนวณ deadline (flag ให้คนดูเอกสารเอง)
 export function parseReturnPolicyV2(detail) {
@@ -93,6 +93,21 @@ export function parseReturnPolicyV2(detail) {
     const th = monthsIn(raw) // "1 ปี" → 12
     return { shape: 'receive_threshold', canReturn: null, tiers: [], afterExpMonths: null,
       beforeExpMonths: null, receiveThresholdMonths: th, differsByItem, needsReview: th == null, raw }
+  }
+
+  // หมวด 7 — window นับจากวันรับ (พาตาร์แลบ ฟอร์ม 14/11/2568 · user ตัดสิน 28/12/2569):
+  //   "นับจากวันรับสินค้า: คืนภายใน N เดือน → X% · คืนหลัง N เดือน → Y% ถึงวันหมดอายุ" — ต้องมีคำ "นับจากวันรับ" ถึงเข้าหมวดนี้
+  //   (ข้อความ 3a เดิมที่ไม่มีคำนี้ยังเป็น before_exp) · เช็คก่อน 3a/binary
+  if (/นับจากวันรับ/.test(raw)) {
+    const w = /ภายใน\s*(\d+)\s*(เดือน|ปี)[^%]*?(\d+)\s*%/.exec(raw)
+    const after = /หลัง[^%]*?(\d+)\s*%/.exec(raw)
+    const n = w ? monthsFromMatch(w[1], w[2]) : null
+    if (n != null && after) {
+      return { shape: 'receive_window', canReturn: true,
+        tiers: [{ ageMonthsMin: null, ageMonthsMax: null, percent: parseInt(w[3]) }, { ageMonthsMin: null, ageMonthsMax: null, percent: parseInt(after[1]) }],
+        afterExpMonths: null, beforeExpMonths: null, receiveThresholdMonths: null, receiveWindowMonths: n, differsByItem, needsReview: false, raw }
+    }
+    return { ...empty, differsByItem, needsReview: true }
   }
 
   // หมวด 3a — window tier "คืนภายใน N → 100% / คืนหลัง N → 50%": window ก่อน exp (ไม่ใช่อายุเหลือ)
@@ -262,6 +277,20 @@ export function computeReturnStatusV2({ policy, exp, receiveDate, today, bufferD
       const d = diffDays(dl, today)
       return { status: d <= 0 ? 'overdue' : d <= bufferDays ? 'due' : 'ok', deadline: dl, daysToDeadline: d,
         percent: 100, needsReview: false, note: 'รับคืน (ส่งมาอายุสั้น)' }
+    }
+
+    case 'receive_window': {
+      // % ตามเวลานับจากวันรับ · คืนได้ถึงวันหมดอายุเสมอ (deadline = exp) — ครบ N เดือนหลังรับแค่ลด % ไม่เตือน
+      //   (เตือนตอนครบ N เดือน = เด้งทุก lot ใหม่ที่อายุยังยาว · user เลือก "50% ถึงวันหมดอายุ" 28/12/2569)
+      if (policy.receiveWindowMonths == null || !(receiveDate instanceof Date) || isNaN(receiveDate)) return nil
+      const windowEnd = addMonths(receiveDate, policy.receiveWindowMonths)
+      const [full, part] = policy.tiers
+      const inWindow = diffDays(windowEnd, today) > 0
+      const d = diffDays(exp, today)
+      return { status: d <= 0 ? 'overdue' : d <= bufferDays ? 'due' : 'ok', deadline: exp, daysToDeadline: d,
+        percent: inWindow ? full.percent : part.percent, needsReview: false, windowEnd,
+        note: inWindow ? `คืนได้ ${full.percent}% (ภายใน ${policy.receiveWindowMonths} เดือนนับจากวันรับ) หลังจากนั้น ${part.percent}%`
+          : `คืนได้ ${part.percent}% (รับมาเกิน ${policy.receiveWindowMonths} เดือน) ถึงวันหมดอายุ` }
     }
 
     case 'after_exp': {

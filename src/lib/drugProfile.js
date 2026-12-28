@@ -725,7 +725,7 @@ export function buildLotReturnPolicies({ lots = [], receiveRows = [], companyPol
     if (explicit) {
       const r = computeReturnStatusV2({ policy: policyV2, exp, receiveDate: rDate, today: t0 })
       return done(r, { method: 'v2', percent: r.percent ?? null, note: r.note || null,
-        returnMonths: policyV2.beforeExpMonths ?? policyV2.afterExpMonths ?? policyV2.receiveThresholdMonths ?? null,
+        returnMonths: policyV2.beforeExpMonths ?? policyV2.afterExpMonths ?? policyV2.receiveThresholdMonths ?? policyV2.receiveWindowMonths ?? null,
         // ไว้ให้ returnPolicyLabel แยก "คืนได้หลังหมดอายุ" (deadline = วันเริ่มคืน) ออกจาก "ต้องคืนก่อน"
         shape: policyV2.shape, afterExpMonths: policyV2.afterExpMonths ?? null, expDate: exp, expired: exp <= t0 })
     }
@@ -1053,6 +1053,9 @@ export function policyCategory(rp) {
       : { key: 'after_exp', order: 5, title: 'เปลี่ยนคืนได้หลังหมดอายุแล้ว' }
   }
   if (rp.shape === 'age_tier') return { key: 'age_tier', order: 2, title: 'เปลี่ยนคืนได้ตามเงื่อนไข — ได้คืนเป็น % ตามอายุยาที่เหลือ' }
+  if (rp.shape === 'receive_window' && rp.returnMonths != null) {
+    return { key: `receive_window|${rp.returnMonths}`, order: 2, title: `เปลี่ยนคืนได้ตามเงื่อนไข — นับจากวันรับ: ${monthsText(rp.returnMonths)}แรกคืนได้เต็ม หลังจากนั้นคืนได้บางส่วนถึงวันหมดอายุ` }
+  }
   if (rp.shape === 'receive_threshold' && rp.returnMonths != null) {
     return { key: `receive_threshold|${rp.returnMonths}`, order: 3, title: `เปลี่ยนคืนได้ตามเงื่อนไข — เฉพาะ lot ที่ส่งมาอายุสั้นกว่า ${monthsText(rp.returnMonths)}` }
   }
@@ -1115,7 +1118,8 @@ export function returnPolicyLabel(rp) {
   }
   // age_tier: อยู่ชั้นต่ำกว่า 100% = ยังคืนได้บางส่วน ถึงวันสิ้นสุดชั้นนั้น (user ตัดสิน 03/12/2569 "คืนได้ 50% ถึง dd/mm")
   //   "พ้นกำหนดคืน" เฉพาะพ้นทุกชั้นแล้ว (status overdue) — ไม่แสดงวันที่
-  if (rp.shape === 'age_tier') {
+  //   receive_window (พาตาร์แลบ) ใช้ป้ายเดียวกัน: รับมาเกิน N เดือน = "คืนได้ 50% ถึง <วันหมดอายุ>"
+  if (rp.shape === 'age_tier' || rp.shape === 'receive_window') {
     if (rp.status === 'overdue') return plain('red', 'พ้นกำหนดคืน')
     if (rp.percent != null && rp.percent < 100 && (rp.status === 'ok' || rp.status === 'due')) {
       return { tone: rp.status === 'due' ? 'amber' : 'orange', text: `คืนได้ ${rp.percent}%`, dateLabel: rp.deadline ? 'ถึง' : null, date: rp.deadline || null }
@@ -1152,6 +1156,7 @@ export function requesterPolicyText(rp) {
   const useBy = rp.deadline ? 'deadline' : undefined
   if (rp.shape === 'age_tier') return { tone: label.tone, known: true, useBy, text: rp.percent != null ? `เปลี่ยนคืนได้ ${rp.percent}%${until}` : 'เปลี่ยนคืนได้เป็น % ตามอายุยาที่เหลือ' }
   if (rp.shape === 'receive_threshold') return { tone: label.tone, known: true, useBy, text: `เปลี่ยนคืนได้ก่อนหมดอายุ${until}` }
+  if (rp.shape === 'receive_window') return { tone: label.tone, known: true, useBy, text: `เปลี่ยนคืนได้ ${rp.percent}%${until}` }
   return { tone: label.tone, known: true, useBy, text: `ต้องเปลี่ยนคืนก่อนหมดอายุ ${monthsText(rp.returnMonths)}${until}` }
 }
 

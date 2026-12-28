@@ -310,6 +310,30 @@ section('Test 7: V2 computeReturnStatusV2')
   }
 }
 
+section('Test 8: receive_window — พาตาร์แลบ นับจากวันรับ (user ตัดสิน 28/12/2569)')
+{
+  const PATAR = 'นับจากวันรับสินค้า: คืนภายใน 6 เดือน → 100% · คืนหลัง 6 เดือน → 50% ถึงวันหมดอายุ · ของที่เคยเปลี่ยนแล้วเปลี่ยนซ้ำอีกไม่ได้ · เปลี่ยนเต็มจำนวนเท่านั้น'
+  const p = V(PATAR)
+  assertEq(p.shape, 'receive_window', 'มี "นับจากวันรับ" → receive_window')
+  assertEq(p.receiveWindowMonths, 6, 'window 6 เดือน')
+  assertEq(JSON.stringify(p.tiers.map(t => t.percent)), JSON.stringify([100, 50]), 'ภายใน 100% · หลัง 50%')
+  assertEq(p.needsReview, false, 'ไม่ต้อง review')
+  const today = new Date(2026, 11, 28)
+  const S = (receiveDate, exp) => { const r = computeReturnStatusV2({ policy: p, exp, receiveDate, today }); return [r.status, r.percent, r.deadline?.toDateString() ?? null] }
+  // รับ 1/10/2026 (ยังไม่ครบ 6 เดือน) exp 2029 → 100% ok · deadline = exp
+  assertEq(JSON.stringify(S(new Date(2026, 9, 1), new Date(2029, 0, 1))), JSON.stringify(['ok', 100, new Date(2029, 0, 1).toDateString()]), 'ใน window → 100% ok ถึง exp')
+  // รับ 1/1/2026 (เกิน 6 เดือน) exp ไกล → 50% ok — ไม่ใช่ "พ้นกำหนด" แบบเดิม (before_exp 6)
+  assertEq(JSON.stringify(S(new Date(2026, 0, 1), new Date(2027, 3, 1))), JSON.stringify(['ok', 50, new Date(2027, 3, 1).toDateString()]), 'เกิน window exp อีก 3 เดือน → 50% ok (เดิมขึ้น overdue)')
+  // exp ใกล้ภายใน buffer → due 50%
+  assertEq(JSON.stringify(S(new Date(2026, 0, 1), new Date(2027, 0, 20)).slice(0, 2)), JSON.stringify(['due', 50]), 'exp ใน 60 วัน → due 50%')
+  // เลย exp → overdue
+  assertEq(S(new Date(2025, 0, 1), new Date(2026, 10, 1))[0], 'overdue', 'หมดอายุแล้ว → overdue')
+  // ไม่มีวันรับ → review (ไม่เดา)
+  assertEq(computeReturnStatusV2({ policy: p, exp: new Date(2028, 0, 1), receiveDate: null, today }).status, 'review', 'ไม่มีวันรับ → review')
+  // มีคำนับจากวันรับแต่อ่าน % ไม่ได้ → ambiguous review (ไม่ตกไป binary เพราะคำ "ไม่ได้"/"ไม่รับ")
+  assertEq(V('นับจากวันรับสินค้า ไม่รับเปลี่ยนครั้งที่ 2').needsReview, true, 'นับจากวันรับ แต่ไม่มี % → review')
+}
+
 // ── สรุป ──
 console.log(`\n${'─'.repeat(50)}`)
 if (fail === 0) {

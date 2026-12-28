@@ -731,5 +731,23 @@ section('นโยบายคืนสำหรับผู้เบิก (req
   assertEq(requesterPolicyText(null), null, 'ไม่มี rp')
 }
 
+section('receive_window พาตาร์แลบ — ป้าย/หมวด/ผู้เบิก (28/12/2569)')
+{
+  const today = new Date(2026, 11, 28)
+  const PATAR = 'นับจากวันรับสินค้า: คืนภายใน 6 เดือน → 100% · คืนหลัง 6 เดือน → 50% ถึงวันหมดอายุ · เปลี่ยนเต็มจำนวนเท่านั้น'
+  const rows = [
+    { drug_code: 'P', lot: 'OLD', supplier_current: 'บ.พ', swap_tier_detail: PATAR, receive_date: '2026-01-10' },
+    { drug_code: 'P', lot: 'NEW', supplier_current: 'บ.พ', swap_tier_detail: PATAR, receive_date: '2026-11-01' },
+  ]
+  const [old, neu] = buildLotReturnPolicies({ lots: [{ code: 'P', lot: 'OLD', expDate: new Date(2027, 5, 1) }, { code: 'P', lot: 'NEW', expDate: new Date(2029, 0, 1) }], receiveRows: rows, today })
+  assertDeep([old.status, old.percent, old.returnMonths, old.deadlineIso], ['ok', 50, 6, '2027-06-01'], 'รับเกิน 6 เดือน → 50% ถึง exp (เดิม before_exp ขึ้นพ้นกำหนด)')
+  assertDeep([neu.status, neu.percent], ['ok', 100], 'ยังใน 6 เดือนหลังรับ → 100%')
+  const lb = returnPolicyLabel(old)
+  assertDeep([lb.tone, lb.text, lb.dateLabel], ['orange', 'คืนได้ 50%', 'ถึง'], 'ป้าย 50% สีส้ม ถึงวันหมดอายุ')
+  assertEq(policyCategory(old).key, 'receive_window|6', 'หมวดนับจากวันรับ')
+  assertEq(requesterPolicyText(old).text, 'เปลี่ยนคืนได้ 50% (ภายใน 01/06/2570)', 'ผู้เบิกเห็น 50% ถึงวันหมดอายุ')
+  assertEq(requesterPolicyText(neu).text, 'เปลี่ยนคืนได้ 100% (ภายใน 01/01/2572)', 'lot ใหม่ 100% ถึงวันหมดอายุ')
+}
+
 console.log(`\n${pass} ผ่าน · ${fail} ตก`)
 if (fail) { console.log(fails.join('\n')); process.exit(1) }

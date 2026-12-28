@@ -299,7 +299,7 @@ function monthsIn(text: string): number | null {
   return m ? monthsFromMatch(m[1], m[2]) : null;
 }
 interface Tier { ageMonthsMin: number | null; ageMonthsMax: number | null; percent: number; }
-interface PolicyV2 { shape: string; canReturn: boolean | null; tiers: Tier[]; afterExpMonths: number | null; beforeExpMonths: number | null; receiveThresholdMonths: number | null; differsByItem: boolean; needsReview: boolean; }
+interface PolicyV2 { shape: string; canReturn: boolean | null; tiers: Tier[]; afterExpMonths: number | null; beforeExpMonths: number | null; receiveThresholdMonths: number | null; receiveWindowMonths?: number | null; differsByItem: boolean; needsReview: boolean; }
 
 function parseTiers(raw: string): Tier[] {
   const tiers: Tier[] = [];
@@ -333,6 +333,14 @@ function parseReturnPolicyV2(detail: string): PolicyV2 {
   if (hasReceiveException) {
     const th = monthsIn(raw);
     return { shape: "receive_threshold", canReturn: null, tiers: [], afterExpMonths: null, beforeExpMonths: null, receiveThresholdMonths: th, differsByItem, needsReview: th == null };
+  }
+  // หมวด 7 receive_window (พาตาร์แลบ · 28/12/2569) — ตรง swapPolicy.js
+  if (/นับจากวันรับ/.test(raw)) {
+    const w = /ภายใน\s*(\d+)\s*(เดือน|ปี)[^%]*?(\d+)\s*%/.exec(raw);
+    const after = /หลัง[^%]*?(\d+)\s*%/.exec(raw);
+    const n = w ? monthsFromMatch(w[1], w[2]) : null;
+    if (w && n != null && after) return { shape: "receive_window", canReturn: true, tiers: [{ ageMonthsMin: null, ageMonthsMax: null, percent: parseInt(w[3]) }, { ageMonthsMin: null, ageMonthsMax: null, percent: parseInt(after[1]) }], afterExpMonths: null, beforeExpMonths: null, receiveThresholdMonths: null, receiveWindowMonths: n, differsByItem, needsReview: false };
+    return { ...empty, differsByItem, needsReview: true };
   }
   if (/คืน\s*(ภายใน|ก่อน)\s*\d+\s*(เดือน|ปี)/.test(raw)) {
     const first = /คืน\s*(?:ภายใน|ก่อน)\s*(\d+)\s*(เดือน|ปี)/.exec(raw);
@@ -388,6 +396,15 @@ function computeReturnStatusV2(policy: PolicyV2, exp: Date, receiveDate: Date | 
       if (receiveDate <= thresholdDate) return { status: "no_return", deadline: null, daysToDeadline: null, percent: 0, note: `บริษัทไม่รับคืน (ส่งมาอายุ ≥ ${policy.receiveThresholdMonths} เดือน)` };
       const d = diffDaysD(exp, today);
       return { status: d <= 0 ? "overdue" : d <= RETURN_ALERT_BUFFER_DAYS ? "due" : "ok", deadline: exp, daysToDeadline: d, percent: 100, note: "รับคืน (ส่งมาอายุสั้น)" };
+    }
+    case "receive_window": {
+      // % ตามเวลานับจากวันรับ · deadline = exp เสมอ (ครบ N เดือนแค่ลด % ไม่เตือน) — ตรง swapPolicy.js
+      if (policy.receiveWindowMonths == null || !receiveDate || isNaN(receiveDate.getTime())) return nil;
+      const inWindow = diffDaysD(addMonths(receiveDate, policy.receiveWindowMonths), today) > 0;
+      const [full, part] = policy.tiers;
+      const d = diffDaysD(exp, today);
+      return { status: d <= 0 ? "overdue" : d <= RETURN_ALERT_BUFFER_DAYS ? "due" : "ok", deadline: exp, daysToDeadline: d, percent: inWindow ? full.percent : part.percent,
+        note: inWindow ? `คืนได้ ${full.percent}% (ภายใน ${policy.receiveWindowMonths} เดือนนับจากวันรับ) หลังจากนั้น ${part.percent}%` : `คืนได้ ${part.percent}% (รับมาเกิน ${policy.receiveWindowMonths} เดือน) ถึงวันหมดอายุ` };
     }
     case "after_exp": {
       // ไม่จำกัดเวลา = ไม่มีเส้นตาย (ตรง swapPolicy.js 26/11/2569) — เดิม deadline = exp ทำให้หมดอายุแล้วขึ้น "พ้นกำหนด"
