@@ -117,9 +117,9 @@ export function buildSummaryText(d) {
     }
   }
 
-  // 4. ยาจ่ายได้หมด
+  // 4. ยาไม่มีของให้จ่าย (จ่ายได้ 0 · ของรอตรวจรับยังจ่ายไม่ได้) — เดิม "ยาจ่ายได้หมด · เพิ่งหมด" user ว่าอ่านไม่เข้าใจ (28/12/2569)
   const soNew = d.stockoutNew || []
-  out.push('', `⛔ ยาจ่ายได้หมด ${d.stockoutCount} รหัส${diff ? ` · เพิ่งหมด ${soNew.length}` : ''}`)
+  out.push('', `⛔ ยาไม่มีของให้จ่าย ${d.stockoutCount} รหัส${diff ? ` · หมดเพิ่มจากครั้งก่อน ${soNew.length} รหัส${soNew.length ? ':' : ''}` : ''}`)
   if (diff && soNew.length) {
     out.push(...limitLines(soNew.map(s => `• ${s.name} (${s.code}) — ${s.hasPending ? 'มีของรอตรวจรับ' : 'ไม่มีของรอตรวจรับ'}`), topN))
   }

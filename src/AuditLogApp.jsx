@@ -422,7 +422,7 @@ function formatDetails(action, details, recordCount) {
         d.expired != null && `หมดอายุ ${d.expired} lot`,
         d.stage_changes ? `เปลี่ยนขั้น ${d.stage_changes}` : null,
         d.return_due ? `ถึงกำหนดคืน ${d.return_due}` : null,
-        d.stockout != null && `จ่ายได้หมด ${d.stockout} รหัส${d.stockout_new ? ` (เพิ่งหมด ${d.stockout_new})` : ''}`,
+        d.stockout != null && `ไม่มีของให้จ่าย ${d.stockout} รหัส${d.stockout_new ? ` (หมดเพิ่ม ${d.stockout_new})` : ''}`,
         d.pending_bills ? `รอตรวจรับ ${d.pending_bills} บิล` : null,
       ].filter(Boolean).join(' · ');
 
