@@ -9,6 +9,8 @@ usage: python scripts/po_match.py [--file <recv.xlsm>] [--stock <ยอดคล
 - แล้วรัน import-po.mjs --commit อัปเดตตาราง purchase_order ให้หน้า "จัดตาม PO" ในแอป (--no-po-import = ข้าม) — ข้อนี้เขียน DB แม้ไม่ใส่ --commit
 - --commit = บันทึก "ยามาส่ง" (แท็บคลังยาเท่านั้น) ให้ PO สถานะ รอยามาส่ง ที่จับคู่ด้วยเลข PO + บิลเดียว + ยอดตรง
   ระบบไม่มีปุ่มย้อนกลับ → จับคู่จากยอด/หลายบิล/ยอดไม่ตรง ไม่ลงให้ ต้องแก้ข้อมูลก่อน
+  ยกเว้นยอดในระบบผิดแต่บิล = ยอดบนใบ PO จริง (คอลัมน์ ยอดใบPO ที่กรอกจากรูป · ไม่มีใช้ ยอดใบเสนอราคา ใน CMP_CSV)
+  → ลงได้ + ผลขึ้น "ยอดในระบบผิด … แจ้งจัดซื้อแก้" (user สั่ง 28/12/2569) · เฉพาะ PO ไม่ใช่ GPO + เลข PO + บิลเดียว
 - PO โหมด GPO (Receive_Mode=GPO · user สั่งเพิ่ม 04/12/2569): --commit ลง "บันทึกรับรายการ" ทีละบิลทันทีที่บิลมา (api_receiveItems)
   จับคู่แถวชีทกับรายการใน PO ด้วยชื่อ · จับไม่ได้/จำนวนเกิน/หน่วยดูไม่ตรงกับยอดเงิน = ไม่ลง ให้ลงในหน้าเว็บเอง (gpo_plan)
 """
@@ -21,6 +23,7 @@ warnings.filterwarnings('ignore')
 RECV_XLSM = r'C:\Users\PRH0000484\OneDrive\รับจากการซื้อ_ยืม_ตุลา2567-2569.xlsm'
 OUT_DIR = r'C:\Users\PRH0000484\Desktop\ยอดคงคลัง\ส่งบิลให้พี่โก้'
 OUT_CSV = os.path.join(OUT_DIR, '_POจัดซื้อ_จับคู่บิล.csv')
+CMP_CSV = os.path.join(OUT_DIR, 'ใบPO_ใบเสนอราคา', '_เทียบมูลค่า_PO_ใบเสนอราคา.csv')   # = po_docs.CMP_CSV
 ENV_LOCAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '.env.local')
 WAIT_DELIVERY = 'รอยามาส่ง'
 WAIT_PARTIAL = 'รับของบางส่วน (ค้างส่ง)'   # PO โหมด GPO รับไปบางรายการ
@@ -61,6 +64,22 @@ def call(fn, *args):
 def po_key(s):
     m = PO_RE.search(str(s or ''))
     return (int(m.group(1)), m.group(2), m.group(3)) if m else None
+
+
+def load_doc_totals(path=CMP_CSV):
+    """{po_key: (ยอด, ชื่อเอกสาร)} จากเอกสารจริง — ยอดใบPO (กรอกจากรูปใบ PO) ก่อน ไม่มีจึงใช้ยอดใบเสนอราคา (อ่านจาก PDF)
+    ใบเสนอราคาอาจไม่เท่าใบ PO (เคยเจอใบ PO สูงกว่าใบเสนอราคา) จึงยึดใบ PO ก่อน · ไม่มีไฟล์ = {}"""
+    out = {}
+    if not os.path.exists(path):
+        return out
+    for r in csv.DictReader(open(path, encoding='utf-8-sig')):
+        k = po_key(r.get('เลขที่PO'))
+        for col, label in (('ยอดใบPO', 'ใบ PO'), ('ยอดใบเสนอราคา', 'ใบเสนอราคา')):
+            v = re.sub(r'[^\d.]', '', str(r.get(col) or ''))
+            if k and v:
+                out[k] = (round(float(v), 2), label)
+                break
+    return out
 
 
 def short(iso):
@@ -186,11 +205,12 @@ def po_since(pos):
     return min(datetime.date.fromisoformat(p['PO_Request_Date']) for p in pos if p['PO_Request_Date'])
 
 
-def match(pos, bills, short_ok=None, items=(), receipts=()):
+def match(pos, bills, short_ok=None, items=(), receipts=(), doc_totals=None):
     """คืน (out, todo) — out = แถวผลจับคู่ (PO ทุกใบ + บิลที่ไม่มีคู่), todo = [(po, {bill, date, total[, gpo]})] ที่ลงระบบได้เลย
     items/receipts = รายการยา + ประวัติรับของ PO โหมด GPO (api_bootstrap) → todo มี 'gpo' = [(บิล, lines)] ลงทีละบิลด้วย api_receiveItems
       (GPO ลงทันทีที่บิลมา ไม่รอครบ PO · ส่งไม่ครบแล้วบริษัทไม่ส่ง = "ปิดรับทั้งที่ยังค้าง" ในหน้าเว็บ --short-ok ไม่ใช้กับ GPO)
     short_ok = เลข PO ที่จัดซื้อยืนยันแล้วว่าบริษัทไม่ส่งส่วนที่เหลือ → ลงด้วยบิลที่ได้จริง (ไม่งั้นส่งบางส่วน = รอ)
+    doc_totals = {po_key: (ยอด, ชื่อเอกสาร)} (ไม่ส่ง = อ่านจาก CMP_CSV) — ใช้ตัดสินเมื่อยอดบิล ≠ ยอดในระบบ
     แถวบิลที่ไม่มีคู่: 'ผล' ขึ้นต้น 'บิลไม่มีคู่ในระบบ' · PO ก่อนเริ่มใช้ระบบ (เลขต่ำกว่าใบแรกในปีเดียวกัน) = 'ก่อนเริ่มใช้ระบบ' ไม่ใช่ปัญหา"""
     by_key = {po_key(p['PO_Number']): p for p in pos}
     first_no = {}
@@ -224,6 +244,8 @@ def match(pos, bills, short_ok=None, items=(), receipts=()):
             loose.append((b, f'รูปแบบ PO ผิด {",".join(bad)}' if bad else
                           ('ไม่มีเลข PO และหาจากยอดไม่ได้' if not cand else f'ยอดตรงหลาย PO ({len(cand)})')))
 
+    if doc_totals is None:
+        doc_totals = load_doc_totals()
     today = datetime.date.today()
     short_ok = {po_key(x) for x in (short_ok or ())} - {None}
     out, todo = [], []
@@ -242,6 +264,9 @@ def match(pos, bills, short_ok=None, items=(), receipts=()):
         how_ok = all(h == 'เลข PO' for _, h in ms)
         how = ' / '.join(sorted({h for _, h in ms}))
         gpo = p.get('Receive_Mode') == GPO_MODE
+        doc = doc_totals.get(po_key(p['PO_Number'])) if ms else None
+        doc_ok = bool(ms) and not gpo and how_ok and len(ms) == 1   # ใช้ยอดเอกสารตัดสินได้
+        sys_wrong = doc_ok and abs(diff) > 0.005 and doc is not None and abs(doc[0] - bill_total) < 0.005
         if not ms:
             late = st == WAIT_DELIVERY and p['PO_Issued_Date'] and \
                 (today - datetime.date.fromisoformat(p['PO_Issued_Date'])).days > OVERDUE_DAYS
@@ -252,8 +277,21 @@ def match(pos, bills, short_ok=None, items=(), receipts=()):
             # จัดซื้อทำชุด PO ใหม่ (แก้ราคา/จำนวน) ระบบถอยสถานะกลับ — ชีทไม่ได้ผิด คลังรอจน PO ใหม่ถึง "รอยามาส่ง" แล้วค่อยลง
             # (หัวหน้า 17/11/2569 PO 033.05 · 142.05 — เดิมขึ้น "ระบบไม่ตรงชีท" ชวนเข้าใจผิดว่าชีทผิด)
             res = f'รอ PO ใหม่ — จัดซื้อถอยไป "{WAIT_EGP}" ยังลงยามาส่งไม่ได้' +                 (f' (ยอดบิลต่างจาก PO เดิม {diff:+,.2f})' if abs(diff) > 0.005 else '')
+        elif sys_wrong:
+            # ยอดในระบบพิมพ์ผิด แต่บิล = เอกสารจริง (user สั่ง 28/12/2569 · เคยค้างรอยามาส่ง 7 วันเพราะยอดในระบบผิด
+            # ทั้งที่จัดซื้อเซ็นรับใบส่งบิลแล้ว) · ช่องยามาส่งไม่มียอดเงิน จึงลงได้ · ยอดยืนยันต้องมาจากเอกสาร ไม่ใช่จากบิลเอง
+            note = f'ยอดในระบบผิด (ระบบ {po_total:,.2f} · {doc[1]} {doc[0]:,.2f}) แจ้งจัดซื้อแก้'
+            if st == WAIT_DELIVERY:
+                res = 'ต้องลงระบบ — ' + note
+                todo.append((p, {'bill': bill_str, 'date': last_date, 'total': bill_total}))
+            elif p['Bill_Number'] not in (bill_str, legacy_str) or p['Delivery_Date'] != last_date:
+                res = 'ระบบไม่ตรงชีท (บิล/วันที่) — ' + note
+            else:
+                res = 'ตรงกัน — ' + note
         elif diff > 0.005:
-            res = f'ยอดบิลเกินยอด PO ({diff:+,.2f})'
+            res = f'ยอดบิลเกินยอด PO ({diff:+,.2f})' + (
+                '' if not doc_ok else f' — {doc[1]} {doc[0]:,.2f} ก็ไม่ตรงบิล' if doc else
+                ' — กรอก ยอดใบPO ใน _เทียบมูลค่า_PO_ใบเสนอราคา.csv จากรูปใบ PO แล้วรันซ้ำ')
         elif gpo and st in (WAIT_DELIVERY, WAIT_PARTIAL):
             plan, left, err = gpo_plan(p, ms, items, receipts, bill_total, po_total)
             if not how_ok:
@@ -307,7 +345,7 @@ def match(pos, bills, short_ok=None, items=(), receipts=()):
 def is_problem(res):
     """ผลที่คลังต้องลงมือ (ใช้ร่วมกับ check-complete.py)"""
     return not res.startswith(('ตรงกัน', 'ยังไม่ออก PO', 'รอยามาส่ง', 'ส่งบางส่วน', 'รอ PO ใหม่')) and 'ก่อนเริ่มใช้ระบบ' not in res \
-        or 'แก้ PO' in res
+        or 'แก้ PO' in res or 'ยอดในระบบผิด' in res
 
 
 def is_narcotic_po(row):

@@ -15,6 +15,7 @@
 #            · ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้วมีใบประเมินความพึงพอใจ (online-req.mjs --dispensed)
 #            · น้ำเกลือ IPD/ER: วันทำการสุดท้ายของสัปดาห์ยังไม่เบิก = คลังจัดแทน (saline-weekly.mjs)
 import csv, datetime, glob, os, re, sys, warnings
+from collections import defaultdict
 
 import openpyxl
 
@@ -410,6 +411,22 @@ if po_rows is not None:
     for r in po_out:
         if r['ผล'].startswith(('ส่งบางส่วน', 'รอ PO ใหม่')):
             print(f"  … {r['เลขที่PO']} {r['ผล']} · บิล {r['บิล(ชีท)']}")
+    # จัดซื้อเซ็นรับใบส่งบิลแล้ว แต่ระบบยังรอยามาส่ง = ค้างที่ขั้นคลัง ดูเหมือนคลังช้า (user สั่ง 28/12/2569 · PO 251.05
+    #   ยอดในระบบผิดจน po_match ไม่ลงให้ ค้าง 17–24/12) · ส่งบางส่วน = รอครบ PO โดยเจตนา ไม่นับ · เซ็นรับวันนี้/เมื่อวาน ยังไม่นับ
+    signed = defaultdict(list)
+    for h in read_csv(HANDOVER):
+        hm = re.match(r'(\d{1,2})/(\d{1,2})/(\d{4})$', h['วันที่เซ็นรับ'].strip())
+        if h['จัดซื้อเซ็นรับ'].strip() == '✓' and hm and po_match.po_key(h['เลขที่PO']):
+            signed[po_match.po_key(h['เลขที่PO'])].append(
+                (h, datetime.date(int(hm.group(3)) - 543, int(hm.group(2)), int(hm.group(1)))))
+    for r in po_out:
+        if r['สถานะในระบบ'] != po_match.WAIT_DELIVERY or r['ผล'].startswith('ส่งบางส่วน'):
+            continue
+        r_bills = set(str(r.get('บิล(ชีท)') or '').split(' + ')) - {''}
+        for h, sd in signed.get(po_match.po_key(r['เลขที่PO']), []):
+            if h['เลขที่บิล'].strip() in r_bills and (today - sd).days > 1:
+                bad(f"{r['เลขที่PO']} บิล {h['เลขที่บิล'].strip()} จัดซื้อเซ็นรับ {h['วันที่เซ็นรับ'].strip()} ({h['เลขที่ใบ']}) "
+                    f"แต่ระบบยังรอยามาส่ง {(today - sd).days} วัน — {r['ผล']} → python scripts/po_match.py --commit")
     n_done = sum(1 for r in po_out if r['ผล'].startswith('ตรงกัน'))
     n_wait = sum(1 for r in po_out if r['ผล'].startswith('รอยามาส่ง'))
     ok(f'PO ในระบบ {len(po_rows)} ใบ · ลงยามาส่งตรงชีทแล้ว {n_done} · รอยามาส่ง {n_wait}')
