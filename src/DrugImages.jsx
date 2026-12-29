@@ -2,12 +2,7 @@
 // ยี่ห้อกำกับทุกรูป เพราะรหัสเดียวเปลี่ยนบริษัทได้ · รูปที่โหลดไม่ได้ = ซ่อน
 import React, { useState, useEffect } from 'react';
 import { X, ImageOff, ChevronLeft, ChevronRight } from 'lucide-react';
-import { groupAlbums, angleLabel } from './lib/drugAlbum';
-
-// ชื่อบริษัทในบิล ("บริษัท พรอส ฟาร์มา จำกัด") กับในทะเบียนรูป ("พรอส ฟาร์มา") เขียนต่างกัน → ตัดคำนำหน้า/ท้าย + ช่องว่างแล้วเทียบแบบมีคำหนึ่งอยู่ในอีกคำ
-// รูปที่ระบุผู้ผลิต + "(หัวบิล DKSH)" ต้องนับเป็นของบริษัทในบิล "ดีเคเอสเอช" ด้วย (DKSH = ผู้จัดส่ง ไม่ใช่ผู้ผลิต — user สั่ง 24/12/2569) → แปลง DKSH เป็นชื่อไทยก่อนเทียบ
-const normCo = (s) => String(s || '').replace(/dksh/gi, 'ดีเคเอสเอช').replace(/บริษัท|จำกัด|\(มหาชน\)|\(ประเทศไทย\)|ห้างหุ้นส่วน(สามัญ)?|\s+/g, '');
-const sameCo = (a, b) => { const x = normCo(a), y = normCo(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+import { groupAlbums, angleLabel, normCo, sameCo } from './lib/drugAlbum';
 
 export default function DrugImages({ images, lots = [] }) {
   const [openId, setOpenId] = useState(null);

@@ -30,3 +30,14 @@ export function groupAlbums(images = []) {
     images: a.images.map((img, n) => ({ img, n })).sort((x, y) => rankOf(x.img.angle) - rankOf(y.img.angle) || x.n - y.n).map(x => x.img),
   }));
 }
+
+// ชื่อบริษัทในบิล ("บริษัท พรอส ฟาร์มา จำกัด") กับในทะเบียนรูป ("พรอส ฟาร์มา") เขียนต่างกัน → ตัดคำนำหน้า/ท้าย + ช่องว่างแล้วเทียบแบบมีคำหนึ่งอยู่ในอีกคำ
+// รูปที่ระบุผู้ผลิต + "(หัวบิล DKSH)" ต้องนับเป็นของบริษัทในบิล "ดีเคเอสเอช" ด้วย (DKSH = ผู้จัดส่ง ไม่ใช่ผู้ผลิต — user สั่ง 24/12/2569) → แปลง DKSH เป็นชื่อไทยก่อนเทียบ
+export const normCo = (s) => String(s || '').replace(/dksh/gi, 'ดีเคเอสเอช').replace(/บริษัท|จำกัด|\(มหาชน\)|\(ประเทศไทย\)|ห้างหุ้นส่วน(สามัญ)?|\s+/g, '');
+export const sameCo = (a, b) => { const x = normCo(a), y = normCo(b); return !!x && !!y && (x.includes(y) || y.includes(x)); };
+
+/** รูปเดียวที่ใช้แทนยา: ของบริษัทที่มีของในช่องก่อน แล้วเลือกมุมหน้ากล่อง · ไม่มีรูป = null */
+export function pickDrugImage(images = [], suppliers = []) {
+  const own = images.filter(i => suppliers.some(s => sameCo(i.company, s)));
+  return groupAlbums(own.length ? own : images)[0]?.images[0] ?? null;
+}

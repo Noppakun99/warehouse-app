@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchInventory, fetchDrugDetails, fetchUploadMeta, normalizeLotSearch, fetchConsistencyReport, fetchSwapPolicies, flagSwapReturn, fetchDrugReorderConfig } from './lib/db';
+import { fetchInventory, fetchDrugDetails, fetchUploadMeta, normalizeLotSearch, fetchConsistencyReport, fetchSwapPolicies, flagSwapReturn, fetchDrugReorderConfig, fetchDrugImagesForCodes } from './lib/db';
 import { isBelowSafetyStock, unitLabel } from './lib/drugProfile';
 import { computeReturnStatus, parseReturnPolicyV2, computeReturnStatusV2 } from './lib/swapPolicy';
 import { normExpDate } from './lib/receiveMatch';
@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import LocationMoveModal from './LocationMoveModal';
 import PendingLotCard from './PendingLotCard';
+import LocationDrugCard from './LocationDrugCard';
+import { groupLocationDrugs } from './lib/locationDrugs';
 import Toast from './Toast';
 
 // คอลัมน์ตาม CSV master ต้นทาง (ยอดคลังยา_master_69.csv) เฉพาะ field ที่ inventory เก็บจริง
@@ -189,6 +191,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
   const [mapPrintHideEmpty, setMapPrintHideEmpty] = useState(false);
   const [reorderExclude, setReorderExclude] = useState(null);   // Map code→exclude_status ('error' = โหลดไม่ได้) — ป้าย "ใกล้หมดคลัง" บนกระดาษ
   const [selectedLocation, setSelectedLocation] = useState(null);
+  const [locationImages, setLocationImages] = useState({});   // { [รหัสยา]: รูป } ของช่องที่เปิดดู
   const [moveItem, setMoveItem] = useState(null);   // การ์ด lot ที่กด "ย้ายที่เก็บ" (staff/admin)
   const [expandedDetailsId, setExpandedDetailsId] = useState(null);
   const [expiryViewFilter, setExpiryViewFilter] = useState(null);
@@ -821,6 +824,12 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       items: filtered,
     });
     setExpandedDetailsId(null);
+    const need = [...new Set(filtered.map(i => i.code?.trim()).filter(c => c && c !== '-' && !locationImages[c]))];
+    if (need.length) {
+      fetchDrugImagesForCodes(need)
+        .catch(() => Object.fromEntries(need.map(c => [c, null])))   // null = โหลดไม่ได้ เปิดช่องใหม่จะลองอีกครั้ง
+        .then(m => setLocationImages(prev => ({ ...prev, ...m })));
+    }
   };
 
   const toggleDetails = (id) => {
@@ -944,10 +953,31 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     );
   };
 
-  const renderItemCard = (item, idx, locationId = null) => {
-    const uniqueItemId = `card-${locationId || 'search'}-${item.name}-${idx}`;
-    const isExpanded = expandedDetailsId === uniqueItemId;
-    
+  const expStatus = (exp) => {
+    // สถานะ EXP → สีแถบซ้ายของการ์ด + ป้าย "อีก N เดือน"
+    const expDate = parseDateString(exp);
+    let expTone = 'slate';
+    let expLeft = null;
+    if (expDate) {
+      expDate.setHours(0,0,0,0);
+      if (expDate < todayForDisplay) {
+        expTone = 'rose';
+        expLeft = 'หมดอายุแล้ว';
+      } else {
+        expTone = expDate <= targetDateForDisplay ? 'amber' : 'emerald';
+        const months = (expDate.getFullYear() - todayForDisplay.getFullYear()) * 12
+          + expDate.getMonth() - todayForDisplay.getMonth()
+          - (expDate.getDate() < todayForDisplay.getDate() ? 1 : 0);
+        expLeft = months >= 1 ? `อีก ${months} เดือน`
+          : expDate.getTime() === todayForDisplay.getTime() ? 'หมดอายุวันนี้'
+          : `อีก ${Math.round((expDate - todayForDisplay) / 86400000)} วัน`;
+      }
+    }
+    return { expTone, expLeft };
+  };
+
+  // จับคู่ lot กับประวัติรับยา (ใช้ร่วม: การ์ดผลค้นหา · หน้าตำแหน่งจัดเก็บ)
+  const matchReceive = (item) => {
     const lookupCode = item.code?.trim().toLowerCase() || '-';
     const lookupLot = item.lot?.trim().toLowerCase() || '-';
     const lookupInvoice = item.invoice?.trim().toLowerCase() || '-';
@@ -1001,26 +1031,119 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
         ? allMatchedDetails.filter(d => (d._code || '').toLowerCase() === lookupCode && normExpDate(d._exp) === expNorm)
         : [];
     const isStrictMatch = strictDetails.length > 0;
+    return { exactMatch, allMatchedDetails, hasReceiveMatch, invoiceKnown, strictDetails, isStrictMatch };
+  };
 
-    // สถานะ EXP → สีแถบซ้ายของการ์ด + ป้าย "อีก N เดือน"
-    const expDate = parseDateString(item.exp);
-    let expTone = 'slate';
-    let expLeft = null;
-    if (expDate) {
-      expDate.setHours(0,0,0,0);
-      if (expDate < todayForDisplay) {
-        expTone = 'rose';
-        expLeft = 'หมดอายุแล้ว';
-      } else {
-        expTone = expDate <= targetDateForDisplay ? 'amber' : 'emerald';
-        const months = (expDate.getFullYear() - todayForDisplay.getFullYear()) * 12
-          + expDate.getMonth() - todayForDisplay.getMonth()
-          - (expDate.getDate() < todayForDisplay.getDate() ? 1 : 0);
-        expLeft = months >= 1 ? `อีก ${months} เดือน`
-          : expDate.getTime() === todayForDisplay.getTime() ? 'หมดอายุวันนี้'
-          : `อีก ${Math.round((expDate - todayForDisplay) / 86400000)} วัน`;
-      }
-    }
+  const renderReceiveHistory = (item, { exactMatch, allMatchedDetails, hasReceiveMatch, invoiceKnown, strictDetails, isStrictMatch }) => (
+    <div className="bg-teal-50 dark:bg-teal-950/40 rounded-xl p-4 border border-teal-100 dark:border-teal-900/50 relative overflow-hidden">
+      <div className="absolute -right-4 -top-4 text-teal-100/50 opacity-50"><Database size={100} /></div>
+      <h5 className="font-bold text-teal-800 dark:text-teal-300 flex items-center gap-2 mb-3 relative z-10 border-b border-teal-200 dark:border-teal-900/60 pb-2 flex-wrap">
+        <FileText size={18} /> ข้อมูลอ้างอิงจากประวัติรับยา
+        {!hasReceiveMatch && (
+          <span className="ml-1 text-xs bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full">ไม่พบใน receive log</span>
+        )}
+        {isStrictMatch && (
+          <span className="ml-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
+            <ShieldCheck size={13} /> {exactMatch ? 'เลขที่บิลตรงกับรายการนี้' : 'ตรงกับ lot + EXP รายการนี้'}
+          </span>
+        )}
+      </h5>
+      <div className="relative z-10 space-y-3">
+        {isStrictMatch ? strictDetails.map((d, idx) => (
+          <div key={idx}>
+            {strictDetails.length > 1 && (
+              <p className="text-xs text-teal-600 dark:text-teal-400 font-medium mb-2">บิล {idx + 1}/{strictDetails.length} — {normalizeNumericText(d._invoice) || '-'}</p>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-3">
+              {[
+                { label: 'วันที่รับยา',      val: isoToThai(d.receive_date) },
+                { label: 'จำนวนที่รับ',      val: d.qty_received != null ? String(d.qty_received) : null },
+                { label: 'เลขที่บิล',        val: normalizeNumericText(d._invoice) },
+                { label: 'Lot (ตาม log)',    val: d._lot },
+                { label: 'EXP (ตาม log)',    val: (d._exp && d._exp !== '-') ? formatDateDisplay(d._exp) : 'ไม่ระบุ' },
+                { label: 'บริษัทปัจจุบัน',  val: d.supplier_current || d._company },
+                { label: 'บริษัทก่อนหน้า',  val: d.supplier_prev },
+                { label: 'สถานะตรวจรับ',    val: d.receive_status },
+                { label: 'วันที่ตรวจรับ',   val: isoToThai(d.inspect_date) },
+                { label: 'สถานะการซื้อ',    val: d.purchase_type },
+              ].map(({ label, val }) => (
+                <div key={label} className="flex flex-col">
+                  <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">{label}</span>
+                  <span className="text-sm text-slate-700 dark:text-slate-200 mt-0.5">{val || '-'}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )) : hasReceiveMatch ? (
+          <div className="space-y-1.5">
+            <p className="text-sm font-semibold text-rose-600">
+              {invoiceKnown
+                ? `ไม่พบบิลเลขที่ ${normalizeNumericText(item.invoice) || '-'} ของรายการนี้ในประวัติรับยา`
+                : 'ไม่พบบิลของ lot/EXP รายการนี้ในประวัติรับยา'}
+            </p>
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 p-2.5 space-y-1">
+              <p className="text-xs text-amber-800 dark:text-amber-300">
+                พบบิลใกล้เคียงของ lot นี้ {allMatchedDetails.length} ใบ — โปรดตรวจสอบบิลในระบบประวัติรับยาก่อนใช้อ้างอิง
+              </p>
+              <ul className="space-y-0.5">
+                {allMatchedDetails.slice(0, 5).map((d, idx) => (
+                  <li key={idx} className="text-xs text-slate-700 dark:text-slate-200">
+                    เลขที่บิล <span className="font-semibold">{normalizeNumericText(d._invoice) || '-'}</span>
+                    {' '}· EXP ใน log: {(d._exp && d._exp !== '-') ? formatDateDisplay(d._exp) : 'ไม่ระบุ'}
+                    {' '}· รับ {isoToThai(d.receive_date) || '-'}
+                  </li>
+                ))}
+                {allMatchedDetails.length > 5 && (
+                  <li className="text-xs text-slate-500 dark:text-slate-400">… และอีก {allMatchedDetails.length - 5} ใบ</li>
+                )}
+              </ul>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
+            <div className="flex flex-col">
+              <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">บริษัท</span>
+              <span className="text-sm text-slate-400 dark:text-slate-500 mt-0.5 italic">ไม่มีข้อมูล</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">ราคา/หน่วย (บาท)</span>
+              <span className="text-sm text-slate-400 dark:text-slate-500 mt-0.5 italic">ไม่มีข้อมูล</span>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">เลขที่บิล</span>
+              <span className="text-sm font-medium text-indigo-700 dark:text-indigo-300 mt-0.5">{normalizeNumericText(item.invoice) || '-'}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // ข้อมูลที่โชว์ใน 1 lot ของหน้าตำแหน่งจัดเก็บ — บริษัทเอาเฉพาะบิลที่ตรงจริง ไม่เดาจากบิลใกล้เคียง
+  const lotInfo = (item) => {
+    const { strictDetails } = matchReceive(item);
+    const d = strictDetails[0];
+    const pending = String(item.receiveStatus || '').includes('รอตรวจรับ');
+    const { expTone, expLeft } = expStatus(item.exp);
+    const months = Number(/^อีก (\d+) เดือน$/.exec(expLeft || '')?.[1] || 0);
+    return {
+      expTone,
+      expLeft: months >= 12 ? `อีก ${Math.floor(months / 12)} ปี${months % 12 ? ` ${months % 12} เดือน` : ''}` : expLeft,
+      exp: formatDateDisplay(item.exp),
+      bill: item.invoice && item.invoice !== '-' ? normalizeNumericText(item.invoice) : normalizeNumericText(d?._invoice),
+      supplier: d?.supplier_current || d?._company || '',
+      inspected: pending ? 'ยังไม่ตรวจรับ' : isoToThai(d?.inspect_date) || String(item.receiveStatus || '').split('|')[0].trim(),
+    };
+  };
+
+  const renderItemCard = (item, idx, locationId = null) => {
+    const uniqueItemId = `card-${locationId || 'search'}-${item.name}-${idx}`;
+    const isExpanded = expandedDetailsId === uniqueItemId;
+    
+    const match = matchReceive(item);
+    const { allMatchedDetails } = match;
+
+    const { expTone, expLeft } = expStatus(item.exp);
 
     const isPendingStatus = String(item.receiveStatus || '').includes('รอตรวจรับ') || item.isPending;
 
@@ -1150,92 +1273,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
               </div>
             </div>
 
-            {isExpanded && (
-              <div>
-                <div className="bg-teal-50 dark:bg-teal-950/40 rounded-xl p-4 border border-teal-100 dark:border-teal-900/50 relative overflow-hidden">
-                  <div className="absolute -right-4 -top-4 text-teal-100/50 opacity-50"><Database size={100} /></div>
-                  <h5 className="font-bold text-teal-800 dark:text-teal-300 flex items-center gap-2 mb-3 relative z-10 border-b border-teal-200 dark:border-teal-900/60 pb-2 flex-wrap">
-                    <FileText size={18} /> ข้อมูลอ้างอิงจากประวัติรับยา
-                    {!hasReceiveMatch && (
-                      <span className="ml-1 text-xs bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-full">ไม่พบใน receive log</span>
-                    )}
-                    {isStrictMatch && (
-                      <span className="ml-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1">
-                        <ShieldCheck size={13} /> {exactMatch ? 'เลขที่บิลตรงกับรายการนี้' : 'ตรงกับ lot + EXP รายการนี้'}
-                      </span>
-                    )}
-                  </h5>
-                  <div className="relative z-10 space-y-3">
-                    {isStrictMatch ? strictDetails.map((d, idx) => (
-                      <div key={idx}>
-                        {strictDetails.length > 1 && (
-                          <p className="text-xs text-teal-600 dark:text-teal-400 font-medium mb-2">บิล {idx + 1}/{strictDetails.length} — {normalizeNumericText(d._invoice) || '-'}</p>
-                        )}
-                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-6 gap-y-3">
-                          {[
-                            { label: 'วันที่รับยา',      val: isoToThai(d.receive_date) },
-                            { label: 'จำนวนที่รับ',      val: d.qty_received != null ? String(d.qty_received) : null },
-                            { label: 'เลขที่บิล',        val: normalizeNumericText(d._invoice) },
-                            { label: 'Lot (ตาม log)',    val: d._lot },
-                            { label: 'EXP (ตาม log)',    val: (d._exp && d._exp !== '-') ? formatDateDisplay(d._exp) : 'ไม่ระบุ' },
-                            { label: 'บริษัทปัจจุบัน',  val: d.supplier_current || d._company },
-                            { label: 'บริษัทก่อนหน้า',  val: d.supplier_prev },
-                            { label: 'สถานะตรวจรับ',    val: d.receive_status },
-                            { label: 'วันที่ตรวจรับ',   val: isoToThai(d.inspect_date) },
-                            { label: 'สถานะการซื้อ',    val: d.purchase_type },
-                          ].map(({ label, val }) => (
-                            <div key={label} className="flex flex-col">
-                              <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">{label}</span>
-                              <span className="text-sm text-slate-700 dark:text-slate-200 mt-0.5">{val || '-'}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )) : hasReceiveMatch ? (
-                      <div className="space-y-1.5">
-                        <p className="text-sm font-semibold text-rose-600">
-                          {invoiceKnown
-                            ? `ไม่พบบิลเลขที่ ${normalizeNumericText(item.invoice) || '-'} ของรายการนี้ในประวัติรับยา`
-                            : 'ไม่พบบิลของ lot/EXP รายการนี้ในประวัติรับยา'}
-                        </p>
-                        <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/40 p-2.5 space-y-1">
-                          <p className="text-xs text-amber-800 dark:text-amber-300">
-                            พบบิลใกล้เคียงของ lot นี้ {allMatchedDetails.length} ใบ — โปรดตรวจสอบบิลในระบบประวัติรับยาก่อนใช้อ้างอิง
-                          </p>
-                          <ul className="space-y-0.5">
-                            {allMatchedDetails.slice(0, 5).map((d, idx) => (
-                              <li key={idx} className="text-xs text-slate-700 dark:text-slate-200">
-                                เลขที่บิล <span className="font-semibold">{normalizeNumericText(d._invoice) || '-'}</span>
-                                {' '}· EXP ใน log: {(d._exp && d._exp !== '-') ? formatDateDisplay(d._exp) : 'ไม่ระบุ'}
-                                {' '}· รับ {isoToThai(d.receive_date) || '-'}
-                              </li>
-                            ))}
-                            {allMatchedDetails.length > 5 && (
-                              <li className="text-xs text-slate-500 dark:text-slate-400">… และอีก {allMatchedDetails.length - 5} ใบ</li>
-                            )}
-                          </ul>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-x-6 gap-y-3">
-                        <div className="flex flex-col">
-                          <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">บริษัท</span>
-                          <span className="text-sm text-slate-400 dark:text-slate-500 mt-0.5 italic">ไม่มีข้อมูล</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">ราคา/หน่วย (บาท)</span>
-                          <span className="text-sm text-slate-400 dark:text-slate-500 mt-0.5 italic">ไม่มีข้อมูล</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wide">เลขที่บิล</span>
-                          <span className="text-sm font-medium text-indigo-700 dark:text-indigo-300 mt-0.5">{normalizeNumericText(item.invoice) || '-'}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+            {isExpanded && renderReceiveHistory(item, match)}
           </div>
         </div>
       </div>
@@ -2276,30 +2314,35 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
         />
       )}
 
-      {selectedLocation && (
+      {selectedLocation && (() => {
+        const drugs = groupLocationDrugs(selectedLocation.items, todayForDisplay);
+        return (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
           <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col animate-in fade-in zoom-in duration-200">
             <div className="bg-indigo-700 p-5 flex justify-between items-center text-white shrink-0 rounded-t-2xl">
-              <h3 className="text-xl font-bold flex items-center gap-2">
-                <MapPin size={24} className="text-indigo-200" />
-                ตำแหน่งจัดเก็บ: {selectedLocation.id}
-              </h3>
-              <button onClick={() => setSelectedLocation(null)} className="text-white/70 hover:text-white transition-colors bg-white/10 p-2 rounded-xl hover:bg-white/20">
+              <div className="flex min-w-0 items-center gap-3">
+                <MapPin size={26} className="shrink-0 text-indigo-200" />
+                <div className="min-w-0">
+                  <h3 className="break-words text-2xl font-extrabold leading-tight">{selectedLocation.id}</h3>
+                  <p className="text-sm text-indigo-200">ยา {drugs.length} ชนิด · {selectedLocation.items.length} lot</p>
+                </div>
+              </div>
+              <button onClick={() => setSelectedLocation(null)} aria-label="ปิด" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 text-white transition-colors hover:bg-white/25">
                 <X size={20} />
               </button>
             </div>
             
-            <div className="p-6 overflow-y-auto bg-slate-50 dark:bg-slate-800">
-              <div className="space-y-4">
-                <div className="text-slate-500 dark:text-slate-400 mb-2 border-b border-slate-200 dark:border-slate-700 pb-3 flex justify-between items-end">
-                  <span className="font-medium text-slate-700 dark:text-slate-200">พบยาทั้งหมด {selectedLocation.items.length} รายการ</span>
-                </div>
-                <div className="grid grid-cols-1 gap-4">
-                  {selectedLocation.items.map((item, idx) => renderItemCard(item, idx, selectedLocation.id))}
-                </div>
+            <div className="overflow-y-auto bg-slate-50 dark:bg-slate-800 p-3 sm:p-5">
+              <div className={`grid items-start gap-3 sm:gap-4 ${drugs.length > 1 ? 'md:grid-cols-2' : ''}`}>
+                {drugs.map(d => (
+                  <LocationDrugCard key={d.key} drug={d} locationId={selectedLocation.id}
+                    images={d.code ? locationImages[d.code] : []} lotInfo={lotInfo}
+                    onMove={isStaff ? (item) => setMoveItem({ ...item, location: item._loc || selectedLocation.id }) : null}
+                    renderHistory={(item) => renderReceiveHistory(item, matchReceive(item))} />
+                ))}
               </div>
             </div>
-            
+
             <div className="bg-white dark:bg-slate-900 p-4 border-t border-slate-200 dark:border-slate-700 flex justify-end shrink-0 rounded-b-2xl">
               <button onClick={() => setSelectedLocation(null)} className="px-6 py-2.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl font-medium transition-colors shadow-sm">
                 ปิดหน้าต่าง
@@ -2307,7 +2350,8 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {expiryViewFilter && (() => {
         const isExpiryMode = expiryViewFilter === 'near' || expiryViewFilter === 'expired';
