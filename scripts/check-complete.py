@@ -11,6 +11,8 @@
 #            · วิเคราะห์สั่งซื้อ!P2 ตรงสำเนางวดล่าสุด + ชีทเบิก AA:AC แถวงวดปิดว่าง (ขั้นมือตอนขึ้นเดือน)
 #            · ยาต้องแพ็ค: ของแบบกล่องหมดใน 14 วันแล้วต่อด้วยกระปุก / มีของบริษัทที่ไม่อยู่ในทะเบียน
 #            · ใบเบิกที่หน่วยงานส่งในแอปยังไม่ลงชีทเบิก (online-req.mjs --pending)
+#            · ใบที่คลังคีย์/อนุมัติ/จ่ายในแอปแล้ว ตัดเบิกใน Excel ครบทุกรายการ (online-req.mjs --check-sheet)
+#            · ยาเปลี่ยนบริษัทที่จ่ายออกแล้ว มีร่างแจ้งพี่โบว์ปรับ code HosXP + ส่งแล้ว (supplier_change_draft.py)
 #            · ใบที่ลงชีท+พิมพ์แล้วแต่ในแอปยังไม่ติ๊กจัด/จ่าย → ถาม user (online-req.mjs --undispensed)
 #            · ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้วมีใบประเมินความพึงพอใจ (online-req.mjs --dispensed)
 #            · น้ำเกลือ IPD/ER: วันทำการสุดท้ายของสัปดาห์ยังไม่เบิก = คลังจัดแทน (saline-weekly.mjs)
@@ -93,6 +95,29 @@ ACK_SINCE = datetime.datetime(2026, 10, 1)       # = SINCE ใน inspection_ack
 ACK_SIGN_DAYS = 7                                 # ออกเอกสารแล้วผู้ตรวจรับยังไม่เซ็น ค้างเกินนี้ = ไม่ครบ
 
 problems = 0
+
+# ตัวตรวจที่ต้องเปิดไฟล์ยอดคลังเอง — เริ่มพร้อมกันตั้งแต่ต้น อ่านผลในข้อ 14.1/14.2
+import json, subprocess
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+
+
+def start_json(cmd):
+    try:
+        return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding='utf-8')
+    except OSError:
+        return None
+
+
+def finish_json(p):
+    try:
+        out = p.communicate(timeout=120)[0].strip()
+        return json.loads(out.splitlines()[-1]) if out else None
+    except Exception:
+        return None
+
+
+SHEET_JOB = start_json(['node', os.path.join(SCRIPTS, 'online-req.mjs'), '--check-sheet', '--json'])
+SUPPLIER_JOB = start_json([sys.executable, '-B', os.path.join(SCRIPTS, '..', '.claude', 'skills', 'dispense-entry', 'scripts', 'supplier_change_draft.py'), '--json'])
 
 
 def head(title):
@@ -715,6 +740,31 @@ else:
             f"ส่ง {be(made)} {made:%H:%M}{new} · {state} — {how}")
     if not reqs:
         ok('ไม่มีใบเบิกในแอปรอลงชีท')
+
+# 14.1) ใบที่คลังคีย์เบิก/อนุมัติ/จ่ายในแอปแล้ว ต้องตัดเบิกใน Excel แล้ว — ดูแถวชีทจริง (เลข บย. + จำนวนต่อรหัส) (user สั่ง 29/12/2569)
+head('ใบที่อนุมัติ/จ่ายในแอปแล้ว ↔ ตัดเบิกใน Excel จริง')
+res = finish_json(SHEET_JOB)
+if res is None:
+    bad('เทียบใบในแอปกับชีทเบิกไม่ได้ (เน็ต/Supabase/ไฟล์ยอดคลัง) — รัน node scripts/online-req.mjs --check-sheet')
+else:
+    for r in res['out']:
+        bad(f"{r['req']} {r['dept']} {r['receipt'] or '-'} · {' · '.join(r['bad'])}"
+            + ('' if r['entered'] else f" → online-req.mjs --plan --req {r['req']}"))
+    if not res['out']:
+        ok(f"{res['checked']} ใบ ตัดเบิกใน Excel ครบ จำนวนตรง")
+
+# 14.2) ยาเปลี่ยนบริษัทที่จ่ายออกจากคลังแล้ว → ร่างไลน์พี่โบว์ปรับ code HosXP ทุกครั้ง (user สั่ง 29/12/2569)
+head('ยาเปลี่ยนบริษัทที่จ่ายออกแล้ว ↔ แจ้งพี่โบว์ปรับ code HosXP')
+res = finish_json(SUPPLIER_JOB)
+if res is None:
+    bad('ตรวจยาเปลี่ยนบริษัทไม่ได้ — รัน supplier_change_draft.py (/dispense-entry)')
+else:
+    wait = [h for h in res['hits'] if h['state'] != 'sent']
+    for h in wait:
+        bad(f"{h['code']} {h['name'][:30]} {h['old']} → {h['new']} · {h['receipt']} · "
+            + ('ยังไม่ได้ร่างแจ้งพี่โบว์ → supplier_change_draft.py --log' if h['state'] == 'new' else 'ร่างแล้ว — ถาม user ส่งหรือยัง → --sent ' + h['code']))
+    if not wait:
+        ok(f"เปลี่ยนบริษัท {len(res['hits'])} รายการ แจ้งครบ")
 
 # 15) ใบที่ลงชีทแล้ว + พิมพ์ใบในคิวพิมพ์แล้ว แต่ในแอปยังไม่ติ๊กจัด/จ่ายออก (user สั่ง 23/11/2569)
 #     = ถาม user "จัด/จ่ายออกเสร็จหรือยัง" — ยืนยันแล้วค่อย online-req.mjs --mark-picked / --mark-dispensed (ห้ามติ๊กเองจากการเดา)

@@ -18,6 +18,8 @@
 //        → ใบที่จ่ายแล้ว (dispensed/received) ของหน่วยงานที่ระบุ — check-complete.py ข้อ 16 เทียบทะเบียนแบบประเมินความพึงพอใจ
 //   node scripts/online-req.mjs --pending [--json]
 //        → ใบเบิกในแอปที่ยังไม่ลงชีท (ทุกหน่วยงาน · ไม่เขียนอะไร) — check-complete.py ข้อ 14 เรียกทุกครั้ง
+//   node scripts/online-req.mjs --check-sheet [--file <xlsm>] [--json]
+//        → ใบที่คลังคีย์/อนุมัติ/จ่ายในแอปแล้ว ↔ แถวเบิกจริงใน Excel (เลข บย. + ผลรวมต่อรหัส · อ่านอย่างเดียว) — check-complete.py ข้อ 14.1
 //   node scripts/online-req.mjs --backtest --file <สำเนา xlsm> --rows 9068-9077,9079-9145
 //        → ทดสอบย้อนหลัง: เอารายการของแถวเบิกที่ลงมือไว้ วางแผนใหม่ด้วยยอดคงคลังย้อนกลับ แล้วเทียบ lot
 import XLSX from 'xlsx'
@@ -32,6 +34,8 @@ const { parseUnit } = await import('../src/lib/unitParser.js')
 
 const A = parseArgs()
 const REGISTER = 'C:/Users/PRH0000484/Desktop/รวมเบิกยา/_ทะเบียนใบเบิก.csv'
+const STOCK = 'C:/Users/PRH0000484/OneDrive/ยอดคลังยา_69.xlsm'
+const CODE_REGISTER = 'C:/Users/PRH0000484/Desktop/ยอดคงคลัง/HosXP/_ทะเบียนเปลี่ยนรหัสยา.csv'
 const txt = (v) => String(v ?? '').trim()
 const num = (v) => Number(v) || 0
 const serialToDate = (n) => {
@@ -137,6 +141,53 @@ if (A.has('--pending')) {
   }
 }
 
+// ── --check-sheet [--file <xlsm>] [--json] ── ใบที่อนุมัติ/จัด/จ่ายในแอปแล้ว ต้องตัดเบิกใน Excel แล้ว (user สั่ง 29/12/2569)
+// ดูแถวชีทจริง ไม่เชื่อ sheet_entered_at อย่างเดียว: ตั้งค่าแล้วแต่แถวหาย/จำนวนไม่ตรง = จับได้
+if (A.has('--check-sheet')) {
+  const { supabase } = await import('../src/lib/supabase.js')
+  const data = []
+  for (let from = 0; ; from += 500) {
+    const { data: page, error } = await supabase.from('requisitions')
+      .select('req_number, department, status, receipt_no, sheet_entered_at, created_at, requisition_items(id, drug_code, drug_name, requested_qty, approved_qty, picked_qty)')
+      .not('status', 'in', '(pending,rejected,cancelled)').gte('created_at', PENDING_SINCE).order('created_at').order('id').range(from, from + 499)
+    if (error) die(error.message)
+    data.push(...page)
+    if (page.length < 500) break
+  }
+  const { g } = readDispense(XLSX.readFile(A.file || STOCK, { sheets: ['เบิก '] }))
+  const newCode = Object.fromEntries(fs.readFileSync(CODE_REGISTER, 'utf8').split(/\r?\n/).slice(1).map(l => l.split(',')).filter(c => c[1] && c[2]).map(c => [txt(c[1]), txt(c[2])]))
+  const sheet = {}, more = new Set()   // more = ผู้เบิกขอเพิ่มนอกแอปหลังส่งใบ (จดใน Q แล้ว) Excel มากกว่าแอปได้
+  for (let i = 6; i < g.length; i++) {
+    const no = txt(g[i][29]); if (!no || !txt(g[i][4])) continue
+    const c = normalizeCode(g[i][4])
+    const m = (sheet[no] ||= {}); m[c] = (m[c] || 0) + num(g[i][13]) * (parseUnit(txt(g[i][7])).packSize || 1)   // หน่วยเดียวกับแอป (50amp = 1) ไม่ใช่ packsize ของชีท
+    if (txt(g[i][16]).includes('ขอเพิ่ม')) more.add(`${no}|${c}`)
+  }
+  const out = []
+  for (const r of data) {
+    const want = {}
+    for (const it of r.requisition_items) {
+      const q = num(it.picked_qty ?? it.approved_qty ?? it.requested_qty)
+      if (q) want[normalizeCode(it.drug_code)] = (want[normalizeCode(it.drug_code)] || 0) + q
+    }
+    const codes = Object.keys(want), rows = sheet[r.receipt_no], bad = []
+    if (!codes.length) continue
+    if (!r.sheet_entered_at) bad.push('ยังไม่ตัดเบิกใน Excel')
+    else if (!r.receipt_no) bad.push('แอปบอกลงชีทแล้ว แต่ไม่มีเลข บย.')
+    else if (!rows) bad.push(`แอปบอกลงชีทแล้ว แต่ไม่พบ ${r.receipt_no} ในชีทเบิก`)
+    else for (const c of codes) {
+      const got = rows[c] ?? rows[newCode[c]] ?? 0
+      if (got !== want[c] && !(got > want[c] && more.has(`${r.receipt_no}|${c}`))) bad.push(`${c} ${txt(r.requisition_items.find(i => normalizeCode(i.drug_code) === c).drug_name).slice(0, 30)}: แอป ${want[c]} · Excel ${got}`)
+    }
+    if (bad.length) out.push({ req: r.req_number, dept: r.department, status: r.status, receipt: r.receipt_no, createdAt: r.created_at, entered: !!r.sheet_entered_at, bad })
+  }
+  if (A.has('--json')) console.log(JSON.stringify({ checked: data.length, out }))
+  else {
+    for (const r of out) log(`✗ ${r.req} · ${r.dept} · ${r.receipt || '-'} · ${r.status}\n    ${r.bad.join('\n    ')}`)
+    log(`ตรวจ ${data.length} ใบ · ไม่ตรง ${out.length} ใบ`)
+  }
+}
+
 // ── --undispensed [--json] ── ใบที่ลงชีทแล้วแต่ในแอปยังไม่ติ๊กจ่ายออก (รอจัด/รอตรวจจ่าย) — check-complete.py ข้อ 15
 // เทียบกับคิวพิมพ์: พิมพ์ใบแล้วแต่ยังไม่ติ๊ก = ถาม user ว่าจัด/จ่ายเสร็จหรือยัง (user สั่ง 23/11/2569)
 if (A.has('--undispensed')) {
@@ -238,15 +289,16 @@ if (!supabase) die('ไม่พบค่า Supabase ใน .env.local')
 // --writeback ก็ส่ง --plan <ไฟล์แผน> — ต้องกันไม่ให้ตกเข้าสาขานี้
 if (A.has('--plan') && !A.has('--writeback')) {
   if (!A.file || !A.valueOf('--out')) die('--plan ต้องมี --file <สำเนา xlsm> และ --out <plan.json>')
-  const { data, error } = await supabase.from('requisitions').select('*, requisition_items(*)')
-    .eq('status', 'pending').is('sheet_entered_at', null).order('created_at')
-  if (error) die(error.message)
   // --req <เลขใบ,…> = วางแผนเฉพาะใบที่ระบุ ทุกหน่วยงาน (user สั่งลงใบห้องยา 1 ออนไลน์ 23/11/2569) · ไม่ใส่ = เฉพาะ pilot
+  // ใบที่คลังคีย์/กดอนุมัติในแอปก่อนลงชีท (status approved) วางแผนได้เฉพาะเมื่อระบุ --req (เคส Speeda ER REQ-20261229-6276)
   const only = A.valueOf('--req')?.split(',').map(s => s.trim()).filter(Boolean)
+  const { data, error } = await supabase.from('requisitions').select('*, requisition_items(*)')
+    .in('status', only ? ['pending', 'approved'] : ['pending']).is('sheet_entered_at', null).order('created_at')
+  if (error) die(error.message)
   const pick = (r) => only ? only.includes(r.req_number) : sheetDept(r.department) === PILOT_DEPT
   const reqs = (data || []).filter(pick)
   for (const r of data || []) if (!pick(r)) log(`  ข้าม ${r.req_number} ${r.department} (${only ? 'ไม่อยู่ใน --req' : 'นอก pilot ห้องยาG'})`)
-  if (only) for (const n of only) if (!reqs.some(r => r.req_number === n)) die(`ไม่พบใบ ${n} ที่ pending + ยังไม่ลงชีท`)
+  if (only) for (const n of only) if (!reqs.some(r => r.req_number === n)) die(`ไม่พบใบ ${n} ที่ pending/approved + ยังไม่ลงชีท`)
   if (!reqs.length) { log('ไม่มีใบเบิกออนไลน์ห้องยาG ที่รอลงชีท'); process.exit(0) }
   const wb = XLSX.readFile(A.file, { sheets: ['Master', 'เบิก '] })
   let pool = readMaster(wb)
@@ -282,7 +334,7 @@ if (A.has('--plan') && !A.has('--writeback')) {
     const alreadyGot = items.filter(it => Number(it.requested_qty) === 0)
       .map(it => ({ code: it.drug_code, name: it.drug_name, unit: it.drug_unit, note: it.item_note }))
     const pdfExtra = alreadyGot.map(a => [a.code, a.name, a.unit, a.note].map(clean).join('|')).join(' ; ')
-    out.reqs.push({ id: r.id, req_number: r.req_number, department: r.department, req_type: r.req_type, updated_at: r.updated_at, receipt, sheetRows, items: plan.items, flags: plan.flags, alreadyGot, pdfExtra,
+    out.reqs.push({ id: r.id, req_number: r.req_number, department: r.department, req_type: r.req_type, status: r.status, updated_at: r.updated_at, receipt, sheetRows, items: plan.items, flags: plan.flags, alreadyGot, pdfExtra,
       notes: notes.map(n => ({ code: n.code, name: n.name, note: n.note, newLot: n.newLot, decision: n.decision })) })
     printPlan(`${r.req_number} (${r.req_type || '-'}) → ${receipt || 'ไม่ออกเลข บย. (ได้ยาไปแล้วทั้งใบ)'}`, plan)
     if (notes.length) { log('  หมายเหตุผู้เบิก:'); for (const n of notes) printNote(n, n.it || {}, poolBefore, g, date) }
@@ -309,7 +361,7 @@ if (A.has('--writeback')) {
     const { data: cur, error: e0 } = await supabase.from('requisitions').select('status, sheet_entered_at, updated_at').eq('id', r.id).maybeSingle()
     if (e0) die(e0.message)
     if (!cur) bad.push(`${r.req_number} ถูกลบ/ถอนแล้ว (${rows})`)
-    else if (cur.status !== 'pending' || cur.sheet_entered_at) bad.push(`${r.req_number} สถานะ ${cur.status} / ลงชีทแล้ว ${cur.sheet_entered_at || '-'} (${rows})`)
+    else if (cur.status !== (r.status || 'pending') || cur.sheet_entered_at) bad.push(`${r.req_number} สถานะ ${cur.status} / ลงชีทแล้ว ${cur.sheet_entered_at || '-'} (${rows})`)
     else if (r.updated_at && cur.updated_at !== r.updated_at) bad.push(`${r.req_number} ถูกแก้หลังทำแผน ${r.updated_at} → ${cur.updated_at} (${rows})`)
   }
   if (bad.length) die(`ใบไม่ตรงแผนแล้ว — ไม่เขียนกลับใบไหนเลย:\n  - ${bad.join('\n  - ')}\nถ้าเขียนชีทไปแล้ว ต้องแก้/ลบแถวชีทของใบนั้นก่อน แล้วรัน --plan ใหม่`)
@@ -324,7 +376,7 @@ if (A.has('--writeback')) {
       if (error) die(`item ${it.itemId}: ${error.message}`)
     }
     const { error } = await supabase.from('requisitions')
-      .update({ receipt_no: r.receipt, sheet_entered_at: now, status: 'approved', updated_at: now }).eq('id', r.id).eq('status', 'pending').is('sheet_entered_at', null)
+      .update({ receipt_no: r.receipt, sheet_entered_at: now, status: 'approved', updated_at: now }).eq('id', r.id).eq('status', r.status || 'pending').is('sheet_entered_at', null)
     if (error) die(error.message)
     const { error: ea } = await supabase.from('audit_logs').insert({ action: 'sheet_enter_requisition', table_name: 'requisitions', user_name: A.user,
       department: 'คลังยา', record_count: r.items.length,
@@ -412,4 +464,4 @@ if (A.has('--mark-picked') || A.has('--mark-dispensed')) {
   }
 }
 
-if (!['--pending', '--undispensed', '--dispensed', '--mark-picked', '--mark-dispensed'].some(f => A.has(f))) log('ใช้: --pending | --dispensed --dept … | --plan | --writeback | --mark-entered | --mark-picked | --mark-dispensed | --backtest (ดูหัวไฟล์)')
+if (!['--pending', '--check-sheet', '--undispensed', '--dispensed', '--mark-picked', '--mark-dispensed'].some(f => A.has(f))) log('ใช้: --pending | --check-sheet | --dispensed --dept … | --plan | --writeback | --mark-entered | --mark-picked | --mark-dispensed | --backtest (ดูหัวไฟล์)')
