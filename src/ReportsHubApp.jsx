@@ -5,13 +5,14 @@
 // การ์ด 6 จำนวนเดือนสำรองคลังยา SR-MMS-0201 (user สั่ง 24/12/2569 · หัวหน้าเป้า ≤ 1.5): stock_ledger ทุกงวด โหลดเมื่อกดปุ่ม — รายเดือน · ปีงบ · สูตร · ยาเกินเป้า
 // การ์ด 5 สรุปการรับยา (user สั่ง 23/12/2569): ปีงบ/ปี/เดือน แยก ซื้อ · สนับสนุน · บริจาค · อื่นๆ + รายเดือน — โหลดเองเมื่อเปลี่ยนช่วง
 // การ์ด 7 เสนอแจ้งซื้อรอบใหม่ (user สั่ง 24/12/2569 แบบ ข): คิดแบบหน้าวิเคราะห์สั่งซื้อ (reorderInputs.js) − ใบแจ้งที่ยังรอของ · โหลดเมื่อกดปุ่ม · อ่านอย่างเดียว
+// การ์ด 8 ยาต้องเปลี่ยนคืนบริษัท (user สั่ง 29/12/2569 แบบไฟล์ Excel ที่ส่งหัวหน้า): ใกล้หมดอายุและเรทใช้ไม่ทัน แยก 4 กลุ่ม — returnPlan.js · โหลดเมื่อกดปุ่ม
 // ใช้หน้าที่มีปุ่ม Excel/พิมพ์อยู่แล้วแทนการทำซ้ำ: แบบรายงานส่งบัญชี (ledger·report) · โมดอลหมดอายุ (dashboard·expiry) · แจ้งซื้อแล้ว (reorder·purchase)
 // อ่านอย่างเดียว · Excel ลง audit export_excel ผ่าน exportSheetsToExcel (Rule #1)
 // ============================================================
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Layers, CalendarClock, TrendingDown, ShoppingCart, Copy, Check, X, FileDown, ArrowRight,
-  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck, Gauge, ClipboardList,
+  Loader2, AlertTriangle, Calendar, Search, Download, PackageCheck, Gauge, ClipboardList, Undo2, Printer, ChevronDown,
 } from 'lucide-react';
 import BackButton from './BackButton';
 import Toast from './Toast';
@@ -20,12 +21,16 @@ import {
   fetchLatestLedgerPeriod, fetchLedgerPeriod, fetchDashboardAlerts, fetchPurchaseRequests, fetchAllDispenseLogs, fetchReceiveLogsRange,
   fetchLedgerStockMonthsRows, fetchInventory, fetchDrugReorderConfig, fetchLatestReceiptInfo, fetchMonthlyDispenseUsage,
   fetchPoOverview, fetchPurchaseReceiptsByCodes,
+  fetchDeadStockData, fetchSwapReturnActions, swapActionKey, insertAuditLog, resolveAuditUserName,
 } from './lib/db';
 import { buildPoCards } from './lib/purchaseOrder';
 import { buildLedgerReport } from './lib/ledgerReport';
 import { exportSheetsToExcel } from './lib/exportExcel';
 import { copyText } from './lib/clipboard';
-import { qtyWithUnit } from './lib/drugProfile';
+import { qtyWithUnit, buildCompanyPolicyIndex } from './lib/drugProfile';
+import { shareOrDownload } from './lib/reqSheetExport';
+import { buildReturnPlan, planSummaryLines, planLineText, leftUnits, planQty, usedUnits, lastUseText, valueText, planDate, PLAN_EXPLAIN } from './lib/returnPlan';
+import { printReturnPlan, buildReturnPlanXlsxBlob } from './lib/returnPlanExport';
 import { todayIso } from './lib/purchaseReportSheet';
 import {
   ledgerSummary, ledgerLineText, EXPIRY_WINDOWS, expirySummary, expiryLineText, rangePresets, DEPT_MODES,
@@ -142,6 +147,177 @@ const ListRow = ({ name, meta, right }) => (
 const TAG = 'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border break-words';
 
 const errText = (e) => e?.message || String(e || 'เกิดข้อผิดพลาด');
+
+// ── การ์ด 8 ยาต้องเปลี่ยนคืนบริษัท ──
+const PLAN_TONE = {
+  ask: 'text-rose-700 dark:text-rose-300', waiting: 'text-orange-700 dark:text-orange-300',
+  after: 'text-emerald-700 dark:text-emerald-300', none: 'text-slate-600 dark:text-slate-300',
+};
+const TAG_AMBER = `${TAG} bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200`;
+const TAG_ROSE = `${TAG} bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300`;
+const PLAN_TH = 'px-3 py-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400';
+
+const PlanTags = ({ r }) => (r.urgent || r.tags.length > 0) && (
+  <span className="mt-1 flex flex-wrap gap-1">
+    {r.urgent && <span className={TAG_ROSE}>ด่วน</span>}
+    {r.tags.map(t => <span key={t} className={TAG_AMBER}>{t}</span>)}
+  </span>
+);
+
+function PlanGroup({ g, open, onToggle }) {
+  const urgent = g.rows.filter(r => r.urgent).length;
+  const names = [...new Set(g.rows.map(r => r.name))].join(' · ');
+  const panelId = `return-plan-${g.key}`;
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-700 min-w-0 overflow-hidden">
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={panelId}
+        className="w-full text-left px-4 py-3 flex items-start gap-3 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={`text-sm font-bold ${PLAN_TONE[g.key]}`}>{g.title}</span>
+            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{fmtInt(g.rows.length)} lot · {fmtBaht(g.value)} บาท</span>
+            {urgent > 0 && <span className={TAG_ROSE}>ด่วน {fmtInt(urgent)} lot</span>}
+          </span>
+          {!open && <span className="block truncate text-xs text-slate-500 dark:text-slate-400 mt-0.5" title={names}>ยา: {names}</span>}
+        </span>
+        <ChevronDown size={18} className={`shrink-0 text-slate-400 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div id={panelId}>
+          <p className="px-4 pt-3 text-xs text-slate-500 dark:text-slate-400">{g.hint}{g.noPrice > 0 ? ` · ไม่มีราคา ${fmtInt(g.noPrice)} lot (ไม่รวมในมูลค่า)` : ''}</p>
+          <ul className="md:hidden px-4 pb-2 divide-y divide-slate-100 dark:divide-slate-800">
+            {g.rows.map(r => (
+              <ListRow key={r.id} name={r.name}
+                meta={<>
+                  <span className="block text-slate-700 dark:text-slate-200 font-medium">{r.todo}</span>
+                  <span className="block">lot {r.lot} · หมดอายุ {planDate(r.exp)} (อีก {fmtInt(r.days)} วัน)</span>
+                  <span className="block">คงเหลือ {planQty(r.qty, r.unit)} · เบิก 12 เดือน {usedUnits(r)} · ล่าสุด {lastUseText(r)}</span>
+                  <span className="block">{r.company} — {r.policy}</span>
+                  <PlanTags r={r} />
+                </>}
+                right={<div className="max-w-28"><p className="text-xs text-slate-500 dark:text-slate-400">ใช้ไม่ทัน</p><p className="font-semibold">{planQty(leftUnits(r), r.unit)}</p><p className="text-xs text-slate-500 dark:text-slate-400">{valueText(r)}{r.leftValue == null ? '' : ' บาท'}</p></div>} />
+            ))}
+          </ul>
+          <div className="hidden md:block mt-2 overflow-x-auto border-t border-slate-200 dark:border-slate-700">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="border-b border-slate-200 dark:border-slate-700">
+                <tr>
+                  <th className={`${PLAN_TH} text-left`}>รายการยา · lot</th>
+                  <th className={`${PLAN_TH} text-left`}>หมดอายุ</th>
+                  <th className={`${PLAN_TH} text-right`}>คงเหลือ</th>
+                  <th className={`${PLAN_TH} text-right`}>เบิก 12 เดือน</th>
+                  <th className={`${PLAN_TH} text-right`}>คาดว่าใช้ไม่ทัน</th>
+                  <th className={`${PLAN_TH} text-left`}>บริษัท · นโยบายคืน</th>
+                  <th className={`${PLAN_TH} text-left`}>ต้องทำ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
+                {g.rows.map(r => (
+                  <tr key={r.id} className="align-top hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+                    <td className="px-3 py-2.5 min-w-44"><p className="font-medium text-slate-800 dark:text-slate-100 break-words">{r.name}</p><p className="text-xs text-slate-500 dark:text-slate-400 break-words">{r.code} · lot {r.lot}</p></td>
+                    <td className="px-3 py-2.5 whitespace-nowrap"><p className={r.urgent ? 'font-semibold text-rose-600 dark:text-rose-300' : ''}>{planDate(r.exp)}</p><p className="text-xs text-slate-500 dark:text-slate-400">อีก {fmtInt(r.days)} วัน</p></td>
+                    <td className="px-3 py-2.5 text-right">{planQty(r.qty, r.unit)}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap"><p>{usedUnits(r)}</p><p className="text-xs text-slate-500 dark:text-slate-400">{r.lastUse ? `ล่าสุด ${lastUseText(r)}` : lastUseText(r)}</p></td>
+                    <td className="px-3 py-2.5 text-right"><p className="font-semibold">{planQty(leftUnits(r), r.unit)}</p><p className="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">{valueText(r)}{r.leftValue == null ? '' : ' บาท'}</p></td>
+                    <td className="px-3 py-2.5 min-w-40"><p>{r.company}</p><p className="text-xs text-slate-500 dark:text-slate-400">{r.policy}</p></td>
+                    <td className="px-3 py-2.5 min-w-48"><p>{r.todo}</p><PlanTags r={r} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReturnPlanCard({ auth, setToast }) {
+  const [state, setState] = useState({ plan: null, loading: false, error: null });
+  const [openKeys, setOpenKeys] = useState([]);
+  const [exporting, setExporting] = useState(false);
+  const { plan, loading, error } = state;
+  const load = async () => {
+    setState({ plan: null, loading: true, error: null });
+    try {
+      const [data, actions] = await Promise.all([fetchDeadStockData(), fetchSwapReturnActions()]);
+      const today = new Date();
+      const { lines } = buildCompanyPolicyIndex({ ...data, today });
+      const next = buildReturnPlan({ ...data, policyLines: lines, actionFor: (code, lot, company) => actions[swapActionKey(code, lot, company)] || null, today });
+      setOpenKeys(next.groups.filter(g => g.rows.length).slice(0, 1).map(g => g.key));
+      setState({ plan: next, loading: false, error: null });
+    } catch (e) {
+      setState({ plan: null, loading: false, error: errText(e) });
+    }
+  };
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const { blob, fileName, lots } = await buildReturnPlanXlsxBlob(plan);
+      if (await shareOrDownload(blob, fileName) === 'cancelled') return;
+      await insertAuditLog({
+        action: 'export_excel', table_name: 'inventory',
+        user_name: resolveAuditUserName(auth), department: auth?.department || '-',
+        record_count: lots, details: { file: fileName, report: 'head-returnplan' },
+      });
+    } catch (e) {
+      setToast({ tone: 'error', title: 'ส่งออก Excel ไม่สำเร็จ', message: errText(e) });
+    } finally {
+      setExporting(false);
+    }
+  };
+  const has = !!plan?.totals.lots;
+  const [ask, waiting, after, none] = plan?.groups || [];
+  const toggle = (key) => setOpenKeys(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
+
+  return (
+    <ReportCard icon={Undo2} tone="rose" title="ยาต้องเปลี่ยนคืนบริษัท" className="lg:col-span-2"
+      sub="ยาใกล้หมดอายุที่คาดว่าใช้ไม่ทันตามเรทเบิก 12 เดือน แยกตามสิ่งที่ต้องทำกับบริษัท · นับเฉพาะของในคลัง ไม่รวมยาเสพติดและยาสนับสนุน"
+      actions={<>
+        <button type="button" onClick={() => printReturnPlan(plan, resolveAuditUserName(auth))} disabled={!has} className={BTN_PLAIN}><Printer size={15} />พิมพ์</button>
+        <ExcelButton busy={exporting} disabled={!has} onClick={exportExcel} />
+        <CopyButton text={has ? planLineText(plan) : ''} />
+        <button type="button" onClick={load} disabled={loading} className={`${BTN_GO} disabled:opacity-60`}>
+          {loading ? <Loader2 size={15} className="animate-spin" /> : <Undo2 size={15} />}
+          {plan ? 'คำนวณใหม่' : 'คำนวณจากแอป'}
+        </button>
+      </>}>
+      {!plan && !loading && !error && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">กดปุ่ม "คำนวณจากแอป" เพื่อดู lot ที่ใช้ไม่ทันก่อนหมดอายุ และต้องแจ้งบริษัทภายในวันไหน</p>
+      )}
+      {loading && <Loading text="กำลังคำนวณจากคลัง ยอดเบิก และนโยบายคืน…" />}
+      {error && <ErrorLine error={error} />}
+      {plan && !has && <p className="text-sm text-slate-500 dark:text-slate-400">ไม่มียาที่คาดว่าใช้ไม่ทัน</p>}
+      {has && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+            <Stat tone={ask.rows.length ? 'rose' : 'slate'} label={ask.title} value={fmtInt(ask.rows.length)} unit="lot" sub={`ด่วน ${fmtInt(plan.urgent.length)} lot`} />
+            <Stat tone="amber" label="มูลค่าที่ต้องแจ้งหรือถาม" value={fmtBaht(ask.value)} unit="บาท" sub={`รวมทุกกลุ่ม ${fmtBaht(plan.totals.value)} บาท`} />
+            <Stat label="กลุ่มอื่น" value={fmtInt(plan.totals.lots - ask.rows.length)} unit="lot"
+              sub={`รอบริษัท ${fmtInt(waiting.rows.length)} · คืนหลังหมดอายุ ${fmtInt(after.rows.length)} · คืนไม่ได้ ${fmtInt(none.rows.length)}`} />
+          </div>
+          {planSummaryLines(plan).length > 0 && (
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 px-4 py-3 min-w-0">
+              <p className="text-sm font-bold text-rose-800 dark:text-rose-200">สรุป ณ {plan.asOf}</p>
+              <ul className="mt-1 space-y-1 list-disc pl-5 text-sm text-slate-700 dark:text-slate-200 break-words">
+                {planSummaryLines(plan).map(x => <li key={x}>{x}</li>)}
+              </ul>
+            </div>
+          )}
+          <div className="space-y-2">
+            {plan.groups.filter(g => g.rows.length).map(g => <PlanGroup key={g.key} g={g} open={openKeys.includes(g.key)} onToggle={() => toggle(g.key)} />)}
+          </div>
+          <details className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-3">
+            <summary className="cursor-pointer text-sm font-bold text-slate-700 dark:text-slate-200">เกณฑ์ที่ใช้ และสิ่งที่ยังไม่รวม</summary>
+            <ul className="mt-2 space-y-1 list-disc pl-5 text-sm text-slate-600 dark:text-slate-300 break-words">
+              {PLAN_EXPLAIN.map(x => <li key={x}>{x}</li>)}
+            </ul>
+          </details>
+        </div>
+      )}
+    </ReportCard>
+  );
+}
 
 export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefresh, openView }) {
   const isAdmin = auth?.role === 'admin';
@@ -792,6 +968,9 @@ export default function ReportsHubApp({ auth = {}, onGoBack, canGoBack, onRefres
             </div>
           )}
         </ReportCard>
+
+        {/* การ์ด 8 ยาต้องเปลี่ยนคืนบริษัท */}
+        <ReturnPlanCard auth={auth} setToast={setToast} />
       </div>
     </div>
   );

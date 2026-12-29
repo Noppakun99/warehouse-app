@@ -3871,7 +3871,7 @@ export async function fetchDeadStockData() {
     fetchAllInventoryRows('code, name, type, unit, lot, exp, qty, price, location, item_type, receive_status'),
     fetchPolicyReceiveRows(),
     fetchSwapPolicies(),
-    _pagedParallel('dispense_logs', 'drug_code, drug_name, dispense_date, department, qty_out', (q) => q.gt('qty_out', 0)),
+    _pagedParallel('dispense_logs', 'drug_code, drug_name, drug_unit, dispense_date, department, qty_out', (q) => q.gt('qty_out', 0)),
     _pagedSelect(() => supabase.from('drug_reorder_config').select('code, risk_group').order('code')),
   ])
   return { inventoryRows, receiveRows, companyPolicies, dispenses, venRows }

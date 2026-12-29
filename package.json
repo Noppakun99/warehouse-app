@@ -78,6 +78,7 @@
     "test:dailysummary": "node src/lib/dailySummary.test.js",
     "test:ledgerreport": "node src/lib/ledgerReport.test.js",
     "test:headreports": "node src/lib/headReports.test.js",
+    "test:returnplan": "node src/lib/returnPlan.test.js",
     "test:regulardrugs": "node src/lib/regularDrugs.test.js",
     "test:swapview": "node src/lib/swapReturnView.test.js",
     "test:drugalbum": "node src/lib/drugAlbum.test.js",
