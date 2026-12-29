@@ -17,7 +17,7 @@ import { exportToExcel } from './lib/exportExcel';
 import { unitLabel } from './lib/drugProfile';
 import {
   resolveDispenseDepartment, deleteDispenseLog, updateDispenseLog,
-  fetchAllDispenseLogs, fetchDispenseLogRange, fetchDispenseAggregate, fetchDispenseDepartments, lotMatches,
+  fetchAllDispenseLogs, fetchDispenseLogRange, fetchDispenseAggregate, fetchDispenseFacets, lotMatches,
 } from './lib/db';
 import LotFilterInput from './LotFilterInput';
 import { openExcelSync } from './lib/excelSyncEvent';
@@ -30,9 +30,6 @@ import HistorySummary from './HistorySummary';
 // 'เบิกเพื่อแลกเปลี่ยนคืนยา' = เบิกออกไปให้ รพ.อื่น/บริษัท เพื่อเปลี่ยนคืนยา (เพิ่ม 15/11/2569)
 const NON_DEPARTMENTS = new Set(['เบิกเพิ่มจากความผิดพลาด', 'คืนยา', 'เบิกยาหมดอายุจากคลัง', 'เบิกเพื่อแลกเปลี่ยนคืนยา']);
 const isExcludedDept = (d) => NON_DEPARTMENTS.has(String(d || '').trim());
-
-// หน่วยงานจริงทั้งหมดที่เคยเบิก — ตัด NON_DEPARTMENTS ออกจาก dropdown
-const fetchAllDepts = () => fetchDispenseDepartments().then(list => list.filter(d => !isExcludedDept(d)));
 
 // ตารางประวัติแสดงเฉพาะรายการเบิกจริง (qty_out > 0) — ตัดทั้งแถวว่าง (353) และ void qty=0 (118)
 // ให้ตรงกับ stat "จำนวนรายการ" (5,296) ที่ count ด้วย qty_out>0 อยู่แล้ว (Critical Rule #6)
@@ -484,10 +481,6 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
     return () => window.removeEventListener('resize', fn);
   }, []);
 
-  useEffect(() => {
-    fetchAllDepts().then(setDepts);
-  }, []);
-
   // หน่วยงานที่ไม่มีประวัติเบิก (คลังยา/ทดลองระบบ) จับคู่ไม่ได้ → เปิดแบบไม่กรอง
   // เปิดจากบัตรยา ("ดูทั้งหมด") — ค่าเริ่มต้นของ search/selectedDrug มาจาก initialDrug แล้วให้ AppRoot ล้าง
   useEffect(() => { if (initialDrug) onInitialDrugUsed?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -501,14 +494,10 @@ function DispenseView({ isAdmin = false, isStaff = false, auth = {}, initialDept
   }, [initialDept]);
 
   useEffect(() => {
-    fetchAllDispenseLogs({}, 'drug_name, drug_type').then(data => {
-      const typeMap = {};
-      data.forEach(d => { if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type; });
-      const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
-      setDrugNames(names.map(name => ({ name, type: typeMap[name] || '' })));
-      // ชนิดยาสำหรับ dropdown — เก็บจากทุกแถว ไม่ใช่ typeMap (ยาบางตัวมีแถวอยู่ 2 ชนิด เช่น Herb/Herb_สสจ
-      // typeMap เก็บชนิดเดียวต่อชื่อ ชนิดที่เหลืออาจหายจาก dropdown)
-      setDrugTypes([...new Set(data.map(d => d.drug_type).filter(t => t && t !== '-'))].sort());
+    fetchDispenseFacets().then(f => {
+      setDepts(f.departments.filter(d => !isExcludedDept(d)));
+      setDrugNames(f.drugNames);
+      setDrugTypes(f.drugTypes);
     });
   }, []);
 
@@ -1420,15 +1409,9 @@ function DispenseSummaryModal({ onClose, initial = {} }) {
   }, [seeded]);
 
   useEffect(() => {
-    fetchAllDepts().then(setDepts);
-  }, []);
-
-  useEffect(() => {
-    fetchAllDispenseLogs({}, 'drug_name, drug_type').then(data => {
-      const typeMap = {};
-      data.forEach(d => { if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type; });
-      const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
-      setDrugNames(names.map(name => ({ name, type: typeMap[name] || '' })));
+    fetchDispenseFacets().then(f => {
+      setDepts(f.departments.filter(d => !isExcludedDept(d)));
+      setDrugNames(f.drugNames);
     });
   }, []);
 

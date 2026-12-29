@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { supabase } from './lib/supabase';
-import { fetchDrugDetails, normalizeLotSearch, scanInvoiceImage, insertScannedBillRows, deleteScannedBillRows, uploadInvoiceImage, checkExistingBills,
+import { fetchReceiveSupplierRows, normalizeLotSearch, scanInvoiceImage, insertScannedBillRows, deleteScannedBillRows, uploadInvoiceImage, checkExistingBills,
   fetchInventoryNameCodeMap, lookupDrugAliases, upsertDrugAliases,
   fetchApBills, groupRowsByBill, billGroupKey, markBillsInspected, markBillsSentBatch, markBillsPosted, unmarkBillsPosted, unmarkBillsInspected, unmarkBillsSentBatch, resetApBatch, fetchApBatches,
   markBillsAcknowledged, unmarkBillsAcknowledged, lotLikePattern, lotMatches } from './lib/db';
+import { buildSupplierLookup } from './lib/supplierLookup';
 import LotFilterInput from './LotFilterInput';
 import DrugSearchBar from './DrugSearchBar';
 import SearchableSelect from './SearchableSelect';
@@ -87,18 +88,19 @@ function IsoDateInput({ value, onChange, className = '' }) {
 }
 
 // ดึงข้อมูลทั้งหมดโดยใช้ pagination เพื่อข้าม Supabase default 1,000-row limit
+// หน้าแรกก่อน ถ้าเต็มค่อยยิงต่อครั้งละ 4 หน้าพร้อมกัน · ปิดท้ายลำดับด้วย id กันแถวซ้ำ/หายระหว่างหน้า
 async function fetchAllRows(buildQuery) {
   const PAGE = 1000;
-  let from = 0;
   let allRows = [];
-  while (true) {
-    const { data, error } = await buildQuery().range(from, from + PAGE - 1);
-    if (error || !data || data.length === 0) break;
-    allRows = allRows.concat(data);
-    if (data.length < PAGE) break;
-    from += PAGE;
+  for (let next = 0, batch = 1; ; next += batch, batch = 4) {
+    const results = await Promise.all(Array.from({ length: batch }, (_, i) =>
+      buildQuery().order('id').range((next + i) * PAGE, (next + i + 1) * PAGE - 1)));
+    for (const { data, error } of results) {
+      if (error || !data) return allRows;
+      allRows = allRows.concat(data);
+      if (data.length < PAGE) return allRows;
+    }
   }
-  return allRows;
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -1384,55 +1386,14 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   const supplierRef  = useRef(null);
   const [supplierSearch, setSupplierSearch] = useState('');
   const [showSupplierDd, setShowSupplierDd] = useState(false);
-  const [drugDetailMap, setDrugDetailMap] = useState({});
+  const [supplierRows, setSupplierRows] = useState([]);
   // 'group' = จัดตามบิล (วัน + บิล) · 'list' = ทีละรายการ · 'po' = จัดตาม PO (ค้นเลข PO จากช่องค้นหารวม → เปิดโหมดนี้ · รวมรูปแบบปีงบ 69 "100/2569")
   const [viewMode, setViewMode] = useState(() => (initialView === 'po' || /^\d+(\.\d+)?\/\d{4}$/.test((initialSearch || '').trim()) ? 'po' : 'group'));
   const isPo = viewMode === 'po';
   const [customDates, setCustomDates] = useState(false);
   const filterArgs = useMemo(() => ({ search, lotFilter, supplierFilter, typeFilter, dateFrom, dateTo }), [search, lotFilter, supplierFilter, typeFilter, dateFrom, dateTo]);
 
-  const SUPPLIER_KEYS = ['บริษัทปัจจุบัน', 'บริษัท', 'supplier', 'supplier_current', 'vendor'];
-  const PRICE_KEYS    = ['ราคาต่อหน่วย(บาท)', 'ราคาต่อหน่วย', 'ราคา/หน่วย', 'price_per_unit', 'price', 'unit price'];
-
-  // normalize lot/bill — ลบช่องว่าง อักขระพิเศษ แล้ว lowercase
-  const norm = (s) => (s || '').trim().replace(/[\s\-\/\.]/g, '').toLowerCase();
-
-  const getDetailSupplier = useCallback((row) => {
-    if (!drugDetailMap || Object.keys(drugDetailMap).length === 0) return null;
-    const code    = (row.drug_code    || '').trim().toLowerCase();
-    const lot     = norm(row.lot);
-    const bill    = norm(row.bill_number);
-
-    // 1) exact: code | lot(norm) | bill(norm)
-    let detail = Object.values(drugDetailMap).find(d =>
-      (d._code    || '').trim().toLowerCase() === code &&
-      norm(d._lot)     === lot &&
-      norm(d._invoice) === bill
-    );
-
-    // 2) fallback: code + lot(norm) → tiebreak ด้วย price_per_unit
-    if (!detail) {
-      const candidates = Object.values(drugDetailMap).filter(d =>
-        (d._code || '').trim().toLowerCase() === code &&
-        norm(d._lot) === lot
-      );
-      if (candidates.length === 1) {
-        detail = candidates[0];
-      } else if (candidates.length > 1 && row.price_per_unit != null) {
-        const rowPrice = parseFloat(String(row.price_per_unit).replace(/,/g, ''));
-        detail = candidates.find(d => {
-          const pVal = PRICE_KEYS.map(k => d[k]).find(v => v != null);
-          return pVal != null && parseFloat(String(pVal).replace(/,/g, '')) === rowPrice;
-        }) || candidates[0];
-      }
-    }
-
-    if (!detail) return null;
-    for (const k of SUPPLIER_KEYS) {
-      if (detail[k] && detail[k] !== '-') return detail[k];
-    }
-    return null;
-  }, [drugDetailMap]);
+  const getDetailSupplier = useMemo(() => buildSupplierLookup(supplierRows), [supplierRows]);
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); return; }
@@ -1525,19 +1486,10 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
   };
 
   useEffect(() => {
-    fetchDrugDetails().then(details => {
-      if (details) {
-        setDrugDetailMap(details);
-        // ดึงชื่อบริษัทจาก drug_details
-        const SUPP_KEYS = ['บริษัทปัจจุบัน', 'บริษัท', 'supplier', 'supplier_current', 'vendor'];
-        const names = [...new Set(
-          Object.values(details)
-            .map(d => { const k = SUPP_KEYS.find(k => d[k] != null && String(d[k]).trim() !== '' && d[k] !== '-'); return k ? String(d[k]).trim() : null; })
-            .filter(Boolean)
-        )].sort();
-        setSuppliers(names);
-      }
-    });
+    fetchReceiveSupplierRows().then(data => {
+      setSupplierRows(data);
+      setSuppliers([...new Set(data.map(r => String(r.supplier_current || '').trim()).filter(n => n && n !== '-'))].sort());
+    }).catch(() => {});   // โหลดไม่ได้ = ตารางใช้ supplier_current ของแถวเอง
   }, []);
 
   useEffect(() => {

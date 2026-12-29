@@ -246,54 +246,39 @@ export async function reconcileLocationMoves(auth = {}) {
 export async function fetchDrugDetails() {
   if (!supabase) return null
 
-  const BATCH = 1000
   const result = {}
-  let offset = 0
-
-  while (true) {
-    const { data, error } = await supabase
-      .from('receive_logs')
-      .select('drug_code, drug_name, lot, bill_number, po_number, exp, supplier_current, supplier_prev, supplier_changed, drug_swap_policy, swap_tier_detail, swap_return_pct, swap_condition_am, drug_type, safety_stock, leadtime, sum_of_lead_time, price_per_unit, receive_date, inspect_date, qty_received, receive_status, purchase_type')
-      .range(offset, offset + BATCH - 1)
-
-    if (error) throw error
-    if (!data || data.length === 0) break
-
-    data.forEach(row => {
-      const key = `${(row.drug_code || '-').trim().toLowerCase()}|${(row.lot || '-').trim().toLowerCase()}|${(row.bill_number || '-').trim().toLowerCase()}`
-      if (!result[key]) {
-        result[key] = {
-          _code: row.drug_code,
-          _name: row.drug_name,
-          _lot: row.lot,
-          _invoice: row.bill_number,
-          po_number: row.po_number,
-          _exp: row.exp,
-          _company: row.supplier_current,
-          _drug_swap_policy: row.drug_swap_policy,
-          _swap_tier_detail: row.swap_tier_detail,   // เฟส 2 (ADR-0014) — structured tier (parseReturnPolicyV2)
-          _swap_return_pct: row.swap_return_pct,
-          _swap_condition_am: row.swap_condition_am,  // finding #2 — flag แตกต่างกัน/เดียวกัน
-          _drug_type: row.drug_type,
-          safety_stock: row.safety_stock,
-          leadtime: row.leadtime,
-          sum_of_lead_time: row.sum_of_lead_time,
-          price_per_unit: row.price_per_unit,
-          supplier_current: row.supplier_current,
-          supplier_prev: row.supplier_prev,
-          supplier_changed: row.supplier_changed,
-          receive_date: row.receive_date,
-          inspect_date: row.inspect_date,
-          qty_received: row.qty_received,
-          receive_status: row.receive_status,
-          purchase_type: row.purchase_type,
-        }
+  const rows = await _pagedParallel('receive_logs', 'drug_code, drug_name, lot, bill_number, po_number, exp, supplier_current, supplier_prev, supplier_changed, drug_swap_policy, swap_tier_detail, swap_return_pct, swap_condition_am, drug_type, safety_stock, leadtime, sum_of_lead_time, price_per_unit, receive_date, inspect_date, qty_received, receive_status, purchase_type')
+  rows.forEach(row => {
+    const key = `${(row.drug_code || '-').trim().toLowerCase()}|${(row.lot || '-').trim().toLowerCase()}|${(row.bill_number || '-').trim().toLowerCase()}`
+    if (!result[key]) {
+      result[key] = {
+        _code: row.drug_code,
+        _name: row.drug_name,
+        _lot: row.lot,
+        _invoice: row.bill_number,
+        po_number: row.po_number,
+        _exp: row.exp,
+        _company: row.supplier_current,
+        _drug_swap_policy: row.drug_swap_policy,
+        _swap_tier_detail: row.swap_tier_detail,   // เฟส 2 (ADR-0014) — structured tier (parseReturnPolicyV2)
+        _swap_return_pct: row.swap_return_pct,
+        _swap_condition_am: row.swap_condition_am,  // finding #2 — flag แตกต่างกัน/เดียวกัน
+        _drug_type: row.drug_type,
+        safety_stock: row.safety_stock,
+        leadtime: row.leadtime,
+        sum_of_lead_time: row.sum_of_lead_time,
+        price_per_unit: row.price_per_unit,
+        supplier_current: row.supplier_current,
+        supplier_prev: row.supplier_prev,
+        supplier_changed: row.supplier_changed,
+        receive_date: row.receive_date,
+        inspect_date: row.inspect_date,
+        qty_received: row.qty_received,
+        receive_status: row.receive_status,
+        purchase_type: row.purchase_type,
       }
-    })
-
-    if (data.length < BATCH) break
-    offset += BATCH
-  }
+    }
+  })
 
   return Object.keys(result).length > 0 ? result : null
 }
@@ -543,7 +528,7 @@ function dispenseQuery(select, f = {}, opts) {
   if (f.realOnly) q = q.gt('qty_out', 0)
   return q
 }
-const dispenseOrdered = (select, f) => dispenseQuery(select, f)
+const dispenseOrdered = (select, f, opts) => dispenseQuery(select, f, opts)
   .order('dispense_date', { ascending: false }).order('id', { ascending: false })
 
 /** ทุกแถวที่ตรงตัวกรอง (แบ่งหน้าข้าม 1,000 แถว Rule #2) เรียงวันล่าสุดก่อน
@@ -551,16 +536,32 @@ const dispenseOrdered = (select, f) => dispenseQuery(select, f)
  *  strict = throw แทน — ใช้เมื่อข้อมูลขาดแล้วผลผิดเงียบ (ไฟล์ส่ง DMSIC แฟ้ม 4) */
 export async function fetchAllDispenseLogs(f = {}, select = '*', { strict = false } = {}) {
   if (!supabase) return []
+  return _pagedFromFirst((opts) => dispenseOrdered(select, f, opts), { strict })
+}
+
+// หน้าแรกขอจำนวนรวมมาด้วยในคำขอเดียว แล้วยิงหน้าที่เหลือพร้อมกัน (เดิมต่อคิวทีละหน้า — ตารางเบิก 11 รอบ)
+// build(opts) = query ที่เรียงลำดับไม่ซ้ำแล้ว (ปิดท้ายด้วย id) · strict=false: error = คืนเท่าที่ได้ก่อนหน้าที่พลาด
+async function _pagedFromFirst(build, { strict = true } = {}) {
   const PAGE = 1000
-  let all = []
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await dispenseOrdered(select, f).range(from, from + PAGE - 1)
-    if (error && strict) throw error
-    if (error || !data || data.length === 0) break
-    all = all.concat(data)
-    if (data.length < PAGE) break
+  const range = (q, i) => q.range(i * PAGE, (i + 1) * PAGE - 1)
+  const first = await range(build({ count: 'exact' }), 0)
+  if (first.error) { if (strict) throw first.error; return [] }
+  const pages = Math.ceil((first.count || 0) / PAGE)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => range(build(), i + 1)))
+  const rows = [...(first.data || [])]
+  let last = first
+  for (const res of rest) {
+    if (res.error) { if (strict) throw res.error; return rows }
+    rows.push(...(res.data || []))
+    last = res
   }
-  return all
+  // หน้าสุดท้ายเต็มพอดี = อาจมีแถวเพิ่มหลังนับ → ไล่ต่อทีละหน้า
+  for (let i = Math.max(1, pages); last.data?.length === PAGE; i++) {
+    last = await range(build(), i)
+    if (last.error) { if (strict) throw last.error; return rows }
+    rows.push(...(last.data || []))
+  }
+  return rows
 }
 
 /** แถวช่วง from..to (รวมปลาย) เรียงวันล่าสุดก่อน — คืน { data, error } แบบ supabase */
@@ -588,10 +589,19 @@ export async function fetchDispenseAggregate(f, select) {
   }
 }
 
-/** ชื่อหน่วยงานทุกค่าที่เคยเบิก (ไม่รวมว่าง/'-') เรียงตามตัวอักษร — การตัด NON_DEPARTMENTS ทำที่หน้า */
-export async function fetchDispenseDepartments() {
-  const rows = await fetchAllDispenseLogs({}, 'department')
-  return [...new Set(rows.map(r => r.department).filter(d => d && d !== '-'))].sort()
+/** ตัวเลือกใน dropdown หน้าประวัติเบิก (อ่านตารางรอบเดียว) — การตัด NON_DEPARTMENTS ทำที่หน้า
+ *  departments = ทุกค่าที่เคยเบิก (ไม่รวมว่าง/'-') · drugNames = [{ name, type }]
+ *  drugTypes เก็บจากทุกแถว ไม่ใช่จาก drugNames (ยาบางตัวมีแถวอยู่ 2 ชนิด) */
+export async function fetchDispenseFacets() {
+  const rows = await fetchAllDispenseLogs({}, 'drug_name, drug_type, department')
+  const real = (v) => v && v !== '-'
+  const typeOf = {}
+  rows.forEach(r => { if (r.drug_name && real(r.drug_type)) typeOf[r.drug_name] = r.drug_type })
+  return {
+    departments: [...new Set(rows.map(r => r.department).filter(real))].sort(),
+    drugNames: [...new Set(rows.map(r => r.drug_name).filter(Boolean))].sort().map(name => ({ name, type: typeOf[name] || '' })),
+    drugTypes: [...new Set(rows.map(r => r.drug_type).filter(real))].sort(),
+  }
 }
 
 export async function importReceiveLogs(csvText, auth = {}) {
@@ -3873,6 +3883,12 @@ async function _pagedParallel(table, cols, filter = (q) => q) {
   return pages.flat()
 }
 
+/** แถวรับยาเฉพาะคอลัมน์ที่ใช้หาชื่อบริษัท (buildSupplierLookup) — เบากว่า fetchDrugDetails ที่พ่วงข้อความนโยบาย */
+export async function fetchReceiveSupplierRows() {
+  if (!supabase) return []
+  return _pagedParallel('receive_logs', 'drug_code, lot, bill_number, price_per_unit, supplier_current')
+}
+
 // นับแถวก่อนแล้วยิงทุกหน้าพร้อมกัน (เดิมทีละหน้า ~7 วิผ่าน hotspot)
 // หน้าสุดท้ายเต็ม = มีแถวเพิ่มหลังนับ → ไล่ต่อทีละหน้าจนหมด กันแถวหาย
 async function fetchPolicyReceiveRows() {
@@ -4476,25 +4492,16 @@ export async function fetchApBatches() {
 
 export async function fetchDispenseAnalytics(dateFrom, dateTo) {
   if (!supabase) return []
-  const PAGE = 1000
-  let from = 0
-  let allRows = []
-  while (true) {
+  return _pagedFromFirst((opts) => {
     let q = supabase
       .from('dispense_logs')
-      .select('drug_name, drug_code, drug_type, qty_out, price_per_unit, drug_unit, department, dispense_date, item_type')
+      .select('drug_name, drug_code, drug_type, qty_out, price_per_unit, drug_unit, department, dispense_date, item_type', opts)
       .order('dispense_date', { ascending: true })
-      .range(from, from + PAGE - 1)
+      .order('id')
     if (dateFrom) q = q.gte('dispense_date', dateFrom)
     if (dateTo)   q = q.lte('dispense_date', dateTo)
-    const { data, error } = await q
-    if (error) throw error
-    if (!data || data.length === 0) break
-    allRows = allRows.concat(data)
-    if (data.length < PAGE) break
-    from += PAGE
-  }
-  return allRows
+    return q
+  })
 }
 
 // ============================================================

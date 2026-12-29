@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { insertAuditLog, resolveAuditUserName, groupRowsByBill } from './db';
 
 // แปลง ISO YYYY-MM-DD → DD/MM/YYYY (พ.ศ.)
@@ -23,6 +22,7 @@ function fmtBaht(n) {
  * @param {object}   auth     - สำหรับ audit log
  */
 export async function exportApBatchExcel(rows, batchId, meta = {}, auth = {}) {
+  const XLSX = await import('xlsx');   // ~870 KB โหลดเมื่อส่งออกจริง (preloadPages โหลดไว้ล่วงหน้า)
   if (!rows || rows.length === 0) throw new Error('ไม่มีรายการสำหรับ export');
 
   const bills = groupRowsByBill(rows);
@@ -151,6 +151,7 @@ export async function exportApBatchExcel(rows, batchId, meta = {}, auth = {}) {
  * @param {{ tableName?: string, details?: object }} [opts] - table_name / details ของ audit log
  */
 export async function exportSheetsToExcel(sheets, fileName, auth = {}, { tableName = 'export', details = {} } = {}) {
+  const XLSX = await import('xlsx');   // ~870 KB โหลดเมื่อส่งออกจริง (preloadPages โหลดไว้ล่วงหน้า)
   const wb = XLSX.utils.book_new();
   for (const s of sheets) {
     const ws = XLSX.utils.aoa_to_sheet(s.rows);
@@ -183,6 +184,7 @@ export async function exportSheetsToExcel(sheets, fileName, auth = {}, { tableNa
  * @param {object} auth      - { name, department } สำหรับ audit log
  */
 export async function exportToExcel(rows, columns, sheetName, fileName, auth = {}) {
+  const XLSX = await import('xlsx');   // ~870 KB โหลดเมื่อส่งออกจริง (preloadPages โหลดไว้ล่วงหน้า)
   const wsData = [
     columns.map(c => c.header),
     ...rows.map(row =>

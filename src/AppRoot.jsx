@@ -10,13 +10,9 @@ import {
   Filter, WifiOff,
   AlarmClock, MessageCircle, Megaphone, TrendingDown, AlertCircle, FileText, Check, CheckCircle2, Copy,
 } from 'lucide-react';
-import App                from './App';
 import DrugSearchBar, { DrugTypeBadge } from './DrugSearchBar';
 import { exportToExcel }  from './lib/exportExcel';
 import { printTrackingList } from './lib/trackingPrint';
-import RequisitionApp     from './RequisitionApp';
-import DispenseLogApp     from './DispenseLogApp';
-import ReceiveLogApp      from './ReceiveLogApp';
 import { supabase }       from './lib/supabase';
 import { openExcelSync }  from './lib/excelSyncEvent';
 import { fetchDashboardAlerts, fetchDashboardCharts, fetchChartMonthRange, fetchPendingReturnCount, fetchPendingRequisitionCount, loginUser, refreshAppUser, checkServerReachable, NO_INTERNET_MESSAGE, registerUser, checkFirstRun, createAppUser, fetchStockSummary, fetchDrugDetails, fetchSwapReturnDue, flagSwapReturn, fetchSwapPolicies, upsertSwapReturnAction, SWAP_ACTION_STATUS, fetchSwapReturnActions, swapActionKey, fetchLatestLineQuotaAlerts, fetchDrugLoans, loanOverdueDays, fetchOpenAnnualCount, fetchUploadMeta, fetchHolidayMap, fetchFormularyChanges, fetchNewDrugData, fetchPurchaseRequests } from './lib/db';
@@ -36,38 +32,47 @@ import { localYmd } from '../supabase/functions/_shared/usageRow.js';
 import { resolveCycles } from '../supabase/functions/_shared/announceSchedule.js';
 import { InstallAppCard } from './InstallApp';
 import { PendingReceiveModal } from './PendingLotCard';
-import { DashboardInfoLines, DrugSearchLauncher, WorkQueuePanel, QueueDetailModal, FormularyModal, Collapsible, OverviewPanel, MonthlyFlowChart, SwapBanner, OnboardingCard, CartReminderCard, DeptRequisitionStatusCard, PurchaseQueueModal } from './DashboardPanels';
+import { DashboardInfoLines, DrugSearchLauncher, WorkQueuePanel, QueueDetailModal, FormularyModal, Collapsible, OverviewPanel, SwapBanner, OnboardingCard, CartReminderCard, DeptRequisitionStatusCard, PurchaseQueueModal } from './DashboardPanels';
 import { PickupInboxCard, PickupLoginPopup } from './PickupHandoff';
-import ReturnApp          from './ReturnApp';
-import AuditLogApp        from './AuditLogApp';
-import UserManagementApp  from './UserManagementApp';
-import HolidayCalendarApp from './HolidayCalendarApp';
-import ManualApp from './ManualApp';
-import SatisfactionSurveyApp from './SatisfactionSurveyApp';
-import AnalyticsApp       from './AnalyticsApp';
-import ReorderApp         from './ReorderApp';
-import StockLedgerApp     from './StockLedgerApp';
-import StockCountApp      from './StockCountApp';
-import TemperatureLogApp  from './TemperatureLogApp';
-import DrugLoanApp        from './DrugLoanApp';
-import LineTaskApp        from './LineTaskApp';
-import StockCardApp       from './StockCardApp';
 import NotificationBell   from './NotificationBell';
 import PrintChoiceHost    from './PrintChoiceModal';
 import ConfirmModal       from './ConfirmModal';
 import { openPrintView } from './lib/openPrintView';
-import DashboardV2Preview from './DashboardV2Preview'; // prototype ชั่วคราว — เปิดด้วย ?v2 (ลบได้ทั้งบรรทัด)
 import AppShell           from './AppShell';
 import DrugProfileModal   from './DrugProfileModal';
-import CompanyPolicyApp   from './CompanyPolicyApp';
-import DeadStockApp       from './DeadStockApp';
-import ReportsHubApp      from './ReportsHubApp';
 import { printReturnForm } from './lib/returnForm';
 import { printExchangePair } from './lib/vendorExchangeCycle';
 import { printDestroyForm } from './lib/expiryDispositionForm';
 import { onBehalfText } from './lib/reqOnBehalf';
 import { printAfterHoursForm } from './lib/afterHoursForm';
 import { printSalineReqForm, printDrugReqForm, printSupplyReqForm } from './lib/printedReqForm';
+import { lazyPage, preloadPages } from './lib/lazyPage';
+import { PageLoading } from './PageFallback';
+
+// ลำดับ = ลำดับโหลดล่วงหน้าหลัง login (หน้าที่ใช้บ่อยก่อน)
+const MonthlyFlowChart = lazyPage(() => import('./MonthlyFlowChart'));
+const RequisitionApp = lazyPage(() => import('./RequisitionApp'));
+const DispenseLogApp = lazyPage(() => import('./DispenseLogApp'));
+const ReceiveLogApp = lazyPage(() => import('./ReceiveLogApp'));
+const ReturnApp = lazyPage(() => import('./ReturnApp'));
+const AuditLogApp = lazyPage(() => import('./AuditLogApp'));
+const UserManagementApp = lazyPage(() => import('./UserManagementApp'));
+const HolidayCalendarApp = lazyPage(() => import('./HolidayCalendarApp'));
+const ManualApp = lazyPage(() => import('./ManualApp'));
+const SatisfactionSurveyApp = lazyPage(() => import('./SatisfactionSurveyApp'));
+const AnalyticsApp = lazyPage(() => import('./AnalyticsApp'));
+const ReorderApp = lazyPage(() => import('./ReorderApp'));
+const StockLedgerApp = lazyPage(() => import('./StockLedgerApp'));
+const StockCountApp = lazyPage(() => import('./StockCountApp'));
+const TemperatureLogApp = lazyPage(() => import('./TemperatureLogApp'));
+const DrugLoanApp = lazyPage(() => import('./DrugLoanApp'));
+const LineTaskApp = lazyPage(() => import('./LineTaskApp'));
+const StockCardApp = lazyPage(() => import('./StockCardApp'));
+const CompanyPolicyApp = lazyPage(() => import('./CompanyPolicyApp'));
+const DeadStockApp = lazyPage(() => import('./DeadStockApp'));
+const ReportsHubApp = lazyPage(() => import('./ReportsHubApp'));
+const App = lazyPage(() => import('./App'));
+const DashboardV2Preview = React.lazy(() => import('./DashboardV2Preview')); // prototype ชั่วคราว — เปิดด้วย ?v2 (ลบได้ทั้งบรรทัด)
 
 
 // ============================================================
@@ -161,6 +166,13 @@ export default function AppRoot() {
     setDrugCode(null);
     if (drugEntryRef.current) { drugEntryRef.current = false; skipPopRef.current = true; window.history.back(); }
   }, []);
+  // โหลดโค้ดหน้าอื่นล่วงหน้าหลัง login — รอให้หน้าหลักโหลดข้อมูลก่อน ไม่แย่งเน็ตกัน
+  const loggedIn = !!auth;
+  useEffect(() => {
+    if (!loggedIn) return;
+    const t = setTimeout(preloadPages, 4000);
+    return () => clearTimeout(t);
+  }, [loggedIn]);
   useEffect(() => {
     const onPop = () => {
       if (skipPopRef.current) { skipPopRef.current = false; return; }
@@ -336,7 +348,7 @@ export default function AppRoot() {
   };
 
   // early-return หลัง hooks ทั้งหมด (Rules of Hooks) — prototype ?v2
-  if (showV2) return <DashboardV2Preview onExit={() => setShowV2(false)} />;
+  if (showV2) return <React.Suspense fallback={<PageLoading />}><DashboardV2Preview onExit={() => setShowV2(false)} /></React.Suspense>;
 
   let content;
   if (!auth) {
@@ -451,8 +463,11 @@ export default function AppRoot() {
     const displayName = (auth.name && auth.name.trim() && auth.name.trim() !== '-') ? auth.name : auth.username;
     content = (
       <AppShell page={page} onNavigate={setPage} onFormAction={runFormAction} onOpenDrug={openDrug} onOpenCompany={openCompanyPolicy} onOpenBill={openBillSearch} onOpenView={openView} onRefresh={refreshPage} displayName={displayName} role={auth.role} permissions={auth.permissions} auth={auth} onLogout={logout} badges={{ return: pendingReturns, requisition: pendingRequisitions }}>
-        {content}
-        {viewTarget && <OnMount key={`view:${subKey}`} run={() => setViewTarget(null)} />}
+        {/* OnMount อยู่ใน Suspense เดียวกับหน้า — ล้าง viewTarget หลังหน้าโหลดเสร็จเท่านั้น ไม่งั้น initialView หาย */}
+        <React.Suspense fallback={<PageLoading />}>
+          {content}
+          {viewTarget && <OnMount key={`view:${subKey}`} run={() => setViewTarget(null)} />}
+        </React.Suspense>
       </AppShell>
     );
   }
@@ -1077,6 +1092,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null, initialPa
     />
   );
   const flowChart = (
+    <React.Suspense fallback={<div className="min-h-[420px] sm:min-h-[360px]" />}>
     <MonthlyFlowChart
       charts={charts}
       months={chartMonths}
@@ -1087,6 +1103,7 @@ function Dashboard({ auth, onNavigate, onOpenDrug, initialView = null, initialPa
       onOpenDispense={() => onNavigate('dispense')}
       onOpenReceive={() => onNavigate('receive')}
     />
+    </React.Suspense>
   );
 
   return (

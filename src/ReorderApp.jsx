@@ -13,11 +13,10 @@ import DrugUsageReport from './DrugUsageReport';
 import BackButton from './BackButton';
 import UploadSuccessModal from './UploadSuccessModal';
 import Toast from './Toast';
-import { supabase } from './lib/supabase';
 import {
   fetchInventory, fetchDrugReorderConfig, upsertDrugReorderConfig,
   bulkUpsertDrugReorderConfig, fetchMonthlyDispenseUsage, logReorderAction,
-  fetchLatestReceiptInfo, parseUnitFactor, fetchPurchaseRequests,
+  fetchLatestReceiptInfo, parseUnitFactor, fetchPurchaseRequests, fetchDispenseFacets,
 } from './lib/db';
 import { requestState, pendingRequestFor, todayIso as prTodayIso, fmtReportNum } from './lib/purchaseReportSheet';
 import { exportToExcel } from './lib/exportExcel';
@@ -381,16 +380,7 @@ export default function ReorderApp({ onRefresh, auth = {}, initialTab = 'search'
   const [drugNames, setDrugNames] = useState([]);
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.from('dispense_logs').select('drug_name, drug_type').then(({ data }) => {
-      if (!data) return;
-      const typeMap = {};
-      data.forEach(d => {
-        if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type;
-      });
-      const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
-      setDrugNames(names.map(name => ({ name, type: typeMap[name] || '' })));
-    });
+    fetchDispenseFacets().then(f => setDrugNames(f.drugNames));
   }, []);
 
   // ── Data ──

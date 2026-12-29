@@ -67,6 +67,7 @@
     "test:reqhistory": "node src/lib/reqHistoryView.test.js",
     "test:reqpickup": "node src/lib/reqPickup.test.js",
     "test:deadstock": "node src/lib/deadStock.test.js",
+    "test:supplierlookup": "node src/lib/supplierLookup.test.js",
     "test:dmsic": "node src/lib/dmsicReport.test.js",
     "test:dispensecheck": "node src/lib/dispenseCheck.test.js",
     "test:alreadygot": "node src/lib/alreadyGot.test.js",

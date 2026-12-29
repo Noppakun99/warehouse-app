@@ -12,6 +12,7 @@ Single-page React ไม่มี React Router — `navStack` ใน `AppRoot.js
 - Auth = username + SHA-256 ใน `app_users` · 3 role `requester`/`staff`/`admin` ([docs/auth.md](docs/auth.md))
 - Navigation shell → [navigation-shell.md](docs/architecture/navigation-shell.md) (Read ก่อนแก้ `AppShell`/`navConfig`/แถบล่าง/`clickMenu`) · Sub-apps + ฟอร์มพิมพ์ → [sub-apps.md](docs/architecture/sub-apps.md) (Grep ชื่อไฟล์) · Pure modules + Key shared functions → [modules-and-functions.md](docs/architecture/modules-and-functions.md) (อ่านก่อนแก้ `src/lib/` · `db.js`) · Schema → [docs/schema.md](docs/schema.md)
 - Data layer: ทุก query ผ่าน `src/lib/db.js` · module ที่ test ด้วย node ห้าม import `supabase`
+- **หน้าใหม่ใน `AppRoot` = `lazyPage(() => import('./X'))`** ห้าม import ตรง (ก้อนแรกโต) · `xlsx` ใช้ `await import('xlsx')` · `recharts` ห้าม import ในไฟล์ที่ก้อนแรกใช้ · `OnMount` ล้าง `viewTarget` ต้องอยู่ใน Suspense เดียวกับหน้า → modules-and-functions §โหลดเร็ว
 - **Reusable** (อ่านตัวเต็มก่อนทำแจ้งผล/ยืนยัน/ตัวกรองมือถือ): ผลการกด = `Toast.jsx` ห้ามแถบแจ้งผลในหน้า · ยืนยัน/กรอกเหตุผล = `ConfirmModal.jsx` (`window.confirm/prompt/alert` ต้องเป็น 0) · ตัวกรองมือถือ = `FilterSheet.jsx` render ชุดเดียวด้วย `isMobile` ห้ามสองชุดซ่อน CSS
 - Dead code ที่รู้ตัวแล้ว (ไม่ลบ): `lineChatImport.js` · `returnForm.js` · ฟอร์มถอดจากเมนู 01/12/2569
 - AP Workflow stages (`ap_stage` · 11 action) + Picking 4 action → ตัวเต็ม + [docs/features/ap-workflow.md](docs/features/ap-workflow.md)

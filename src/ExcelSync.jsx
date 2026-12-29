@@ -14,7 +14,6 @@
 // เบราว์เซอร์อื่น/มือถือ = เลือกไฟล์ทุกครั้ง (ใช้ได้เหมือนกัน แค่ไม่รู้เองว่าไฟล์เปลี่ยน)
 // ============================================================
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import * as XLSX from 'xlsx';
 import {
   FileSpreadsheet, X, Upload, RefreshCcw, AlertTriangle, CheckCircle2, ShieldAlert,
   ChevronDown, ChevronUp, Link2, Loader2, Clock,
@@ -215,6 +214,7 @@ function ExcelSyncModal({ auth, linked, onClose, onDone }) {
     setStep('reading');
     try {
       await new Promise(r => setTimeout(r, 30)); // ให้ spinner วาดก่อน — อ่านไฟล์บล็อก main thread ~3 วิ/ไฟล์
+      const XLSX = await import('xlsx');
       let receivePlan = null;
       if (got.receive) {
         const grids = readReceiveWorkbookGrids(XLSX, new Uint8Array(await got.receive.arrayBuffer()));
