@@ -333,8 +333,8 @@ test.describe('ติดตั้งเป็นแอป (PWA) + บัตร�
     await cards.first().click();
     const del = page.getByRole('button', { name: 'ลบ', exact: true });
     test.skip(!(await del.isVisible().catch(() => false)), 'บัญชีนี้ไม่ใช่ admin');
-    page.once('dialog', d => d.accept());
     await del.click();
+    await page.getByRole('button', { name: 'ลบรายการ', exact: true }).click();   // ConfirmModal แทน window.confirm
     await expect(cards).toHaveCount(before - 1);
     expect(writes.filter(w => w.includes('/dispense_logs')), 'ลบครั้งเดียว').toHaveLength(1);
   });

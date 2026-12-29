@@ -50,10 +50,12 @@ for (const file of walk(SRC)) {
   const src = readFileSync(file, 'utf8')
   const lines = src.split('\n')
   const ints = interpolations(src)
+  // ตัวแปรที่ประกาศด้วย unitLabel(...) แล้วเอาไปแสดงทั้งชื่อ (const unitText = unitLabel(form.drug_unit) || 'หน่วย') = ผ่านแล้ว
+  const safeVars = new Set([...src.matchAll(/\bconst\s+([\w$]+)\s*=\s*unitLabel\([^()]*\)\s*(?:\|\|\s*'[^']*')?\s*;?\s*$/gm)].map(m => m[1]))
   for (let k = 0; k < ints.length; k++) {
     const it = ints[k]
     const e = it.expr.trim()
-    if (!UNIT_EXPR.test(e) || SAFE_WRAP.test(e)) continue
+    if (!UNIT_EXPR.test(e) || SAFE_WRAP.test(e) || safeVars.has(e)) continue
     if (/parseUnitFactor\([^)]*\)\.base\s*$/.test(e) || /^field\(/.test(e)) continue             // หน่วยย่อยที่ถอดเลขแล้ว · ช่องฟอร์ม
     if (/=>|\bfunction\b|\breturn\b|\bconst\b|\blet\b|\bif\s*\(/.test(e)) continue          // block โค้ด ไม่ใช่ค่าที่แสดง
     if (/^\s*[\w$.?]+\s*(===|!==|==|!=|>|<)/.test(e) || /\?\s*['"`<(]/.test(e) && !/\|\|/.test(e) && !/unit\s*$/i.test(e)) continue
