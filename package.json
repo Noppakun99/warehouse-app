@@ -78,6 +78,7 @@
     "test:headreports": "node src/lib/headReports.test.js",
     "test:regulardrugs": "node src/lib/regularDrugs.test.js",
     "test:swapview": "node src/lib/swapReturnView.test.js",
+    "test:drugalbum": "node src/lib/drugAlbum.test.js",
     "test:qtyunit": "node scripts/check-qty-unit.mjs"
   },
   "dependencies": {

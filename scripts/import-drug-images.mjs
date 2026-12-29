@@ -8,6 +8,7 @@ import os from 'os'
 import crypto from 'crypto'
 import XLSX from 'xlsx'
 import { loadEnv, log, die, parseArgs } from './_shared.mjs'
+import { parseAngle } from '../src/lib/drugAlbum.js'
 
 loadEnv()
 const args = parseArgs()
@@ -27,11 +28,13 @@ const items = rows.map(r => {
   if (!code || !r['ยี่ห้อในรูป'] || !fs.existsSync(file)) die(`แถวไม่ครบ/ไม่พบไฟล์: ${r['ไฟล์รูป']}`)
   const body = fs.readFileSync(file)
   if (body[0] !== 0xff || body[1] !== 0xd8) die(`ไม่ใช่ไฟล์ JPG: ${r['ไฟล์รูป']}`)
+  const angle = parseAngle(r['มุมรูป'])
+  if (angle === undefined) die(`มุมรูปไม่รู้จัก "${r['มุมรูป']}" (ใช้ หน้ากล่อง · แผง/เม็ดยา · ด้านข้าง): ${r['ไฟล์รูป']}`)
   perCode[code] = (perCode[code] ?? -1) + 1
   return {
     body,
     row: {
-      drug_code: code, brand: r['ยี่ห้อในรูป'], company: r['บริษัท'] || null, sort: perCode[code],
+      drug_code: code, brand: r['ยี่ห้อในรูป'], company: r['บริษัท'] || null, sort: perCode[code], angle,
       path: `${code}/${crypto.createHash('sha256').update(body).digest('hex').slice(0, 16)}.jpg`,
       // ช่องวันที่ขึ้นต้นด้วยข้อความ (เช่น "คลังถ่ายเอง 22/12/2569") = รูปไม่ได้มาจาก LINE OA ใช้ข้อความนั้นเป็นที่มา
       source: /^\d/.test(r['วันที่บริษัทส่งใน LINE OA']) ? `LINE OA ${r['วันที่บริษัทส่งใน LINE OA']}` : r['วันที่บริษัทส่งใน LINE OA'],
@@ -57,7 +60,7 @@ if (old.error) die(old.error.message)
 const fresh = items.filter(i => !old.data.some(o => o.path.split('/').pop() === i.row.path.split('/').pop()))
 
 log(`ทะเบียน ${reg.length} รูป · ข้าม "ยังไม่ใช้" ${reg.length - rows.length} · มีในระบบแล้ว ${items.length - fresh.length} · ใหม่ ${fresh.length}`)
-fresh.forEach(i => log(`  + ${i.row.drug_code} ${i.row.brand} (${(i.body.length / 1024).toFixed(0)} KB)`))
+fresh.forEach(i => log(`  + ${i.row.drug_code} ${i.row.brand}${i.row.angle ? ` [${i.row.angle}]` : ''} (${(i.body.length / 1024).toFixed(0)} KB)`))
 if (!args.commit) { log('ดูก่อนเท่านั้น — เติม --commit เพื่อเขียนจริง'); process.exit(0) }
 if (!fresh.length) process.exit(0)
 

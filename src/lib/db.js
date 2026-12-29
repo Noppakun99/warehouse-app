@@ -2136,7 +2136,7 @@ export async function fetchDrugImagesForCodes(codes = []) {
   if (!supabase || !list.length) return {}
   const out = Object.fromEntries(list.map(c => [c, []]))
   for (let i = 0; i < list.length; i += 200) {
-    const { data, error } = await supabase.from('drug_image').select('id, drug_code, brand, company, path, source')
+    const { data, error } = await supabase.from('drug_image').select('id, drug_code, brand, company, path, source, angle')
       .in('drug_code', list.slice(i, i + 200)).order('sort').order('id')
     if (error) throw error
     for (const r of data || []) {
@@ -3574,7 +3574,7 @@ export async function fetchDrugProfile(drugCode) {
     supabase.from('purchase_request').select('code, notified_on, status, reason, note').eq('code', code)
       .then(({ data, error }) => (error ? [] : data || [])),
     // รูปยา — โหลดล้ม = ไม่มีรูป บัตรยายังเปิดได้
-    supabase.from('drug_image').select('id, brand, company, path, source').eq('drug_code', code).order('sort').order('id')
+    supabase.from('drug_image').select('id, brand, company, path, source, angle').eq('drug_code', code).order('sort').order('id')
       .then(({ data, error }) => (error ? [] : data || [])),
   ])
   if (!rows.length) return null
