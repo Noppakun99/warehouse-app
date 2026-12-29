@@ -53,6 +53,7 @@ const FORMS = {
   //   ไม่ใส่ยาตัดออกจากบัญชี — ใบนี้มีแต่ตัวที่หน่วยงานเบิกบ่อย
   drug: {
     title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา',
+    revision: '29/12/2569', // Tetracaine 15ml → 1ml (หัวหน้าเปลี่ยนขนาด 26/11/2569) — ใบอื่นไม่เปลี่ยน จึงไม่ขยับ REVISION รวม
     rowH: 20,
     blank: 5,
     items: [
@@ -64,7 +65,7 @@ const FORMS = {
       ['1630054', 'Povidone-iodinegargle', '30ml', 'Apply'],
       ['1510302', 'Povidone-iodineoint 50gm', '50gm', 'Apply'],
       ['1440314', 'SilverSulfadiazine 500gm', 'bott', 'Apply'],
-      ['1000296', 'Tetracaine 0.5% ,eyedrop ,15ml', 'ขวด', 'Apply'],
+      ['1690107', 'Tetracaine 0.5% ,eyedrop ,1ml', 'หลอด', 'Apply'],
       ['1670031', 'BudesonidenebuliserPulmicort 2ml/unit', '20neb', 'Inhaler'],
       ['1460508', 'Ipratropium/Fenoteral Forte sol teva er ,berodualER', '21neb', 'Inhaler'],
       ['1690070', 'SalbutamolSulfate 0.5%w/v(5mg/ml) ,20ml', 'ขวด', 'Inhaler'],
@@ -223,7 +224,7 @@ ${withPrintButton ? `<button id="btnPrint" type="button" style="position:fixed;t
 </table>
 </div>
 
-<div class="foot"><span>ใบนี้ไม่ใช่ฉบับล่าสุด? ขอฉบับใหม่ได้ที่คลังยา</span><span>${f.title} · ฉบับปรับปรุง ${REVISION} · ${f.items.length} รายการ</span></div>
+<div class="foot"><span>ใบนี้ไม่ใช่ฉบับล่าสุด? ขอฉบับใหม่ได้ที่คลังยา</span><span>${f.title} · ฉบับปรับปรุง ${f.revision || REVISION} · ${f.items.length} รายการ</span></div>
 ${withPrintButton ? `<script>document.getElementById('btnPrint').addEventListener('click', function(){ window.print(); });</script>` : ''}
 </body></html>`;
 }
