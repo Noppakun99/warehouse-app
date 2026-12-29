@@ -1,7 +1,7 @@
 # เช็คครบ — งานเอกสารคลังที่ทำค้างไว้ครบหรือยัง (อ่านอย่างเดียว ไม่เขียนไฟล์ใด)
 # ใช้: python scripts/check-complete.py          (ย่อ: ตัดบรรทัด >160 ตัวอักษร · ข้อที่ผ่านหมดรวมบรรทัดเดียว · นัดที่ยังไม่ถึงกำหนดรวมบรรทัดเดียว)
 #      python scripts/check-complete.py --full   (เต็มแบบเดิม — ใช้ตอนจะลงมือแก้เรื่องที่ถูกตัด เช่น นัดเตือน)
-# ตรวจ 17 ข้อ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
+# ตรวจ: โฟลเดอร์พักว่าง · รูปใบเบิกมี PDF คู่ · PDF อยู่ในทะเบียนพิมพ์ (+ ที่ยังไม่พิมพ์)
 #            · รูปบิลมีแถวดัชนี / แถวดัชนีมีไฟล์จริง · รูปตรวจรับรอถ่ายซ้ำ · แถวรับยามีแถว Master · บิลซื้อยังไม่ส่งจัดซื้อ
 #            · รายการตรวจรับที่มีรูปอยู่ในเอกสารสรุปตรวจรับ (ตร.) + ผู้ตรวจรับเซ็นภายใน 7 วัน
 #            · บิลซื้อลง "ยามาส่ง" ในระบบติดตามการสั่งซื้อของจัดซื้อแล้ว (อ่านระบบผ่านเน็ต — scripts/po_match.py)
@@ -16,6 +16,7 @@
 #            · ใบที่ลงชีท+พิมพ์แล้วแต่ในแอปยังไม่ติ๊กจัด/จ่าย → ถาม user (online-req.mjs --undispensed)
 #            · ใบเบิกในแอปห้องยา 1/G ที่จ่ายแล้วมีใบประเมินความพึงพอใจ (online-req.mjs --dispensed)
 #            · น้ำเกลือ IPD/ER: วันทำการสุดท้ายของสัปดาห์ยังไม่เบิก = คลังจัดแทน (saline-weekly.mjs)
+#            · หน่วย/ราคา/ยอดแถวรับยา ตรง Master + รับเข้า (recv_carry_check.py) · loop ปรับปรุงงานไม่แย่ลง (rsi-status.py --bad)
 import csv, datetime, glob, os, re, sys, warnings
 from collections import defaultdict
 
@@ -118,6 +119,8 @@ def finish_json(p):
 
 SHEET_JOB = start_json(['node', os.path.join(SCRIPTS, 'online-req.mjs'), '--check-sheet', '--json'])
 SUPPLIER_JOB = start_json([sys.executable, '-B', os.path.join(SCRIPTS, '..', '.claude', 'skills', 'dispense-entry', 'scripts', 'supplier_change_draft.py'), '--json'])
+
+RSI_JOB = start_json([sys.executable, '-B', os.path.join(SCRIPTS, 'rsi-status.py'), '--bad'])
 
 
 def head(title):
@@ -305,6 +308,16 @@ lost = [x for x in cur if (x['code'], x['lot'], x['bill']) not in master]
 for x in lost:
     bad(f'รับยา!{x["row"]} {x["code"]} {x["name"]} lot {x["lot"]} บิล {x["bill"]} ({x["status"]}) — ไม่มีแถว Master')
 ok(f'{len(cur) - len(lost)}/{len(cur)} แถวมีคู่ใน Master')
+
+# ด่านกันซ้ำ (_บันทึกผิดพลาด.csv 4 ครั้ง): หน่วย/ราคาติดมาจากแถวก่อนตอนลงบิล — ครอบแถวที่ลงมือด้วย
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import recv_carry_check
+head(f'หน่วย/ราคา แถวรับยา (วันรับตั้งแต่ {be(recv_carry_check.SINCE)}) ↔ Master ↔ รับเข้า')
+_n, _carry = recv_carry_check.scan(recv_raw, *(list(ws[s].iter_rows(min_row=2, max_col=18, values_only=True)) for s in ('Master', 'รับเข้า')))
+for _, _m in _carry:
+    bad(f'{_m} — เปิดรูปบิลดูค่าจริง แล้วแก้ให้ตรงทั้ง 3 ชีท')
+if not _carry:
+    ok(f'{_n} แถว หน่วย ราคา ยอด ตรงกัน')
 
 # 6a) ยาใหม่ใน Master ต้องมีแถวในชีทวิเคราะห์สั่งซื้อ (user สั่ง 24/11/2569 — Levetiracetam inj รับ 09/11 ไม่อยู่ในชีท
 #     สคริปต์แจ้งซื้อหยิบไม่ได้ / Safety Stock ใน Master = 0) · เพิ่มด้วย /manage-drug-sync (Flow B) ผ่าน /excel-com แล้ว import:reorder
@@ -862,5 +875,21 @@ for _p, _h in _ctrl.items():
     bad(f'{_p} {len(_h)} จุด เช่น บรรทัด {_h[0][0]}: {_h[0][1]} — แก้ค่าจากต้นฉบับ (ชีท รับยา H / path จริง) · รายละเอียด: python scripts/csv_ctrl_check.py')
 if not _ctrl:
     ok(f'ทะเบียน {len(_regs)} ไฟล์ไม่มีอักขระเพี้ยน')
+
+# loop ปรับปรุงงาน (9arm RSI) — เตือนเฉพาะตัวที่คะแนนแย่กว่าครั้งดีสุด หรืออ่านคะแนนไม่ได้ (user สั่ง 29/12/2569)
+head('loop ปรับปรุงงาน (Desktop\\ยอดคงคลัง\\RSI) ไม่แย่ลง')
+try:
+    _rsi = [l for l in RSI_JOB.communicate(timeout=60)[0].splitlines() if l.strip()]
+    _rc = RSI_JOB.returncode
+except Exception as e:  # เปิดโปรเซสไม่ได้ / หมดเวลา
+    _rsi, _rc = [], repr(e)
+for _l in _rsi:
+    bad(_l.removeprefix('✗ '))
+if _rsi:
+    print('  … ดูทุก loop + ที่ลองแล้วไม่ได้ผล: python -B scripts/rsi-status.py')
+elif _rc:
+    bad(f'rsi-status.py รันไม่สำเร็จ ({_rc}) — รันเองดู error')
+else:
+    ok('ไม่มี loop ไหนแย่ลง')
 
 print(f'\n{"ครบทุกข้อ" if problems == 0 else f"ไม่ครบ {problems} จุด"}')
