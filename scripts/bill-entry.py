@@ -180,7 +180,9 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
         r = master.get(i)
         if r and r[5] not in (None, ''):
             by_code.setdefault(k(r[5]), []).append(i)
-    recv_keys = {(k(r[7]), k(r[5])) for r in recv.values()}
+    # lot "-" (เวชภัณฑ์ไม่มี lot) ต้องดูรหัสด้วย — บิลเดียวมีได้หลายรายการ (PSH0008369 ขวด + ถุงซิบ 28/12/2569)
+    recv_key = lambda bill, lot, code: (bill, lot, code if lot == '-' else '')
+    recv_keys = {recv_key(k(r[7]), k(r[5]), k(r[1])) for r in recv.values()}
     supplied = {(k(r[1]), k(r[17])) for r in recv.values()}
     master_keys = {(k(r[5]), k(r[10]), k(r[17])) for i, r in master.items() if i <= master_last and r}
     po_set = {po_key(r.get('เลขที่PO', '')) for r in po_rows}
@@ -272,11 +274,11 @@ def build(inp, recv_day, recv, recv_last, names, master, master_last, inrows, re
                 stop(f'{code} {name}: ไม่เคยมีแถว {co} + รหัสนี้ในชีท รับยา — ตรวจบริษัทก่อน ทำมือ')
             if x.get('unit') and str(x['unit']).strip() != unit:
                 stop(f'{code} {name}: หน่วยบนบิล {x["unit"]} ≠ Master {unit} — ขนาดบรรจุเปลี่ยน ทำมือ')
-            if (bill, lot) in recv_keys or (bill, lot) in seen:
+            if recv_key(bill, lot, code) in recv_keys or recv_key(bill, lot, code) in seen:
                 stop(f'{code}: บิล {bill} lot {lot} มีในชีท รับยา แล้ว / ซ้ำใน input')
             if (code, lot, bill) in master_keys:
                 stop(f'{code}: Master มี lot {lot} บิล {bill} แล้ว')
-            seen.add((bill, lot))
+            seen.add(recv_key(bill, lot, code))
             exp = '-' if str(x['exp']).strip() == '-' else parse_day(x['exp'])   # "-" = เวชภัณฑ์ไม่มีวันหมดอายุ (ถุงซิป · ตลับ) ชีทเก็บเป็นข้อความ
             qty, price, total = float(x['qty']), float(x['price']), float(x['total'])
             if qty <= 0 or price < 0:
