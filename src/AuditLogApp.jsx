@@ -226,6 +226,8 @@ const ACTION_LABELS = {
   record_pickup_requisition:    { label: 'บันทึกผู้มารับยา',         color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   assign_pickup_requisition:    { label: 'ให้รับยาแทน',              color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
   confirm_pickup_requisition:   { label: 'รับยาแทนแล้ว',             color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
+  sign_requisition:             { label: 'เซ็นใบเบิกบนจอ',          color: 'bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'     },
+  void_signature:               { label: 'ยกเลิกลายเซ็นใบเบิก',     color: 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'        },
   delete_dispense:              { label: 'ลบรายการจ่ายยา',           color: 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'        },
   update_dispense:              { label: 'แก้ไขรายการจ่ายยา',        color: 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'    },
   delete_receive:               { label: 'ลบรายการรับยา',            color: 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'        },
@@ -657,7 +659,7 @@ export default function AuditLogApp({ onRefresh, auth, onGoBack, canGoBack, init
 
   // dropdown กรอง action — จัดกลุ่มตาม workflow, label มาจาก ACTION_LABELS (single source ไม่ duplicate)
   const ACTION_GROUPS = [
-    { label: 'ใบเบิกยา',   keys: ['submit_requisition', 'requisition_conflict_withdrawn', 'requester_edit_requisition', 'requester_delete_requisition', 'update_requisition', 'delete_requisition', 'sheet_enter_requisition', 'picking_requisition', 'verify_requisition', 'dispense_requisition', 'received_requisition', 'record_pickup_requisition', 'assign_pickup_requisition', 'confirm_pickup_requisition', 'clear_req_cart'] },
+    { label: 'ใบเบิกยา',   keys: ['submit_requisition', 'requisition_conflict_withdrawn', 'requester_edit_requisition', 'requester_delete_requisition', 'update_requisition', 'delete_requisition', 'sheet_enter_requisition', 'picking_requisition', 'verify_requisition', 'dispense_requisition', 'received_requisition', 'record_pickup_requisition', 'assign_pickup_requisition', 'confirm_pickup_requisition', 'sign_requisition', 'void_signature', 'clear_req_cart'] },
     { label: 'รับยา',      keys: ['import_receive', 'scan_invoice', 'map_drug_alias', 'update_receive', 'delete_receive'] },
     { label: 'จ่ายยา',     keys: ['import_dispense', 'update_dispense', 'delete_dispense'] },
     { label: 'คืนยา',      keys: ['insert_return', 'confirm_return', 'update_return', 'delete_return', 'flag_swap_return', 'swap_return_action', 'seed_swap_policy'] },

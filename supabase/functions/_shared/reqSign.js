@@ -1,0 +1,97 @@
+// ลายเซ็นบนจอในใบเบิก — กติกาที่ใช้ร่วมกันทั้ง Edge Function (requisition-sign) และหน้าแอป
+// pure module → npm run test:reqsign · แบบ: docs/plan-2569-12-29-รูปแก้ไขแอพ.md §ผลรอบ 3–4 · หลักฐาน: docs/reference-esignature-law.md
+
+// purpose = ข้อความวัตถุประสงค์ที่คนเซ็นเห็นก่อนเซ็น และเก็บไว้กับลายเซ็น (ขมธอ. 23-2563 ข้อ 4.2.2)
+export const SIGN_STEPS = {
+  1: { role: 'ผู้เขียนคำขอ', purpose: 'ข้าพเจ้าขอเบิกตามรายการและจำนวนในใบนี้' },
+  2: { role: 'ผู้เบิก', purpose: 'ข้าพเจ้าเห็นชอบให้เบิกตามรายการและจำนวนในใบนี้' },
+  3: { role: 'ผู้จ่ายยาและลงทะเบียน', purpose: 'ข้าพเจ้าจ่ายยาและลงทะเบียนตามรายการและจำนวนในใบนี้' },
+  4: { role: 'ผู้รับยา', purpose: 'ข้าพเจ้าได้รับยาตามรายการและจำนวนในใบนี้' },
+  5: { role: 'ผู้อนุมัติเบิกจ่าย', purpose: 'ข้าพเจ้าอนุมัติและรับทราบการเบิกจ่ายตามใบนี้' },
+}
+
+// ช่องของหน่วยงานผู้เบิก ต้องเป็นหน่วยที่คนนั้นดูแล · ③ ⑤ เป็นของคลัง เซ็นได้ทุกหน่วย
+const DEPT_STEPS = [1, 2, 4]
+const STATUS_FOR = {
+  3: ['approved', 'partial', 'picking', 'ready', 'dispensed', 'received'],
+  4: ['dispensed', 'received'],
+  5: ['dispensed', 'received'],
+}
+
+// 'ห้องยา G' กับ 'ห้องยาG' คือหน่วยเดียวกัน
+export const deptKey = (d) => String(d ?? '').replace(/\s+/g, '')
+
+// จำนวนที่ลายเซ็นช่องนั้นรับรอง: ① ② = ที่ขอ · ③ ④ ⑤ = ที่จัดจริง (picked ต่างจาก approved ได้ — พบ 21 รายการ 29/12/2569)
+// ใช้ชุดเดียวกันทุกช่องไม่ได้ เพราะคลังปรับจำนวนตามปกติแล้วลายเซ็น ① จะเสียทุกใบ
+export function signedQty(item, step) {
+  const v = step <= 2 ? item.requested_qty : (item.picked_qty ?? item.approved_qty ?? item.requested_qty)
+  return Number(v) || 0
+}
+
+export function signSnapshot(items, step) {
+  return (items || [])
+    .map(i => ({ code: String(i.drug_code ?? '').trim(), name: String(i.drug_name ?? '').trim(), unit: String(i.drug_unit ?? '').trim(), qty: signedQty(i, step) }))
+    .map(r => [JSON.stringify([r.code, r.name, r.unit, r.qty]), r])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, r]) => r)
+}
+
+export async function snapshotHash(snapshot) {
+  const text = JSON.stringify(snapshot.map(r => [r.code, r.name, r.unit, r.qty]))
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+// ส่วนที่ขึ้นกับสถานะใบอย่างเดียว — หน้าแอปใช้บอกว่าช่องไหนยังไม่ถึงเวลาเซ็นก่อนใส่รหัสผ่าน
+export function stepStatusReason(step, req) {
+  if (req?.status === 'rejected') return 'ใบนี้ไม่อนุมัติ เซ็นไม่ได้'
+  if (STATUS_FOR[step] && !STATUS_FOR[step].includes(req?.status)) {
+    return step === 3 ? 'ช่องนี้เซ็นได้หลังคลังอนุมัติใบแล้ว' : 'ช่องนี้เซ็นได้หลังคลังจ่ายยาแล้ว'
+  }
+  return null
+}
+
+// null = เซ็นได้ · ข้อความ = เหตุผลที่เซ็นไม่ได้
+// external = ช่อง ④ ที่ผู้รับไม่มีบัญชี: เจ้าหน้าที่คลังที่ล็อกอินเป็นพยาน จึงไม่ดูช่อง/หน่วยของพยาน
+export function signBlockReason({ step, person, user, req, external = false }) {
+  const def = SIGN_STEPS[step]
+  if (!def) return 'ไม่รู้จักช่องเซ็นนี้'
+  const early = stepStatusReason(step, req)
+  if (early) return early
+  if (external) {
+    if (step !== 4) return 'เซ็นแทนผู้ไม่มีบัญชีได้เฉพาะช่องผู้รับยา'
+    return ['staff', 'admin'].includes(user?.role) ? null : 'ต้องให้เจ้าหน้าที่คลังยาเป็นผู้ยืนยันแทน'
+  }
+  if (!person?.is_active) return 'บัญชีนี้ยังไม่ได้ลงชื่อ-สกุลและตำแหน่งสำหรับเซ็น แจ้งคลังยาให้เพิ่มก่อน'
+  if (!(person.steps || []).includes(step)) return `บัญชีนี้ไม่ได้รับสิทธิ์เซ็นช่อง${def.role}`
+  if (DEPT_STEPS.includes(step) && !(person.departments || []).map(deptKey).includes(deptKey(req?.department))) {
+    return `บัญชีนี้ไม่ได้เซ็นให้${req?.department || 'หน่วยงานนี้'}`
+  }
+  return null
+}
+
+// ใครดูภาพลายเซ็นได้: คลัง · คนในหน่วยของใบ · ผู้เซ็นที่ดูแลหน่วยนั้น หรือมีช่องของคลัง (③ ⑤)
+export function canViewSignatures({ user, person, req }) {
+  if (['staff', 'admin'].includes(user?.role)) return true
+  const mine = [user?.department, ...(person?.is_active ? person.departments || [] : [])].map(deptKey).filter(Boolean)
+  if (mine.includes(deptKey(req?.department))) return true
+  return !!person?.is_active && (person.steps || []).some(s => !DEPT_STEPS.includes(s))
+}
+
+// ยกเลิกได้เฉพาะเจ้าของลายเซ็น พยาน หรือ admin
+export const canVoidSignature = (user, sig) =>
+  !!user?.id && (user.role === 'admin' || [sig?.user_id, sig?.witness_user_id].includes(user.id))
+
+// วันที่เซ็นตามเวลาไทย → [วัน, เดือน, ปี พ.ศ. 2 หลัก] สำหรับช่อง ว/ด/ป บนใบ
+export function signDateParts(iso) {
+  const [y, m, d] = new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10).split('-')
+  return [String(+d), String(+m), String((+y + 543) % 100).padStart(2, '0')]
+}
+
+// ชื่อเดียวกันแม้เว้นวรรคต่างกัน — ชื่อบนใบพิมพ์ไว้ล่วงหน้า ต้องรู้ว่าคนเซ็นเป็นคนนั้นหรือคนแทน
+export const samePerson = (a, b) => deptKey(a) !== '' && deptKey(a) === deptKey(b)
+
+// ภาพลายเซ็นต้องเป็น PNG จริงและไม่ใหญ่เกิน (ลายเซ็นบนจอปกติ 5–20KB)
+export const MAX_SIGN_CHARS = 200_000
+export const isSignImage = (v) =>
+  typeof v === 'string' && v.length <= MAX_SIGN_CHARS && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(v)

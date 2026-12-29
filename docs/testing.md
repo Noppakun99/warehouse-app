@@ -111,6 +111,7 @@ npm run test:drugprofile   # Golden tests สำหรับ src/lib/drugProfile
 npm run test:locationmove  # Golden tests สำหรับ src/lib/locationMove.js — ใบแจ้งย้ายที่เก็บ: กอง code+lot+ที่เก็บ · MainLog · overlay · ย้ายต่อ/ย้ายกลับ · reconcile (30 assertions)
 npm run test:headreports  # Golden tests สำหรับ src/lib/headReports.js — หน้ารายงานส่งหัวหน้า: ยอดคงคลัง · หมดอายุ · สรุปเบิก · แจ้งซื้อรอของ · สรุปรับยาแยกซื้อ/สนับสนุน/บริจาค/อื่นๆ + รายเดือน · เดือนสำรองคลัง SR-MMS-0201 + แผนลดมูลค่า (79 assertions — รวมการ์ด 7 เสนอแจ้งซื้อ)
 npm run test:returnplan   # Golden tests สำหรับ src/lib/returnPlan.js — ยาต้องเปลี่ยนคืนบริษัท: คัด lot ใช้ไม่ทัน · เรทแปลงหน่วยย่อย · 4 กลุ่ม · ด่วน · lot ไม่มีบิล (41)
+npm run test:reqsign      # Golden tests ลายเซ็นบนจอในใบเบิก (45) — สิทธิ์รายช่อง · hash รายการ · ใครดูภาพ/ยกเลิกได้ · วันที่เวลาไทย · กรอบภาพลายเซ็น
 npm run test:regulardrugs # Golden tests สำหรับ src/lib/regularDrugs.js — ยาที่หน่วยงานเบิกประจำ + จำนวนแนะนำ + ถึงรอบเบิก · ไม่ได้เบิกนาน · หมวดยา · ใช้ทันกำหนดไหม (34 assertions)
 npm run test:swapview      # Golden tests สำหรับ src/lib/swapReturnView.js — popup ยาต้องเปลี่ยน/คืนบริษัท: กล่องนับวัน · ควรคืนไหม · กลุ่ม/ตัวกรอง · ข้อความคัดลอกส่งไลน์ · กระดาษพิมพ์ 9 คอลัมน์ (37 assertions)
 npm run test:linechat      # Golden tests สำหรับ src/lib/lineChatImport.js — ⚠️ ยังไม่มี consumer ในแอป (ดู Dead code ด้านล่าง)

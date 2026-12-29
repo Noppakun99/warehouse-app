@@ -29,6 +29,8 @@ const NOTIF_LABELS = {
   record_pickup_requisition:    { label: 'บันทึกผู้มารับยา',     color: 'text-teal-600',   dot: 'bg-teal-400'  },
   assign_pickup_requisition:    { label: 'ให้รับยาแทน',          color: 'text-teal-600',   dot: 'bg-teal-400'  },
   confirm_pickup_requisition:   { label: 'รับยาแทนแล้ว',         color: 'text-teal-600',   dot: 'bg-teal-400'  },
+  sign_requisition:             { label: 'เซ็นใบเบิก',           color: 'text-teal-600',   dot: 'bg-teal-400'  },
+  void_signature:               { label: 'ยกเลิกลายเซ็น',        color: 'text-red-600',    dot: 'bg-red-400'   },
   // ── Receive / Dispense / Return ──
   insert_return:                { label: 'ส่งคำขอคืนยา',         color: 'text-blue-600',   dot: 'bg-blue-400'  },
   confirm_return:               { label: 'ยืนยันรับคืนยา',        color: 'text-emerald-600',dot: 'bg-emerald-400'},
@@ -135,6 +137,10 @@ function notifMessage(n, me = null) {
       const pk = `${d.pickup_name || who}${d.pickup_department && d.pickup_department !== d.req_department ? ` (${d.pickup_department})` : ''}`;
       return `${pk} รับยาของ ${d.req_department || 'หน่วยงาน'} แล้ว${reqRef ? ` · ${reqRef}` : ''} — รอยืนยันรับยา`;
     }
+    case 'sign_requisition':
+      return `${d.signer_name || who} เซ็นช่อง${d.step_label || ''}${reqRef ? ` · ${reqRef}` : ''}${d.witness ? ` (${d.witness} เป็นพยาน)` : ''}`;
+    case 'void_signature':
+      return `${who} ยกเลิกลายเซ็นช่อง${d.step_label || ''}ของ ${d.signer_name || '-'}${reqRef ? ` · ${reqRef}` : ''}${d.reason ? ` — ${d.reason}` : ''}`;
     case 'insert_return':
       return `${who} ส่งคำขอคืนยา "${d.drug_name || ''}" ${d.qty ? `${d.qty} หน่วย` : ''} · ${n.department} — รอเจ้าหน้าที่คลังดำเนินการ`;
     case 'confirm_return':

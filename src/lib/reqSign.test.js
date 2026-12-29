@@ -1,0 +1,72 @@
+// reqSign.test.js — Golden tests สำหรับ supabase/functions/_shared/reqSign.js · รัน: npm run test:reqsign
+import assert from 'node:assert/strict'
+import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson } from '../../supabase/functions/_shared/reqSign.js'
+import { strokeBox, hasSignature } from './signPad.js'
+
+let n = 0
+const eq = (a, b, msg) => { assert.deepEqual(a, b, msg); n++ }
+const ok = (v, msg) => { assert.ok(v, msg); n++ }
+const hash = (items, step) => snapshotHash(signSnapshot(items, step))
+
+const A = { drug_code: '1000158', drug_name: 'ยา ก', drug_unit: 'เม็ด', requested_qty: 100, approved_qty: 100, picked_qty: null }
+const B = { drug_code: '1000227', drug_name: 'ยา ข', drug_unit: 'เม็ด', requested_qty: 50, approved_qty: 50, picked_qty: 50 }
+
+eq(await hash([A, B], 1), await hash([B, A], 1), 'ลำดับแถวไม่มีผล')
+const cut = { ...B, approved_qty: 30, picked_qty: 30 }
+eq(await hash([A, B], 1), await hash([A, cut], 1), 'คลังจ่ายน้อยลง ลายเซ็นช่อง 1 ไม่เสีย')
+eq(await hash([A, B], 2), await hash([A, cut], 2), 'คลังจ่ายน้อยลง ลายเซ็นช่อง 2 ไม่เสีย')
+for (const s of [3, 4, 5]) ok(await hash([A, B], s) !== await hash([A, cut], s), `จำนวนจ่ายเปลี่ยน ช่อง ${s} ต้องเซ็นใหม่`)
+ok(await hash([A, B], 1) !== await hash([A, { ...B, requested_qty: 60 }], 1), 'ผู้เบิกแก้จำนวน ช่อง 1 ต้องเซ็นใหม่')
+ok(await hash([A, B], 1) !== await hash([A], 1), 'ลบรายการ ต้องเซ็นใหม่')
+eq(signSnapshot([{ ...B, picked_qty: 20 }], 4)[0].qty, 20, 'ใช้จำนวนที่จัดจริงก่อนจำนวนอนุมัติ')
+eq(signSnapshot([{ ...B, picked_qty: 0 }], 4)[0].qty, 0, 'จัดได้ 0 ต้องเป็น 0 ไม่ย้อนไปจำนวนอนุมัติ')
+eq(signSnapshot([A], 4)[0].qty, 100, 'ยังไม่จัด ใช้จำนวนอนุมัติ')
+
+const person = { is_active: true, steps: [4], departments: ['ห้องยา G', 'ห้องยา 1'] }
+const req = (department, status) => ({ department, status })
+eq(signBlockReason({ step: 4, person, req: req('ห้องยา G', 'dispensed') }), null, 'เซ็นให้หน่วยแรก')
+eq(signBlockReason({ step: 4, person, req: req('ห้องยา1', 'received') }), null, 'เซ็นให้หน่วยที่สอง (เว้นวรรคต่างกัน)')
+ok(signBlockReason({ step: 4, person, req: req('ER (ฉุกเฉิน)', 'dispensed') }), 'หน่วยอื่นไม่ได้')
+ok(signBlockReason({ step: 5, person, req: req('ห้องยา G', 'dispensed') }), 'ช่องที่ไม่มีสิทธิ์')
+ok(signBlockReason({ step: 4, person, req: req('ห้องยา G', 'approved') }), 'ยังไม่จ่าย เซ็นรับไม่ได้')
+ok(signBlockReason({ step: 4, person: { ...person, is_active: false }, req: req('ห้องยา G', 'dispensed') }), 'ปิดสิทธิ์แล้ว')
+ok(signBlockReason({ step: 4, person: null, req: req('ห้องยา G', 'dispensed') }), 'ไม่มีทะเบียนผู้เซ็น')
+ok(signBlockReason({ step: 9, person, req: req('ห้องยา G', 'dispensed') }), 'ช่องไม่มีจริง')
+const store = { is_active: true, steps: [3, 5], departments: [] }
+eq(signBlockReason({ step: 3, person: store, req: req('ER (ฉุกเฉิน)', 'picking') }), null, 'ช่องของคลังเซ็นได้ทุกหน่วย')
+ok(signBlockReason({ step: 3, person: store, req: req('ER (ฉุกเฉิน)', 'pending') }), 'ยังไม่อนุมัติ')
+ok(signBlockReason({ step: 3, person: store, req: req('ER (ฉุกเฉิน)', 'rejected') }), 'ใบไม่อนุมัติ')
+eq(signBlockReason({ step: 4, external: true, user: { role: 'staff' }, req: req('ศบส.4', 'dispensed') }), null, 'ผู้รับไม่มีบัญชี คลังเป็นพยาน')
+ok(signBlockReason({ step: 4, external: true, user: { role: 'requester' }, req: req('ศบส.4', 'dispensed') }), 'ผู้เบิกเป็นพยานไม่ได้')
+ok(signBlockReason({ step: 5, external: true, user: { role: 'admin' }, req: req('ศบส.4', 'dispensed') }), 'เซ็นแทนได้แค่ช่อง 4')
+eq(deptKey(' ห้องยา  G '), 'ห้องยาG', 'deptKey')
+
+const png = 'data:image/png;base64,iVBORw0KGgoAAAA='
+eq([isSignImage(png), isSignImage(png.replace('png', 'svg+xml')), isSignImage(png + '"><script>'), isSignImage(''), isSignImage(null), isSignImage(png.replace('=', 'A'.repeat(MAX_SIGN_CHARS)))],
+  [true, false, false, false, false, false], 'ภาพลายเซ็น')
+ok(stepStatusReason(5, req('ห้องยา G', 'pending')), 'ยังไม่จ่าย ช่อง 5 ยังไม่ถึงเวลา')
+eq(stepStatusReason(1, req('ห้องยา G', 'pending')), null, 'ช่อง 1 เซ็นได้ตั้งแต่ส่งใบ')
+
+const G = req('ห้องยา G', 'dispensed')
+const view = (user, p = null) => canViewSignatures({ user, person: p, req: G })
+ok(view({ role: 'staff' }), 'คลังดูภาพได้')
+ok(view({ role: 'requester', department: 'ห้องยาG' }), 'คนในหน่วยของใบดูได้')
+ok(!view({ role: 'requester', department: 'ER (ฉุกเฉิน)' }), 'หน่วยอื่นดูภาพไม่ได้')
+ok(!view({ role: 'requester', department: '' }), 'ไม่มีหน่วย ดูไม่ได้')
+ok(view({ role: 'requester', department: 'ห้องยา 1' }, person), 'ผู้เซ็นที่ดูแลสองหน่วยดูได้')
+ok(!view({ role: 'requester', department: 'ห้องยา 1' }, { ...person, is_active: false }), 'ผู้เซ็นที่ปิดแล้วดูไม่ได้')
+ok(canVoidSignature({ id: 'a', role: 'staff' }, { user_id: null, witness_user_id: 'a' }), 'พยานยกเลิกได้')
+ok(!canVoidSignature({ id: 'b', role: 'staff' }, { user_id: 'a', witness_user_id: null }), 'คนอื่นยกเลิกไม่ได้')
+ok(!canVoidSignature({ role: 'staff' }, {}), 'ไม่มี id ไม่ถือว่าเป็นเจ้าของ')
+
+eq(signDateParts('2026-12-29T03:45:00Z'), ['29', '12', '69'], 'วันที่เซ็น พ.ศ.')
+eq(signDateParts('2026-12-31T17:30:00Z'), ['1', '1', '70'], 'หลังเที่ยงคืนเวลาไทย = วันถัดไป')
+ok(samePerson('นางสาวก  ข', 'นางสาวก ข'), 'เว้นวรรคต่างกันคือคนเดียวกัน')
+ok(!samePerson('', ''), 'ชื่อว่างไม่ถือว่าเป็นคนเดียวกัน')
+
+ok(!hasSignature([[{ x: 5, y: 5 }]]), 'แตะจุดเดียวไม่ใช่ลายเซ็น')
+ok(hasSignature([[{ x: 0, y: 0 }, { x: 80, y: 30 }]]), 'ลากจริงนับเป็นลายเซ็น')
+const box = strokeBox([[{ x: 100, y: 50 }, { x: 300, y: 52 }]])
+ok(box.h === 44 && box.y + box.h / 2 === 51, 'ขีดเตี้ยได้กรอบขั้นต่ำและอยู่กลาง')
+
+console.log(`reqSign: ผ่าน ${n} ข้อ`)

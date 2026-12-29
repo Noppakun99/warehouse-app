@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ขั้นตอนยืนยันใบเบิกในแอป</title>
+<meta name="claude:search" content="ภาพขั้นตอนเซ็นใบเบิกยาบนจอในแอป 5 ขั้น ตั้งแต่ส่งใบ เห็นชอบ จ่ายยา รับยา ถึงอนุมัติ พร้อมตัวอย่างใบพิมพ์ที่มีลายเซ็นครบทุกช่อง เป็น mockup ชื่อและเลขใบเป็นตัวอย่าง">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&family=Sarabun:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b1220);--ink:light-dark(#0f172a,#f1f5f9);--mute:light-dark(#526077,#a3b1c6);--line:light-dark(#d5dde8,#2b3a52);--card:light-dark(#fff,#111c2f);--soft:light-dark(#eef4fb,#16233a);--blue:light-dark(#0b63c4,#7db8ff);--new:light-dark(#8a4b00,#fcd34d);--newbg:light-dark(#fff1d6,#3a2a0a);--ok:light-dark(#046c4e,#6ee7b7);--okbg:light-dark(#dcf7ea,#073527)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans Thai","Leelawadee UI",system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1240px;margin:auto;padding-inline:16px}
+.top{background:#0b63c4;color:#fff;padding-block:28px 32px}
+h1{margin:0 0 6px;font-size:clamp(28px,5vw,40px);line-height:1.2;font-weight:800;text-wrap:balance}
+.top p{margin:0;max-width:62ch;color:#dcebff}
+h2{font-size:24px;line-height:1.3;margin:40px 0 6px}
+.lead{margin:0 0 16px;color:var(--mute);max-width:70ch}
+.steps{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.steps>li{display:grid;grid-template-rows:auto 1fr;gap:10px}
+.cap{min-height:76px;display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:start}
+.num{width:40px;height:40px;border-radius:50%;background:#0b63c4;color:#fff;font-weight:800;font-size:20px;display:grid;place-items:center}
+.cap b{display:block;font-size:17px;line-height:1.35}
+.tag{display:inline-block;border-radius:99px;padding:1px 10px;font-size:13px;font-weight:600;margin-top:3px}
+.has{background:var(--okbg);color:var(--ok)}.add{background:var(--newbg);color:var(--new)}
+.phone{border:1px solid var(--line);border-radius:22px;overflow:hidden;background:var(--soft);display:flex;flex-direction:column}
+.bar{background:#1e6fd0;color:#fff;padding:10px 14px;font-size:14px;font-weight:600}
+.bar small{display:block;font-weight:400;font-size:13px;color:#dcebff}
+.in{padding:12px;display:grid;gap:10px;align-content:start;flex:1;font-size:14px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.box p{margin:0}.box .m{color:var(--mute);font-size:13px}
+.pw{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--mute);letter-spacing:2px}
+.pad{border:1.5px dashed #7aa7d9;border-radius:12px;background:#fff;height:84px;display:grid;place-items:center;overflow:hidden}.pad svg{height:64px;width:90%}.ink{fill:none;stroke:#12307a;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+.go{background:#0b63c4;color:#fff;border-radius:12px;min-height:44px;display:grid;place-items:center;font-weight:700;font-size:15px;text-align:center;padding:6px 10px;margin-top:auto}
+.done{color:var(--ok);font-size:13px;font-weight:600;margin:0}
+.paper{background:#fff;color:#111;border:1px solid #b9c2cf;padding:22px;font:15px/1.6 Sarabun,"Noto Sans Thai",sans-serif;display:grid;gap:18px 32px;grid-template-columns:repeat(2,minmax(0,1fr))}@media(max-width:640px){.paper{grid-template-columns:minmax(0,1fr)}.cap{min-height:0}}
+.paper header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;justify-content:space-between;border-bottom:1px solid #111;padding-bottom:8px;font-weight:700}
+.sig{display:grid;grid-template-columns:26px 1fr;gap:8px}
+.sig i{font-style:normal;width:24px;height:24px;border:1.5px solid #111;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:700}
+.sig p{margin:0}.sig .line{display:flex;align-items:flex-end;gap:8px;white-space:nowrap}.sig .line span{flex:1;border-bottom:1px dotted #555;height:46px;display:block}.sig .line svg{height:46px;width:min(150px,100%);display:block}.sig .who{font-weight:700}
+.two{display:grid;gap:24px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));padding-bottom:48px}
+ul.t{margin:0;padding-inline-start:20px}ul.t li{margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="top"><div class="w"><h1>ใบเบิก 1 ใบ เซ็นบนจอ 5 ช่อง ปริ้นเก็บเป็นหลักฐานได้</h1><p>ลำดับเดียวกับช่องเซ็น ①–⑤ บนใบกระดาษ แต่ละคนใช้บัญชีตัวเอง เซ็นด้วยนิ้วหรือปากกาบนจอ ระบบเก็บลายเซ็นคู่กับชื่อ ตำแหน่ง วันที่ และเวลา</p></div></div>
+<main class="w">
+<ol class="steps" id="steps"></ol>
+
+<h2>ใบที่พิมพ์ออกมา</h2>
+<p class="lead"><b>ใบเบิกคงรูปแบบเดิมทุกอย่าง</b> ลายเซ็นวางบนเส้นเดิม วันที่ลงในช่องเดิม ภาพนี้ขยายเฉพาะช่องเซ็นให้เห็นชัด ทุกช่องที่เซ็นแล้วมีลายเซ็น ชื่อ ตำแหน่ง และเวลา ช่องที่ยังไม่เซ็นเป็นเส้นว่างให้เซ็นปากกา ถ้าผู้ตรวจที่ไหนไม่รับลายเซ็นบนจอ เซ็นปากกาทับบนใบที่ปริ้นได้</p>
+<section class="paper"><header><span>ใบเบิกเวชภัณฑ์ยา (ส่วนลงชื่อท้ายใบ)</span><span>เลขที่ REQ-ตัวอย่าง</span></header><div id="l" style="display:grid;gap:18px;align-content:start"></div><div id="r" style="display:grid;gap:18px;align-content:start"></div></section>
+
+<div class="two">
+<section><h2>ต้องเตรียมก่อนเปิดใช้</h2><ul class="t">
+<li><b>ใส่ชื่อ-สกุลและตำแหน่งในบัญชี</b> ตอนนี้บัญชีเกือบทั้งหมดยังไม่มีชื่อ ใบจะพิมพ์ได้แค่ชื่อผู้ใช้</li>
+<li><b>หนึ่งคนต่อหนึ่งบัญชี</b> ถ้าหน่วยงานใช้บัญชีร่วมกัน จะบอกไม่ได้ว่าใครกด</li>
+<li><b>เปิดบัญชีให้หัวหน้าหน่วยงาน</b> และคนที่กดแทนเมื่อหัวหน้าไม่อยู่</li></ul></section>
+<section><h2>กติกาที่เสนอ</h2><ul class="t">
+<li><b>ช่วงแรกไม่กั้นการจ่ายยา</b> ช่อง ② ที่ยังไม่เซ็นขึ้นคำเตือน เพราะหัวหน้าหน่วยงานยังไม่มีบัญชี ครบแล้วค่อยเปิดกติกา "เซ็นก่อนจึงจ่ายออก" ใบด่วนยกเว้น</li>
+<li><b>ขั้น ⑤ เซ็นทีหลังได้</b> ตามกติกาเดิม ยาจึงไม่ค้างรอขั้นนี้</li>
+<li><b>แก้รายการหลังเซ็นแล้ว</b> ใบพิมพ์จะบอกว่ามีการแก้หลังเซ็น และให้เซ็นใหม่</li>
+<li><b>ภาพลายเซ็นไม่เปิดสาธารณะ</b> ต้องใส่รหัสผ่านก่อนดูหรือปริ้น</li>
+<li><b>หน่วยงานนอกโรงพยาบาล</b> ที่ไม่มีบัญชี เสนอให้ใช้กระดาษต่อ</li></ul></section>
+</div>
+<p class="lead" style="padding-bottom:32px">ลายเซ็น ชื่อ เลขที่ใบ รายการยา และเวลาในภาพเป็นตัวอย่าง</p>
+</main>
+<script>{
+const S=[
+{t:'ผู้ขอเบิก ส่งใบ',mid:1,bar:'ห้องยา',sub:'ตะกร้าเบิก 3 รายการ',box:[['Paracetamol 500mg','5 กล่อง'],['Amlodipine 5mg','2 กล่อง'],['Simvastatin 20mg','1 กล่อง']],go:'เซ็นและส่งใบเบิก',ok:'บันทึกชื่อผู้ส่ง 08:40 น.',role:'ผู้เขียนคำขอ',who:'ผู้ขอเบิก ตัวอย่าง',pos:'เจ้าพนักงานเภสัชกรรม',at:'08:40'},
+{t:'หัวหน้าหน่วยงาน เห็นชอบ',bar:'ใบรอเห็นชอบ',sub:'กระดิ่งแจ้งเตือน 1 ใบ',box:[['ห้องยา · 3 รายการ','ส่งโดย ผู้ขอเบิก ตัวอย่าง']],pw:1,go:'เซ็นเห็นชอบ',ok:'มีปุ่ม "ส่งกลับแก้ไข" ด้วย',role:'ผู้เบิก',who:'หัวหน้าหน่วยงาน ตัวอย่าง',pos:'หัวหน้ากลุ่มงาน',at:'08:55'},
+{t:'คลังจัด ตรวจ และจ่ายยา',mid:1,bar:'รอตรวจจ่าย',sub:'จัดครบ 3 รายการ',box:[['ผู้จัด','คนที่กด "จัดเสร็จ"'],['ผู้ตรวจ','คนที่ล็อกอินอยู่ แก้ชื่อไม่ได้']],go:'เซ็นและจ่ายออก',ok:'เดิมพิมพ์ชื่อคนอื่นแทนได้',role:'ผู้จ่ายยาและลงทะเบียน',who:'เจ้าหน้าที่คลัง ตัวอย่าง',pos:'เจ้าหน้าที่คลังยาเวชภัณฑ์',at:'10:20'},
+{t:'ผู้รับยา เซ็นรับของ',mid:1,bar:'ยามาถึงแล้ว',sub:'ตรวจนับก่อนกดรับ',box:[['ได้รับ 3 จาก 3 รายการ','คนอื่นมารับแทน เลือกชื่อได้']],go:'เซ็นรับยา',ok:'บันทึกชื่อผู้รับ 10:45 น.',role:'ผู้รับยา',who:'ผู้รับยา ตัวอย่าง',pos:'เจ้าพนักงานเภสัชกรรม',at:'10:45'},
+{t:'หัวหน้าหน่วยพัสดุยา อนุมัติ',bar:'ใบรออนุมัติเบิกจ่าย',sub:'เลือกหลายใบแล้วกดครั้งเดียว',box:[['ห้องยา · 3 รายการ','จ่ายครบ รับแล้ว'],['ER · 6 รายการ','จ่ายครบ รับแล้ว']],pw:1,go:'เซ็นครั้งเดียว อนุมัติ 2 ใบ',ok:'กดภายหลังได้ ยาไม่ค้างรอ',role:'ผู้อนุมัติเบิกจ่าย',who:'หัวหน้าหน่วยพัสดุยา ตัวอย่าง',pos:'เภสัชกร',at:'15:30'}];
+const P=['M8 44C22 8 34 6 30 34S48 46 58 22s14 30 26 10 16 22 30 4 20 16 38 2','M10 20c18-16 30 2 14 24S60 10 70 34s22-26 30-4 14 14 46-14M20 54c40-8 80-6 118-10','M12 40C16 6 40 4 32 30S20 56 44 40s18-28 28-6 18 8 24-8 10 26 52 6','M8 30c14-26 28-18 20 8s18 14 28-8 10 28 24 6 12-20 22 2 24 8 46-10','M14 50C30 4 44 2 40 28s6 22 20 0 12 26 28 6 14-18 20 2 18 10 44-20M30 56c36-6 60-6 96-8'];
+const ink=i=>`<svg viewBox="0 0 160 62" role="img" aria-label="ลายเซ็นตัวอย่าง"><path class="ink" d="${P[i]}"/></svg>`;
+const tag=s=>s.mid?'<span class="tag add">เพิ่มช่องเซ็น</span>':'<span class="tag add">เพิ่มใหม่</span>';
+document.getElementById('steps').innerHTML=S.map((s,i)=>`<li><div class="cap"><span class="num">${i+1}</span><div><b>${s.t}</b>${tag(s)}</div></div><div class="phone"><div class="bar">${s.bar}<small>${s.sub}</small></div><div class="in">${s.box.map(b=>`<div class="box"><p><b>${b[0]}</b></p><p class="m">${b[1]}</p></div>`).join('')}${s.pw?'<div><p class="m" style="margin:0 0 4px">ใส่รหัสผ่านของตัวเองอีกครั้ง</p><div class="pw">••••••••</div></div>':''}<div><p class="m" style="margin:0 0 4px">เซ็นชื่อในกรอบ</p><div class="pad">${ink(i)}</div></div><div class="go">${s.go}</div><p class="done">${s.ok}</p></div></div></li>`).join('');
+const sig=i=>{const s=S[i];return `<div class="sig"><i>${i+1}</i><div><div class="line">(ลงชื่อ)<span>${ink(i)}</span></div><p class="who">(${s.who})</p><p>${s.role} · ตำแหน่ง ${s.pos}</p><p>เซ็นในระบบ 29/12/2569 เวลา ${s.at} น.</p></div></div>`};
+document.getElementById('l').innerHTML=[0,1,3].map(sig).join('');
+document.getElementById('r').innerHTML=[2,4].map(sig).join('');
+}</script>
+</body></html>

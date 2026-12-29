@@ -2327,6 +2327,8 @@ export async function fetchNotifications(scope = null) {
     'record_pickup_requisition',
     'assign_pickup_requisition',
     'confirm_pickup_requisition',
+    'sign_requisition',
+    'void_signature',
     'insert_return',
     'confirm_return',
     'update_return',
@@ -2475,6 +2477,17 @@ async function invokeLineTasks(body) {
   const { data, error } = await supabase.functions.invoke('line-tasks', { body })
   if (error) throw new Error(error.message || 'Edge Function error')
   if (data?.ok === false) throw new Error(data.error || 'line-tasks error')
+  return data
+}
+
+// --- ลายเซ็นบนจอในใบเบิก ---
+// ⚠️ `signature_person` / `requisition_signature` เปิด RLS โดยไม่มี policy (ADR-0016 กฎ 1) — ต้องผ่าน edge function `requisition-sign`
+//    ผู้เซ็นใส่รหัสผ่านตัวเองก่อน (token 15 นาที) · audit `sign_requisition` / `void_signature` ฝั่ง server เขียนเอง
+export async function callRequisitionSign(action, params = {}) {
+  if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
+  const { data, error } = await supabase.functions.invoke('requisition-sign', { body: { action, ...params } })
+  if (error) throw new Error('ระบบลายเซ็นขัดข้อง ลองใหม่อีกครั้ง')
+  if (!data?.ok) throw new Error(data?.error || 'ระบบลายเซ็นขัดข้อง ลองใหม่อีกครั้ง')
   return data
 }
 

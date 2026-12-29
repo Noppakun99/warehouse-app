@@ -1,0 +1,187 @@
+// Supabase Edge Function: requisition-sign — ลายเซ็นบนจอในใบเบิก (ทางเดียวที่เข้าถึง signature_person / requisition_signature)
+//
+// Deploy: verify_jwt = true (เรียกจากแอปที่มี anon key) · กติกาอยู่ ../_shared/reqSign.js ใช้ร่วมกับหน้าแอป
+// ผิดเงื่อนไข = ตอบ 200 { ok:false, error } เพื่อให้ข้อความภาษาไทยถึงหน้าจอ (supabase-js ไม่ส่ง body ของ non-2xx ต่อ)
+//
+// action:
+//   status { req_id }                                   → { req, rows } รายการในใบ + ช่องที่เซ็นแล้ว (ชื่อ เวลา) ไม่มีภาพ ไม่ต้องใส่รหัส
+//   login  { username, password }                       → { token, user, person } อายุ 15 นาที
+//   list   { token, req_id }                            → เหมือน status + ภาพลายเซ็น (ไว้พิมพ์) เฉพาะคลัง/คนในหน่วยของใบ
+//   sign   { token, req_id, step, image, items_hash, receiver? } → items_hash = รายการที่คนเซ็นเห็น · receiver { name, position } = ช่อง 4 ที่ผู้รับไม่มีบัญชี
+//   void   { token, id, reason }                        → เจ้าของลายเซ็น/พยาน/admin เท่านั้น
+import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature } from "../_shared/reqSign.js";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const H = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" };
+const TOKEN_MS = 15 * 60_000;
+
+type Row = Record<string, any>;
+class Refuse extends Error {}
+
+const json = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+async function rest(path: string, init?: RequestInit) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { ...init, headers: { ...H, ...(init?.headers || {}) } });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  const txt = await res.text();
+  return txt ? JSON.parse(txt) : null;
+}
+
+const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+async function hmac(text: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`requisition-sign:${SERVICE_KEY}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)));
+}
+// เทียบโดยไม่หยุดที่ตัวแรกที่ต่าง
+const same = (a: string, b: string) => {
+  let d = a.length ^ b.length;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+};
+
+// กติกาเดียวกับ accountBlockedReason ใน src/lib/db.js (หมดเวลาระงับชั่วคราว = ใช้ได้)
+const blocked = (u: Row) => !u.is_active && !(u.suspend_until && new Date(u.suspend_until) <= new Date());
+const nameOf = (u: Row) => (String(u.full_name || "").replace(/^-$/, "").trim() || u.username);
+
+async function loadPerson(uid: string) {
+  const [p] = await rest(`signature_person?user_id=eq.${uid}&select=full_name,position,steps,departments,is_active`);
+  return p || null;
+}
+
+async function session(token: unknown) {
+  const [body, sig] = String(token || "").split(".");
+  if (!body || !sig || !same(sig, await hmac(body))) throw new Refuse("กรุณาใส่รหัสผ่านอีกครั้ง");
+  const t = JSON.parse(atob(body));
+  if (Date.now() > t.exp) throw new Refuse("หมดเวลา 15 นาที กรุณาใส่รหัสผ่านอีกครั้ง");
+  const [user] = await rest(`app_users?id=eq.${t.uid}&select=id,username,full_name,role,department,is_active,suspend_until`);
+  if (!user || blocked(user)) throw new Refuse("บัญชีนี้ใช้งานไม่ได้");
+  return { user, person: await loadPerson(user.id), authAt: new Date(t.at).toISOString() };
+}
+
+async function loadReq(id: unknown) {
+  const n = Number(id);
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Refuse("ไม่พบใบเบิก");
+  const [req] = await rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)`);
+  if (!req) throw new Refuse("ไม่พบใบเบิก");
+  return req as Row;
+}
+
+// stale = รายการเปลี่ยนหลังเซ็น → ใบพิมพ์ไม่แสดงลายเซ็นนั้น และให้เซ็นใหม่
+async function signatures(req: Row, withImage: boolean) {
+  const cols = `id,step,user_id,signer_name,signer_position,witness_user_id,witness_name,signed_at,items_hash${withImage ? ",image_png" : ""}`;
+  const rows: Row[] = await rest(`requisition_signature?requisition_id=eq.${req.id}&voided_at=is.null&select=${cols}&order=step`);
+  return Promise.all(rows.map(async ({ items_hash, ...r }) => ({
+    ...r, stale: items_hash !== await snapshotHash(signSnapshot(req.requisition_items, r.step)),
+  })));
+}
+
+async function voidRow(id: number, by: string, reason: string) {
+  await rest(`requisition_signature?id=eq.${id}&voided_at=is.null`, {
+    method: "PATCH", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify({ voided_at: new Date().toISOString(), voided_by: by, void_reason: reason }),
+  });
+}
+
+/** audit ล้มต้องไม่ทำให้การเซ็นล้ม (pattern เดียวกับ db.js) · req_department ให้หน่วยงานเห็นในกระดิ่ง (rule #12) */
+async function audit(action: string, user: Row, req: Row, details: Row) {
+  await rest("audit_logs", {
+    method: "POST", headers: { Prefer: "return=minimal" },
+    body: JSON.stringify([{ action, table_name: "requisition_signature", user_name: nameOf(user), department: user.department || "-", record_count: 1,
+      details: { req_number: req.req_number, req_department: req.department, ...details } }]),
+  }).catch((e) => console.error("audit ล้มเหลว:", e));
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const p: Row = await request.json().catch(() => ({}));
+
+    if (p.action === "status") {
+      const req = await loadReq(p.req_id);
+      return json({ ok: true, req, rows: await signatures(req, false) });
+    }
+
+    if (p.action === "login") {
+      const name = String(p.username || "").trim();
+      const [user] = await rest(`app_users?username=eq.${encodeURIComponent(name)}&select=id,username,full_name,role,department,password_hash,is_active,suspend_until`);
+      if (!user || !same(await sha256(String(p.password || "")), user.password_hash)) {
+        await new Promise((r) => setTimeout(r, 800));
+        throw new Refuse("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+      }
+      if (blocked(user)) throw new Refuse("บัญชีนี้ถูกระงับการใช้งาน");
+      const at = Date.now();
+      const body = btoa(JSON.stringify({ uid: user.id, at, exp: at + TOKEN_MS }));
+      return json({ ok: true, token: `${body}.${await hmac(body)}`, expires_at: at + TOKEN_MS, user: { id: user.id, username: user.username, role: user.role, department: user.department }, person: await loadPerson(user.id) });
+    }
+
+    if (p.action === "list") {
+      const { user, person } = await session(p.token);
+      const req = await loadReq(p.req_id);
+      if (!canViewSignatures({ user, person, req })) throw new Refuse(`บัญชีนี้ดูลายเซ็นของ${req.department || "หน่วยงานนี้"}ไม่ได้`);
+      return json({ ok: true, req, rows: await signatures(req, true) });
+    }
+
+    if (p.action === "sign") {
+      const { user, person, authAt } = await session(p.token);
+      const req = await loadReq(p.req_id);
+      const step = Number(p.step);
+      const external = !!p.receiver;
+      const reason = signBlockReason({ step, person, user, req, external });
+      if (reason) throw new Refuse(reason);
+      if (!isSignImage(p.image)) throw new Refuse("ยังไม่มีลายเซ็น กรุณาเซ็นในกรอบก่อน");
+      const signerName = external ? String(p.receiver.name || "").trim().slice(0, 120) : person.full_name;
+      const signerPosition = external ? String(p.receiver.position || "").trim().slice(0, 120) : person.position;
+      if (!signerName || !signerPosition) throw new Refuse("กรอกชื่อ-สกุลและตำแหน่งผู้รับยาก่อน");
+
+      const snapshot = signSnapshot(req.requisition_items, step);
+      const itemsHash = await snapshotHash(snapshot);
+      if (p.items_hash !== itemsHash) throw new Refuse("รายการในใบเปลี่ยนระหว่างที่เปิดหน้านี้ ปิดแล้วเปิดใหม่เพื่อดูรายการล่าสุดก่อนเซ็น");
+
+      const old = (await signatures(req, false)).find((s: Row) => s.step === step) as Row | undefined;
+      if (old && !old.stale) throw new Refuse(`ช่องนี้เซ็นแล้วโดย ${old.signer_name}`);
+      if (old) await voidRow(old.id, nameOf(user), "รายการเปลี่ยนหลังเซ็น เซ็นใหม่");
+
+      const row = {
+        requisition_id: req.id, step, user_id: external ? null : user.id, signer_name: signerName, signer_position: signerPosition,
+        witness_user_id: external ? user.id : null, witness_name: external ? (person?.full_name || nameOf(user)) : null,
+        purpose: SIGN_STEPS[step as 1].purpose, auth_method: external ? "witness_password" : "password", auth_at: authAt,
+        image_png: p.image, items_snapshot: snapshot, items_hash: itemsHash,
+      };
+      try {
+        await rest("requisition_signature", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify([row]) });
+      } catch (e) {
+        if (String(e).includes("23505")) throw new Refuse("มีคนเซ็นช่องนี้ไปแล้วเมื่อสักครู่ กรุณาเปิดใหม่");
+        throw e;
+      }
+      await audit("sign_requisition", user, req, { step, step_label: SIGN_STEPS[step as 1].role, signer_name: signerName, ...(external ? { witness: row.witness_name } : {}) });
+      return json({ ok: true, rows: await signatures(req, true) });
+    }
+
+    if (p.action === "void") {
+      const { user } = await session(p.token);
+      const why = String(p.reason || "").trim().slice(0, 300);
+      if (!why) throw new Refuse("กรอกเหตุผลที่ยกเลิกลายเซ็น");
+      const [sig] = await rest(`requisition_signature?id=eq.${Number(p.id) || 0}&voided_at=is.null&select=id,step,requisition_id,user_id,witness_user_id,signer_name`);
+      if (!sig) throw new Refuse("ไม่พบลายเซ็นนี้ หรือยกเลิกไปแล้ว");
+      if (!canVoidSignature(user, sig)) throw new Refuse("ยกเลิกได้เฉพาะลายเซ็นของตัวเอง");
+      const req = await loadReq(sig.requisition_id);
+      await voidRow(sig.id, nameOf(user), why);
+      await audit("void_signature", user, req, { step: sig.step, step_label: SIGN_STEPS[sig.step as 1].role, signer_name: sig.signer_name, reason: why });
+      return json({ ok: true, rows: await signatures(req, true) });
+    }
+
+    return json({ ok: false, error: "ไม่รู้จักคำสั่ง" }, 400);
+  } catch (e) {
+    if (e instanceof Refuse) return json({ ok: false, error: e.message });
+    console.error(e);
+    return json({ ok: false, error: "ระบบลายเซ็นขัดข้อง ลองใหม่อีกครั้ง" }, 500);
+  }
+});

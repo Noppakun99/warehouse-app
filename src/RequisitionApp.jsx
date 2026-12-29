@@ -8,7 +8,7 @@ import {
   Check, X, AlertCircle, Clock, FileDown,
   MapPin, Share2, Loader2, CheckSquare,
   ListOrdered, AlertTriangle, StickyNote, Lock, History, ArrowRight, UserCheck, Undo2,
-  CalendarClock, TrendingUp, TrendingDown,
+  CalendarClock, TrendingUp, TrendingDown, PenLine,
 } from 'lucide-react';
 import { parseUnit } from './lib/unitParser';
 import { allocateFefo, sortLotsForDispense, lotOrderNote, isSupportedLot } from './lib/lotAllocation';
@@ -33,6 +33,9 @@ import PickupFields, { RecvPickupSection } from './PickupFields';
 import { normalizePickup, hasPickup, formatPickup, pickupStage, fmtPickupAt } from './lib/reqPickup';
 import { PickupHandoffBlock, PickupPersonModal, CancelPickupModal } from './PickupHandoff';
 import Toast from './Toast';
+import ReqSignModal, { SignLogin } from './ReqSignModal';
+import { getSignSession, loadSignatures } from './lib/reqSignSession';
+import { signDateParts, samePerson } from '../supabase/functions/_shared/reqSign.js';
 import { fetchLotPolicyInputs, fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes, fetchDeptDispenseHistory } from './lib/db';
 import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
@@ -1786,6 +1789,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
   const [doneInfo, setDoneInfo] = useState(null);
+  const [signOpen, setSignOpen] = useState(false); // เซ็นช่อง ① ต่อจากส่งใบ
   const [search, setSearch]   = useState('');
   const [openNotes, setOpenNotes] = useState({}); // index → เปิดช่องหมายเหตุ
   const submittingRef = useRef(false); // กัน double-click ก่อน state loading ทัน re-render → ใบซ้ำ
@@ -1954,6 +1958,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
         });
         const d = new Date();
         setDoneInfo({
+          id:         req.id,
           reqNumber:  req.req_number,
           department: info.department,
           name:       info.name,
@@ -1986,7 +1991,14 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
           className="w-full bg-[#1E90FF] hover:bg-[#1a7fe0] text-white rounded-xl py-3 font-bold text-base transition-colors">
           ตกลง
         </button>
+        {!proxy && (
+          <button onClick={() => setSignOpen(true)}
+            className="w-full min-h-[44px] border border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200 rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-2">
+            <PenLine size={16} /> เซ็นชื่อผู้เขียนคำขอ
+          </button>
+        )}
       </div>
+      {signOpen && <ReqSignModal req={{ id: doneInfo.id, req_number: doneInfo.reqNumber, department: doneInfo.department }} auth={auth} initialStep={1} onClose={() => setSignOpen(false)} />}
     </div>
   );
 
@@ -2434,7 +2446,8 @@ const fmtPack = (base, packSize) => toPackQty(base, packSize).toLocaleString('en
 // สายลายเซ็นชุดเดียวท้ายใบ เลข ①–⑤ = ลำดับการเซ็น (CONTEXT §ใบเบิกฟอร์มรายการ: ผู้ขอเบิก → ผู้เบิก → ผู้จ่าย → ผู้รับ → ผู้อนุมัติ)
 // หลายหน้า: เลขที่เบิก + หน้า n/N ทุกหน้า (ป้ายผู้เบิกลงชื่อกำกับหน้า เอาออก 23/11/2569)
 // ============================================================
-async function buildCoverHtml(req, autoPrint = true) {
+// signs = ลายเซ็นบนจอที่ยังใช้ได้ (มีภาพ) — วางบนเส้นเดิม ห้ามเปลี่ยนรูปแบบ/ความสูงของใบ (user 29/12/2569)
+async function buildCoverHtml(req, autoPrint = true, signs = []) {
   const { fefoByCode, unitByCode } = await computeReqAllocations([req]);
   const allItems = req.requisition_items || [];
   const items = req.status === 'partial'
@@ -2466,7 +2479,21 @@ async function buildCoverHtml(req, autoPrint = true) {
   const row = (cls, parts) => `<div class="ln${cls}">${parts.map(p => p.startsWith('<span class="f"') ? p : `<span>${p}</span>`).join('')}</div>`;
   const line = (...parts) => row('', parts);
   const lineRight = (...parts) => row(' right', parts);
-  const dateLine = row(' dt', ['วันที่', fill('', 'min-width:20px'), '/', fill('', 'min-width:20px'), '/', fill('', 'min-width:20px')]);
+  const signOf = (n) => signs.find(s => s.step === Number(n) && !s.stale && s.image_png);
+  const dateLine = (n) => {
+    const s = signOf(n);
+    const [d, m, y] = s ? signDateParts(s.signed_at) : ['', '', ''];
+    return row(' dt', ['วันที่', fill(d, 'min-width:20px'), '/', fill(m, 'min-width:20px'), '/', fill(y, 'min-width:20px')]);
+  };
+  const signLine = (n) => {
+    const s = signOf(n);
+    return s ? `<span class="f">&nbsp;<img alt="" src="${escHtml(s.image_png)}"></span>` : fill();
+  };
+  // คนเซ็นไม่ใช่คนที่ชื่อพิมพ์ไว้ (คนแทน) → พิมพ์ชื่อ/ตำแหน่งคนเซ็นจริง · บรรทัดบทบาทของคนเดิมเว้นว่างให้ความสูงเท่าเดิม
+  const signerOr = (n, name, position, role = '') => {
+    const s = signOf(n);
+    return !s || samePerson(s.signer_name, name) ? { name, position, role } : { name: s.signer_name, position: s.signer_position, role: role && '\u00a0' };
+  };
   const step = (n) => `<span class="step">${n}</span>`;
   // บล็อกลายเซ็น = grid [① (ลงชื่อ) | เส้นเซ็น | (บทบาท)] · ชื่อ/ตำแหน่งกินเต็มความกว้างคอลัมน์
   // ③ ⑤ (under=true): เส้นเซ็นยาวเต็มคอลัมน์ · ชื่อในวงเล็บ + บทบาท/ตำแหน่งอยู่ใต้เส้น
@@ -2476,12 +2503,16 @@ async function buildCoverHtml(req, autoPrint = true) {
   const person = (name, cls = 'nm') => `<span class="${cls}">(${escHtml(name).replace(/ +/g, '&nbsp;&nbsp;&nbsp;')})</span>`;
   const blankName = '<span class="nm">(..........................................................)</span>';
   const sig = (n, role, rows, under = false) => under
-    ? `<div class="sig u"><span>${step(n)}(ลงชื่อ)</span>${fill()}${person(rows[0], 'nm who')}${nm(role)}${rows.slice(1).join('')}</div>`
-    : `<div class="sig"><span>${step(n)}(ลงชื่อ)</span>${fill()}<span>(${role})</span>${rows.join('')}</div>`;
+    ? `<div class="sig u"><span>${step(n)}(ลงชื่อ)</span>${signLine(n)}${person(rows[0], 'nm who')}${nm(role)}${rows.slice(1).join('')}</div>`
+    : `<div class="sig"><span>${step(n)}(ลงชื่อ)</span>${signLine(n)}<span>(${role})</span>${rows.join('')}</div>`;
   const head = COVER_FORM.requesterHead;
   const deptKey = String(req.department || '').replace(/\s+/g, '');
   const headName = head.depts.includes(deptKey) ? head.name : '';
   const writer = COVER_FORM.writers[deptKey];
+  const s1 = writer && signerOr('1', writer.name, writer.position);
+  const s2 = headName ? signerOr('2', headName, head.position, head.group) : { name: signOf('2')?.signer_name, position: signOf('2')?.signer_position };
+  const s3 = signerOr('3', COVER_FORM.dispenser.name, COVER_FORM.dispenser.position, COVER_FORM.dispenser.role);
+  const s5 = signerOr('5', COVER_FORM.approver.name, COVER_FORM.approver.position, COVER_FORM.approver.role);
   const formTitle = reqFormTitle(req.req_type);
 
   const firstHead = `
@@ -2504,21 +2535,21 @@ async function buildCoverHtml(req, autoPrint = true) {
           <p><strong>เรียน หัวหน้ากลุ่มงาน / หน่วยงาน</strong></p>
           <p class="indent">- เพื่อเห็นชอบให้เบิกวัสดุเพื่อใช้ในงานราชการ</p>
           ${line('ในหน่วยงาน', fill(req.department || ''))}
-          ${sig('1', 'ผู้เขียนคำขอ', writer ? [person(writer.name), nm(`ตำแหน่ง ${writer.position}`)] : [])}
-          ${writer ? '' : line('ตำแหน่ง', fill())}
-          ${dateLine}
+          ${sig('1', 'ผู้เขียนคำขอ', writer ? [person(s1.name), nm(`ตำแหน่ง ${s1.position}`)] : [])}
+          ${writer ? '' : line('ตำแหน่ง', fill(signOf('1')?.signer_position))}
+          ${dateLine('1')}
         </div>
         <div class="blk">
           ${sig('2', 'ผู้เบิก', headName
-            ? [person(headName), nm(`ตำแหน่ง ${head.position}`), nm(head.group)]
-            : [blankName])}
-          ${headName ? '' : line('ตำแหน่ง', fill())}
-          ${dateLine}
+            ? [person(s2.name), nm(`ตำแหน่ง ${s2.position}`), nm(s2.role)]
+            : [s2.name ? person(s2.name) : blankName])}
+          ${headName ? '' : line('ตำแหน่ง', fill(s2.position))}
+          ${dateLine('2')}
         </div>
         <div class="blk">
           ${sig('4', 'ผู้รับยา', [])}
-          ${line('ตำแหน่ง', fill())}
-          ${dateLine}
+          ${line('ตำแหน่ง', fill(signOf('4')?.signer_position))}
+          ${dateLine('4')}
         </div>
       </div>
       <div class="col">
@@ -2526,21 +2557,21 @@ async function buildCoverHtml(req, autoPrint = true) {
           <p><strong>เรียน ${COVER_FORM.approver.role}</strong></p>
           <p class="indent">- เพื่ออนุมัติเบิกจ่ายวัสดุตามคำขอข้างต้น</p>
           ${sig('3', 'ผู้จ่ายยาและลงทะเบียน', [
-            COVER_FORM.dispenser.name,
-            nm(COVER_FORM.dispenser.role),
-            nm(`ตำแหน่ง ${COVER_FORM.dispenser.position}`),
+            s3.name,
+            nm(s3.role),
+            nm(`ตำแหน่ง ${s3.position}`),
           ], true)}
-          ${dateLine}
+          ${dateLine('3')}
         </div>
         <div class="blk">
           <p class="indent">- อนุมัติ</p>
           <p class="indent">- รับทราบการเบิกจ่าย</p>
           ${sig('5', 'ผู้อนุมัติเบิกจ่าย', [
-            COVER_FORM.approver.name,
-            nm(COVER_FORM.approver.role),
-            nm(`ตำแหน่ง ${COVER_FORM.approver.position}`),
+            s5.name,
+            nm(s5.role),
+            nm(`ตำแหน่ง ${s5.position}`),
           ], true)}
-          ${dateLine}
+          ${dateLine('5')}
         </div>
       </div>
     </div>`;
@@ -2574,6 +2605,9 @@ async function buildCoverHtml(req, autoPrint = true) {
     /* margin-top ของเส้นเซ็น = ที่ว่างให้เซ็นเหนือเส้น · วันที่เว้นจากชื่อ/ตำแหน่ง (user 23/11/2569: ช่องเซ็นแน่นเกิน) */
     .sig { display: grid; grid-template-columns: auto minmax(30px, 1fr) auto; column-gap: 6px; row-gap: 3px; align-items: baseline; margin: 22px 0 6px; }
     .sig > span { white-space: nowrap; }
+    /* ลายเซ็นบนจอลอยบนเส้น ไม่ดันบรรทัด — ใบที่เซ็นแล้วกับใบเส้นว่างแบ่งหน้าเท่ากัน */
+    .sig .f { position: relative; }
+    .sig .f img { position: absolute; left: 0; right: 0; bottom: -4px; margin: 0 auto; height: 38px; max-width: 100%; object-fit: contain; }
     .sig.u { grid-template-columns: auto minmax(30px, 1fr); }
     .sig .who { padding-top: 4px; }
     .sig .nm { grid-column: 1 / -1; text-align: center; white-space: normal; }
@@ -2684,22 +2718,22 @@ const FORM_DOCS = {
   cover:   { build: buildCoverHtml,   name: (req) => reqFormTitle(req.req_type) },
   request: { build: buildRequestHtml, name: () => 'ใบขอเบิก' },
 };
-async function printForm(doc, req, preopenedWin) {
-  const html = await FORM_DOCS[doc].build(req);
+async function printForm(doc, req, preopenedWin, signs) {
+  const html = await FORM_DOCS[doc].build(req, true, signs);
   const url  = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   openPrintUrl(url, preopenedWin);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-async function shareFormPdf(doc, req, auth) {
+async function shareFormPdf(doc, req, auth, signs = []) {
   const name = FORM_DOCS[doc].name(req);
-  const blob = await pagesToPdfBlob(await FORM_DOCS[doc].build(req, false));
+  const blob = await pagesToPdfBlob(await FORM_DOCS[doc].build(req, false, signs));
   const fileName = `${safeFileName(`${name} ${req.department || ''}_${reqSheetNo(req)}`)}.pdf`;
   const result = await shareOrDownload(blob, fileName, name);
   if (result !== 'cancelled') {
     await insertAuditLog({
       action: 'export_pdf', table_name: 'requisitions', record_id: req.id,
       user_name: resolveAuditUserName(auth), department: auth?.department,
-      details: { req_number: req.req_number, receipt_no: req.receipt_no || null, file: fileName, via: result, doc, req_department: req.department },
+      details: { req_number: req.req_number, receipt_no: req.receipt_no || null, file: fileName, via: result, doc, signed_steps: signs.map(s => s.step), req_department: req.department },
     });
   }
 }
@@ -2714,6 +2748,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [expanded, setExpanded]   = useState(null);
   const [confirmModal, setConfirmModal] = useState(null); // { type:'delete'|'edit', req }
   const [outReq, setOutReq]             = useState(null); // ReqOutputModal
+  const [signReq, setSignReq]           = useState(null); // ReqSignModal
   const [editDraft, setEditDraft]       = useState(null); // { note, items:[{id,requested_qty,note,...}] }
   const [editError, setEditError]       = useState(''); // error validate คงเหลือตอนแก้ใบเบิก
   const [editWarn, setEditWarn]         = useState(''); // เตือนขอเกินคงเหลือ (ไม่บล็อก — กดบันทึกซ้ำ = ยืนยัน)
@@ -3183,6 +3218,11 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                     title="พิมพ์ / ส่งเป็น PDF — ใบเบิก · ใบปะหน้า · ใบขอเบิก · Excel">
                     <Printer size={15} /> พิมพ์
                   </button>
+                  <button onClick={e => { e.stopPropagation(); setSignReq(req); }}
+                    className="inline-flex items-center gap-1 px-2 py-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#1E90FF] hover:bg-[#F0F8FF] dark:hover:bg-slate-800 rounded-lg transition-colors"
+                    title="เซ็นใบเบิกบนจอ / ดูว่าใครเซ็นแล้ว">
+                    <PenLine size={15} /> ลายเซ็น
+                  </button>
                   {canModify && (<>
                     <button onClick={e => { e.stopPropagation(); openEdit(req); }}
                       className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-lg transition-colors" title="แก้ไขใบเบิก">
@@ -3504,6 +3544,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         );
       })()}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_REQ} onClose={() => setOutReq(null)} />}
+      {signReq && <ReqSignModal req={signReq} auth={auth} onClose={() => setSignReq(null)} />}
     </div>
   );
 }
@@ -3578,6 +3619,22 @@ function ReqOutputModal({ req, auth, doc: initialDoc = 'sheet', defaultSort = SO
   const [sort, setSort] = useState(defaultSort);
   const [busy, setBusy] = useState(null); // 'pdf' | 'excel'
   const [error, setError] = useState('');
+  // ใบปะหน้า: ช่องที่เซ็นบนจอแล้ว · ภาพได้หลังใส่รหัสผ่าน ไม่ใส่ = พิมพ์เส้นว่างแบบเดิม
+  const isCover = doc === 'cover';
+  const [session, setSession] = useState(() => getSignSession(auth?.username));
+  const [signData, setSignData] = useState(null); // { rows, withImage, failed }
+  useEffect(() => {
+    if (!isCover) return;
+    let alive = true;
+    loadSignatures(req.id, session)
+      .then(d => { if (alive) setSignData(d); })
+      .catch(() => { if (alive) setSignData({ rows: [], withImage: false, failed: true }); });
+    return () => { alive = false; };
+  }, [isCover, req.id, session]);
+  const signed = (signData?.rows || []).filter(r => !r.stale);
+  const signs = signData?.withImage ? signed : [];
+  const staleRoles = (signData?.rows || []).filter(r => r.stale).map(r => r.step);
+  const waitSigns = isCover && !signData;
   const run = async (kind, fn) => {
     setBusy(kind); setError('');
     try { await fn(); onClose(); }
@@ -3585,11 +3642,11 @@ function ReqOutputModal({ req, auth, doc: initialDoc = 'sheet', defaultSort = SO
     finally { setBusy(null); }
   };
   // หน้าต่างพิมพ์ต้องเปิดในจังหวะคลิก (ก่อน await) ไม่งั้นมือถือบล็อก popup
-  const doPrint = () => { const w = window.open('', '_blank'); if (isSheet) printReq(req, w, sort); else printForm(doc, req, w); onClose(); };
+  const doPrint = () => { const w = window.open('', '_blank'); if (isSheet) printReq(req, w, sort); else printForm(doc, req, w, isCover ? signs : []); onClose(); };
   const btn = 'flex-1 min-w-0 rounded-xl py-2.5 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50';
   return (
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4" onClick={e => { e.stopPropagation(); if (!busy) onClose(); }}>
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md overflow-hidden" onClick={e => e.stopPropagation()}>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-md max-h-[92dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-700 flex items-center gap-3">
           <div className="w-9 h-9 bg-blue-100 dark:bg-blue-950/60 rounded-xl flex items-center justify-center shrink-0">
             <Printer size={18} className="text-blue-600" />
@@ -3630,6 +3687,21 @@ function ReqOutputModal({ req, auth, doc: initialDoc = 'sheet', defaultSort = SO
           </div>
           </>}
           <p className="text-xs text-slate-500 dark:text-slate-400">{isSheet ? 'รูปแบบเดียวกับใบที่คลังพิมพ์จากชีทเบิก · เรียงตามที่เก็บ = ใบ lot คุมเดิม · ' : ''}"พิมพ์" ส่งเข้าเครื่องพิมพ์ · "ส่งเป็น PDF" ได้ไฟล์ส่งเข้า LINE ให้คนอื่นเปิดพิมพ์ได้</p>
+          {isCover && signData?.failed && <p className="text-xs text-amber-800 dark:text-amber-300">ตรวจลายเซ็นบนจอไม่ได้ ใบจะพิมพ์เส้นว่างให้เซ็นปากกา</p>}
+          {isCover && signed.length > 0 && (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-3 space-y-2">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5"><PenLine size={15} className="shrink-0" />
+                {signs.length ? `พิมพ์พร้อมลายเซ็น ${signs.length} ช่อง (ช่อง ${signs.map(s => s.step).join(', ')})` : `เซ็นบนจอแล้ว ${signed.length} ช่อง (ช่อง ${signed.map(s => s.step).join(', ')})`}
+              </p>
+              {!signs.length && (session
+                ? <p className="text-xs text-slate-500 dark:text-slate-400">บัญชี {session.user.username} ดูลายเซ็นของใบนี้ไม่ได้ ใบจะพิมพ์เส้นว่าง</p>
+                : <>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">ใส่รหัสผ่านก่อนจึงพิมพ์ลายเซ็นลงใบ ไม่ใส่ก็พิมพ์ได้ แต่ช่องเซ็นจะเป็นเส้นว่าง</p>
+                    <SignLogin appUser={auth?.username} onLogin={s => { setSignData(null); setSession(s); }} submitText="ใส่ลายเซ็นลงใบ" />
+                  </>)}
+            </div>
+          )}
+          {isCover && staleRoles.length > 0 && <p className="text-xs text-amber-800 dark:text-amber-300">ช่อง {staleRoles.join(', ')} จำนวนยาเปลี่ยนหลังเซ็น ใบจะเว้นว่างจนกว่าจะเซ็นใหม่</p>}
           {error && (
             <div className="flex items-start gap-2 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2">
               <AlertCircle size={15} className="text-red-500 shrink-0 mt-0.5" />
@@ -3638,10 +3710,10 @@ function ReqOutputModal({ req, auth, doc: initialDoc = 'sheet', defaultSort = SO
           )}
         </div>
         <div className="px-5 pb-5 flex flex-wrap gap-2">
-          <button onClick={doPrint} disabled={!!busy} className={`${btn} bg-[#1E90FF] hover:bg-blue-600 text-white`}>
+          <button onClick={doPrint} disabled={!!busy || waitSigns} className={`${btn} bg-[#1E90FF] hover:bg-blue-600 text-white`}>
             <Printer size={15} /> พิมพ์
           </button>
-          <button onClick={() => run('pdf', () => (isSheet ? shareReqPdf(req, sort, auth) : shareFormPdf(doc, req, auth)))} disabled={!!busy}
+          <button onClick={() => run('pdf', () => (isSheet ? shareReqPdf(req, sort, auth) : shareFormPdf(doc, req, auth, isCover ? signs : [])))} disabled={!!busy || waitSigns}
             className={`${btn} bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 hover:border-slate-400 text-slate-700 dark:text-slate-200`}>
             {busy === 'pdf' ? <Loader2 size={15} className="animate-spin" /> : <Share2 size={15} />} {busy === 'pdf' ? 'กำลังสร้าง…' : 'ส่งเป็น PDF'}
           </button>
@@ -4280,6 +4352,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const wide = useMinWidth(768);
   const [currentReq, setCurrentReq] = useState(req);
   const [outReq, setOutReq] = useState(null); // ReqOutputModal
+  const [signOpen, setSignOpen] = useState(false); // ReqSignModal
   const stage = stageOf(currentReq);
   const isPending = stage === 'pending';
   const sheetMode = !!currentReq.sheet_entered_at;
@@ -4751,6 +4824,10 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
                 <Printer size={14}/> พิมพ์
               </button>
+              <button type="button" onClick={() => setSignOpen(true)} title="เซ็นใบเบิกบนจอ / ดูว่าใครเซ็นแล้ว"
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
+                <PenLine size={14}/> ลายเซ็น
+              </button>
               {canStaffReceive(currentReq) && (
                 <button type="button" onClick={() => setRecvOpen(true)}
                   className="inline-flex items-center gap-1.5 text-[13px] font-semibold rounded-lg px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white transition-colors">
@@ -4995,6 +5072,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         onClose={() => setSelfDispenseOpen(false)} />
       {/* หน้าคลังเปิดมาเรียงตามที่เก็บเสมอ = ใบ lot คุมเดิม (รวมปุ่ม 24/11/2569) · ฉบับห้องยาสลับเป็นเรียงตามใบในโมดอล */}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_LOG} onClose={() => setOutReq(null)} />}
+      {signOpen && <ReqSignModal req={currentReq} auth={auth} onClose={() => setSignOpen(false)} />}
       {recvOpen && <StaffReceiveModal req={currentReq} auth={auth} onClose={() => setRecvOpen(false)}
         onDone={async ({ ok, text }) => { setRecvOpen(false); setPickupMsg({ tone: ok ? 'success' : 'error', text }); await refresh(); }} />}
       <ConfirmModal open={pickupOpen} loading={pickupSaving}
