@@ -1397,7 +1397,7 @@ function SwapReturnPopup({ rows = [], auth, onClose }) {
   React.useEffect(() => {
     if (expandedKey == null || detailsState !== 'idle') return;   // error → รอกด "ลองใหม่" (กันวนยิงซ้ำตอนเน็ตหลุด)
     setDetailsState('loading');
-    fetchDrugDetails()
+    fetchDrugDetails({ withPolicy: false })   // กางดูเฉพาะบิล · นโยบายมากับแถวของ popup แล้ว
       .then(d => { setDrugDetails(d); setDetailsState('ready'); })
       .catch(() => setDetailsState('error'));
   }, [expandedKey, detailsState]);

@@ -1489,12 +1489,6 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
     fetchReceiveSupplierRows().then(data => {
       setSupplierRows(data);
       setSuppliers([...new Set(data.map(r => String(r.supplier_current || '').trim()).filter(n => n && n !== '-'))].sort());
-    }).catch(() => {});   // โหลดไม่ได้ = ตารางใช้ supplier_current ของแถวเอง
-  }, []);
-
-  useEffect(() => {
-    if (!supabase) return;
-    fetchAllRows(() => supabase.from('receive_logs').select('drug_name, drug_type, receive_status')).then(data => {
       const typeMap = {};
       data.forEach(d => { if (d.drug_name && d.drug_type && d.drug_type !== '-') typeMap[d.drug_name] = d.drug_type; });
       const names = [...new Set(data.map(d => d.drug_name).filter(Boolean))].sort();
@@ -1504,7 +1498,7 @@ function ReceiveView({ auth = {}, isStaff = false, onRefresh, onGoBack, canGoBac
       setDrugTypes([...new Set(data
         .filter(d => d.receive_status !== 'สแกนบิล AI')
         .map(d => d.drug_type).filter(t => t && t !== '-'))].sort());
-    });
+    }).catch(() => {});   // โหลดไม่ได้ = ตารางใช้ supplier_current ของแถวเอง
   }, []);
 
   // ปิด dropdown เมื่อคลิกข้างนอก

@@ -1,9 +1,9 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { fetchInventory, fetchDrugDetails, fetchUploadMeta, normalizeLotSearch, fetchConsistencyReport, fetchSwapPolicies, flagSwapReturn, fetchDrugReorderConfig, fetchDrugImagesForCodes } from './lib/db';
+import { fetchInventory, fetchDrugDetails, fetchDrugDetailPolicies, fetchUploadMeta, normalizeLotSearch, fetchConsistencyReport, fetchSwapPolicies, flagSwapReturn, fetchDrugReorderConfig, fetchDrugImagesForCodes } from './lib/db';
 import { isBelowSafetyStock, unitLabel } from './lib/drugProfile';
 import { computeReturnStatus, parseReturnPolicyV2, computeReturnStatusV2 } from './lib/swapPolicy';
-import { normExpDate } from './lib/receiveMatch';
+import { normExpDate, mergeDetailPolicies } from './lib/receiveMatch';
 import BackButton from './BackButton';
 import { openExcelSync } from './lib/excelSyncEvent';
 import { exportToExcel } from './lib/exportExcel';
@@ -165,6 +165,8 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
   const [invLoaded, setInvLoaded] = useState(false);
   const [exportLoading, setExportLoading] = useState(false);
   const [drugDetails, setDrugDetails] = useState(initialDrugDetails);
+  // ข้อความนโยบายคืนรายบิล — โหลดเมื่อเปิดโมดอลติดตามครั้งแรก ไม่ใช่ตอนเปิดแผนผัง (RSI ความเร็ว 29/12/2569)
+  const [detailPolicy, setDetailPolicy] = useState({ state: 'idle', rows: [] }); // idle | loading | ready | error
   const [swapPolicies, setSwapPolicies] = useState({}); // { [company]: { returnMonths, canReturn, differsByItem, rawNote } }
   const [swapFlagged, setSwapFlagged] = useState({});   // { [flagKey]: true } — lot ที่กด "แจ้งหัวหน้า" แล้ว (กันกดซ้ำในเซสชัน)
   const [_logFileName, setLogFileName] = useState('');
@@ -231,7 +233,7 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
       try {
         const [inv, drugs, meta, policies] = await Promise.all([
           fetchInventory(),
-          fetchDrugDetails(),
+          fetchDrugDetails({ withPolicy: false }),
           fetchUploadMeta(),
           fetchSwapPolicies(),
         ]);
@@ -254,6 +256,17 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     }
     loadFromSupabase();
   }, []);
+
+  useEffect(() => {
+    if (!expiryViewFilter || detailPolicy.state !== 'idle') return;   // error → รอกด "ลองใหม่"
+    setDetailPolicy({ state: 'loading', rows: [] });
+    fetchDrugDetailPolicies()
+      .then(rows => setDetailPolicy({ state: 'ready', rows }))
+      .catch(() => setDetailPolicy({ state: 'error', rows: [] }));
+  }, [expiryViewFilter, detailPolicy.state]);
+  const policyDetails = useMemo(
+    () => detailPolicy.state === 'ready' ? mergeDetailPolicies(drugDetails, detailPolicy.rows) : null,
+    [drugDetails, detailPolicy]);
 
   const { todayForDisplay, targetDateForDisplay } = useMemo(() => {
     const today = new Date(); today.setHours(0,0,0,0);
@@ -567,12 +580,13 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
     try {
       const [inv, drugs, meta, policies] = await Promise.all([
         fetchInventory(),
-        fetchDrugDetails(),
+        fetchDrugDetails({ withPolicy: false }),
         fetchUploadMeta(),
         fetchSwapPolicies(),
       ]);
       if (inv) setInventory(inv);
       if (drugs) setDrugDetails(drugs);
+      setDetailPolicy({ state: 'idle', rows: [] });
       if (policies) setSwapPolicies(policies);
       if (meta?.inventory?.file_name) setLogFileName(meta.inventory.file_name);
       if (meta?.inventory?.updated_at) setLogUpdateDate(new Date(meta.inventory.updated_at));
@@ -2428,10 +2442,10 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
         };
         // structured tier detail + receiveDate ของ lot นั้น (strict code+lot, ADR-0012 — ไม่ fallback ระดับรหัส)
         const lotMeta = (item) => {
-          if (!drugDetails) return {};
+          if (!policyDetails) return {};
           const code = (item.code || '').trim().toLowerCase();
           const lot  = (item.lot  || '-').trim().toLowerCase();
-          const d = Object.values(drugDetails).find(x =>
+          const d = Object.values(policyDetails).find(x =>
             (x._code || '').toLowerCase() === code && (x._lot || '').toLowerCase() === lot);
           // '-' = ไม่มี tier (ต้อง normalize ให้ตรง db.js `tierDetailByLot` + edge fn ไม่งั้น parse '-' เป็น tier แล้วผลต่างกัน 3 จุด)
           const td = (d?._swap_tier_detail || '').trim();
@@ -2439,10 +2453,10 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
         };
         // ข้อความนโยบายของ lot — strict รหัส+lot (ADR-0012) ห้ามใช้ lookupDetail ที่ fallback ระดับรหัส: ยาเดียวกันคนละบริษัทได้นโยบายผิด
         const lotDetail = (item) => {
-          if (!drugDetails) return null;
+          if (!policyDetails) return null;
           const code = (item.code || '').trim().toLowerCase();
           const lot  = (item.lot  || '-').trim().toLowerCase();
-          return Object.values(drugDetails).find(x => (x._code || '').toLowerCase() === code && (x._lot || '-').toLowerCase() === lot) || null;
+          return Object.values(policyDetails).find(x => (x._code || '').toLowerCase() === code && (x._lot || '-').toLowerCase() === lot) || null;
         };
         // นโยบายคืนยา (ADR-0014 เฟส 2): lot มี tier_detail → V2 (ต่อ lot); ไม่มี → fallback V1 (นโยบายบริษัท)
         const buildReturnInfo = (lotSupplier, item) => {
@@ -2474,9 +2488,10 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
             daysLeft: computeDays(item),
             waitDays: computeWaitDays(item),
             supplier: d?.supplier_current || d?._company || '',
-            swapPolicy: buildSwapPolicy(lotDetail(item)),
+            swapPolicy: policyDetails ? buildSwapPolicy(lotDetail(item)) : (detailPolicy.state === 'error' ? 'โหลดไม่สำเร็จ' : 'กำลังโหลด…'),
             po: lookupPo(item),
-            returnInfo: buildReturnInfo(lotSupplier, item),
+            // ยังไม่มีนโยบายราย lot ห้ามคิดกำหนดคืน — จะตกไปใช้นโยบายระดับบริษัทแล้วขึ้นวันผิด
+            returnInfo: policyDetails ? buildReturnInfo(lotSupplier, item) : null,
           };
         });
         const q = modalSearch.trim().toLowerCase();
@@ -2674,13 +2689,13 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
                 <span className="bg-white/20 text-white text-xs font-bold px-2 py-0.5 rounded-full shrink-0">{trackingModal.list.length}</span>
               </h3>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button onClick={handleModalPrint} disabled={timeFiltered.length === 0}
+                <button onClick={handleModalPrint} disabled={!policyDetails || timeFiltered.length === 0}
                   title="พิมพ์รายการที่กรองอยู่"
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors">
                   <Printer size={12}/>
                   <span className="hidden sm:inline">พิมพ์</span>
                 </button>
-                <button onClick={handleModalExport} disabled={modalExporting || timeFiltered.length === 0}
+                <button onClick={handleModalExport} disabled={!policyDetails || modalExporting || timeFiltered.length === 0}
                   className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold transition-colors">
                   {modalExporting ? <RefreshCcw size={12} className="animate-spin"/> : <FileDown size={12}/>}
                   <span className="hidden sm:inline">{modalExporting ? 'กำลังส่งออก...' : 'Excel'}</span>
@@ -2691,6 +2706,18 @@ export default function App({ onRefresh, role = 'staff', auth = {}, onGoBack, ca
               </div>
             </div>
 
+            {!policyDetails && (
+              <div role="status" className="px-4 sm:px-6 py-2 flex items-center gap-2 text-sm bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-b border-amber-200 dark:border-amber-900/60 shrink-0">
+                {detailPolicy.state === 'error' ? <>
+                  <AlertTriangle size={16} className="shrink-0" />
+                  <span>โหลดนโยบายคืนบริษัทไม่สำเร็จ — ยังพิมพ์/ส่งออกไม่ได้</span>
+                  <button type="button" onClick={() => setDetailPolicy({ state: 'idle', rows: [] })} className="min-h-[44px] px-2 font-semibold underline">ลองใหม่</button>
+                </> : <>
+                  <RefreshCcw size={16} className="shrink-0 animate-spin" />
+                  <span>กำลังโหลดนโยบายคืนบริษัท…</span>
+                </>}
+              </div>
+            )}
             <div className="px-4 sm:px-6 pt-4 pb-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 shrink-0 space-y-3">
               <DrugSearchBar
                 value={modalSearch}

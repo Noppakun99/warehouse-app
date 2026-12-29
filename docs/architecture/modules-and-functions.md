@@ -31,5 +31,7 @@
 - **`lazyPage` / `preloadPages`** ([lazyPage.js](../../src/lib/lazyPage.js)) — แยกโค้ดรายหน้าออกจากก้อนแรก (gzip 1,059 → 364 KB) · หลัง login 4 วิ โหลดทุกหน้าไว้ล่วงหน้า · ไฟล์หน้าหาย (ขึ้นเวอร์ชันใหม่ระหว่างเปิดค้าง) → `PageLoadFailed` มีปุ่มโหลดใหม่
 - **`_pagedFromFirst(build)`** (db.js) — หน้าแรกขอ `count` มาด้วย แล้วยิงหน้าที่เหลือพร้อมกัน · ใช้กับ `fetchAllDispenseLogs` · `fetchDispenseAnalytics` · query ต้องปิดท้ายลำดับด้วย `id`
 - **`fetchDispenseFacets()`** — หน่วยงาน + ชื่อยา + ชนิดยาในการอ่านตารางเบิกรอบเดียว (แทน `fetchDispenseDepartments`)
-- **`buildSupplierLookup(rows)`** ([supplierLookup.js](../../src/lib/supplierLookup.js) · `npm run test:supplierlookup`) — บริษัทของแถวรับยา ใช้กับ `fetchReceiveSupplierRows` แทน `fetchDrugDetails` (3.4 MB)
+- **`buildSupplierLookup(rows)`** ([supplierLookup.js](../../src/lib/supplierLookup.js) · `npm run test:supplierlookup`) — บริษัทของแถวรับยา ใช้กับ `fetchReceiveSupplierRows` แทน `fetchDrugDetails` (3.4 MB) · แถวเดียวกันมีชื่อยา/ชนิดยา/สถานะรับ ให้ dropdown หน้าประวัติรับยาใช้ ไม่ต้องอ่านตารางซ้ำ
+- **`fetchDrugDetails({ withPolicy: false })`** — ไม่ดึงข้อความนโยบายคืน (376 → 240 KB บนเน็ต) ใช้ในแผนผัง + popup คืนบริษัท · แผนผังเติมทีหลังด้วย `fetchDrugDetailPolicies()` + `mergeDetailPolicies()` ([receiveMatch.js](../../src/lib/receiveMatch.js) · `npm run test:receivematch`) เมื่อเปิดโมดอลติดตาม · **ก่อนนโยบายมาครบห้ามคิดกำหนดคืน** (จะตกไปใช้นโยบายระดับบริษัท วันผิด) และปิดปุ่มพิมพ์/Excel
+- **วัดขนาดต้องดูขนาดบนเน็ต** — Supabase ส่งแบบ gzip อยู่แล้ว ตัวเลขใน `perf-pages.mjs` เป็นขนาดหลังคลาย (ใหญ่กว่า ~9 เท่า) · dev server ยิงซ้ำ 2 เท่า (StrictMode)
 - ตัววัด: `scripts/perf-pages.mjs` (ทุกเมนู) · `scripts/perf-home-load.mjs` (หน้าหลัก)

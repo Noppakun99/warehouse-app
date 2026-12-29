@@ -14,6 +14,7 @@ import {
   pickMainUnit, stockTotalInMainUnit, latestPurchaseUnit, buildSearchIndex, buildDrugProfile, normDept,
   latestPolicyByCompany, COMPANY_WIDE_POLICY_PREFIX, usageBaseQty, buildBillIndex, usageMonthsBase, isPendingRow,
 } from './drugProfile.js'
+import { receiveDetailKey } from './receiveMatch.js'
 import { leadTimeFromReceipts, rateFromMonths } from './dispenseCheck.js'
 import { buildDrugUsageReport } from './usageReport.js'
 import { isoMonthsAgo, isoPrevMonthEnd, listMonthYM, thaiMonthLabel } from './reorder.js'
@@ -243,13 +244,16 @@ export async function reconcileLocationMoves(auth = {}) {
 
 // --- Drug Details (ดึงจาก receive_logs แทน drug_details) ---
 
-export async function fetchDrugDetails() {
+const DETAIL_POLICY_COLS = 'drug_swap_policy, swap_tier_detail, swap_condition_am'
+
+// withPolicy: false = ไม่ดึงข้อความนโยบายคืน (ราว 1 ใน 3 ของขนาดบนเน็ต) — หน้าที่ไม่แสดงนโยบาย หรือเติมทีหลังด้วย fetchDrugDetailPolicies
+export async function fetchDrugDetails({ withPolicy = true } = {}) {
   if (!supabase) return null
 
   const result = {}
-  const rows = await _pagedParallel('receive_logs', 'drug_code, drug_name, lot, bill_number, po_number, exp, supplier_current, supplier_prev, supplier_changed, drug_swap_policy, swap_tier_detail, swap_return_pct, swap_condition_am, drug_type, safety_stock, leadtime, sum_of_lead_time, price_per_unit, receive_date, inspect_date, qty_received, receive_status, purchase_type')
+  const rows = await _pagedParallel('receive_logs', `drug_code, drug_name, lot, bill_number, po_number, exp, supplier_current, supplier_prev, supplier_changed, drug_type, price_per_unit, receive_date, inspect_date, qty_received, receive_status, purchase_type${withPolicy ? `, ${DETAIL_POLICY_COLS}` : ''}`)
   rows.forEach(row => {
-    const key = `${(row.drug_code || '-').trim().toLowerCase()}|${(row.lot || '-').trim().toLowerCase()}|${(row.bill_number || '-').trim().toLowerCase()}`
+    const key = receiveDetailKey(row)
     if (!result[key]) {
       result[key] = {
         _code: row.drug_code,
@@ -261,12 +265,8 @@ export async function fetchDrugDetails() {
         _company: row.supplier_current,
         _drug_swap_policy: row.drug_swap_policy,
         _swap_tier_detail: row.swap_tier_detail,   // เฟส 2 (ADR-0014) — structured tier (parseReturnPolicyV2)
-        _swap_return_pct: row.swap_return_pct,
         _swap_condition_am: row.swap_condition_am,  // finding #2 — flag แตกต่างกัน/เดียวกัน
         _drug_type: row.drug_type,
-        safety_stock: row.safety_stock,
-        leadtime: row.leadtime,
-        sum_of_lead_time: row.sum_of_lead_time,
         price_per_unit: row.price_per_unit,
         supplier_current: row.supplier_current,
         supplier_prev: row.supplier_prev,
@@ -281,6 +281,12 @@ export async function fetchDrugDetails() {
   })
 
   return Object.keys(result).length > 0 ? result : null
+}
+
+/** ข้อความนโยบายคืนต่อบิล — แถวดิบให้ mergeDetailPolicies (receiveMatch.js) เติมลงผล fetchDrugDetails({ withPolicy: false }) */
+export async function fetchDrugDetailPolicies() {
+  if (!supabase) return []
+  return _pagedParallel('receive_logs', `drug_code, lot, bill_number, ${DETAIL_POLICY_COLS}`)
 }
 
 // --- Import Receive Logs from CSV text ---
@@ -3883,10 +3889,10 @@ async function _pagedParallel(table, cols, filter = (q) => q) {
   return pages.flat()
 }
 
-/** แถวรับยาเฉพาะคอลัมน์ที่ใช้หาชื่อบริษัท (buildSupplierLookup) — เบากว่า fetchDrugDetails ที่พ่วงข้อความนโยบาย */
+/** แถวรับยาเฉพาะคอลัมน์ที่ใช้หาชื่อบริษัท (buildSupplierLookup) + ตัวเลือกชื่อยา/ชนิดยาของหน้าประวัติรับยา — อ่านตารางรอบเดียว */
 export async function fetchReceiveSupplierRows() {
   if (!supabase) return []
-  return _pagedParallel('receive_logs', 'drug_code, lot, bill_number, price_per_unit, supplier_current')
+  return _pagedParallel('receive_logs', 'drug_code, lot, bill_number, price_per_unit, supplier_current, drug_name, drug_type, receive_status')
 }
 
 // นับแถวก่อนแล้วยิงทุกหน้าพร้อมกัน (เดิมทีละหน้า ~7 วิผ่าน hotspot)

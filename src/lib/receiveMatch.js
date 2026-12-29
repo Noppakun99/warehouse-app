@@ -14,6 +14,26 @@ export function normExpDate(raw) {
   return s;
 }
 
+// key ของบิลในผล fetchDrugDetails — รหัส|lot|เลขบิล
+export function receiveDetailKey(row) {
+  const k = (v) => (v || '-').trim().toLowerCase();
+  return `${k(row.drug_code)}|${k(row.lot)}|${k(row.bill_number)}`;
+}
+
+// เติมข้อความนโยบายคืน (fetchDrugDetailPolicies) ลงผล fetchDrugDetails({ withPolicy: false })
+// key ซ้ำใช้แถวแรก เหมือน fetchDrugDetails — ผลต้องเท่ากับโหลดรวมมาตั้งแต่แรก
+export function mergeDetailPolicies(details, policyRows) {
+  const byKey = new Map();
+  for (const r of policyRows || []) {
+    const k = receiveDetailKey(r);
+    if (!byKey.has(k)) byKey.set(k, r);
+  }
+  return Object.fromEntries(Object.entries(details || {}).map(([k, d]) => {
+    const p = byKey.get(k);
+    return [k, p ? { ...d, _drug_swap_policy: p.drug_swap_policy, _swap_tier_detail: p.swap_tier_detail, _swap_condition_am: p.swap_condition_am } : d];
+  }));
+}
+
 // บิลใน receive_logs ที่ match item — scope แคบ→กว้าง: (1) รหัส+lot+exp (2) รหัส+lot (3) รหัส
 // คืน { rows, scope } — scope บอกว่าข้อมูลตรง lot จริง หรือระดับรหัส (lot ไม่มีใน log)
 // ⚠️ helper นี้ต้องคง fallback กว้างไว้ (supplierForLot/เติมบริษัท-นโยบาย พึ่งระดับรหัส) —
