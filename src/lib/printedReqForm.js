@@ -53,7 +53,7 @@ const FORMS = {
   //   ไม่ใส่ยาตัดออกจากบัญชี — ใบนี้มีแต่ตัวที่หน่วยงานเบิกบ่อย
   drug: {
     title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา',
-    revision: '29/12/2569', // Tetracaine 15ml → 1ml (หัวหน้าเปลี่ยนขนาด 26/11/2569) — ใบอื่นไม่เปลี่ยน จึงไม่ขยับ REVISION รวม
+    revision: '30/12/2569', // รหัส Folic + KY 5g ตาม HosXP · 29/12 Tetracaine 15ml → 1ml — ใบอื่นไม่เปลี่ยน จึงไม่ขยับ REVISION รวม
     rowH: 20,
     blank: 5,
     items: [
@@ -80,8 +80,8 @@ const FORMS = {
       ['1680032', 'PotassiumChlorideElixir 500mg(6.67meq)/5ml ,30ml', 'ขวด', 'Syrup'],
       ['1000227', 'Acetaminophen 500mg ,Para', '1000เม็ด', 'Tablet'],
       ['1000131', 'Ferrous Fumarate 200mg', '1000เม็ด', 'Tablet'],
-      ['1000135', 'Folicacid 5mg', '1000เม็ด', 'Tablet'],
-      ['S1460512', 'LubricantgelKyjell 5gm', 'ซอง', 'มิใช่ยา'],
+      ['1690139', 'Folicacid 5mg', '1000เม็ด', 'Tablet'],
+      ['1530001', 'LubricantgelKyjell 5gm', 'ซอง', 'มิใช่ยา'],
     ],
   },
   supply: {

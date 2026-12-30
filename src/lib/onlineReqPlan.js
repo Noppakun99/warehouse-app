@@ -70,7 +70,7 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
     const pendingBills = [...new Set(pending.map(m => txt(m.invoice)).filter(Boolean))]
     const avail = rows.filter(m => !isPending(m) && !isExpired(m) && num(m.u) > 0)
     if (rows.some(m => txt(m.result).includes('ตัดออก'))) flags.push('ยาตัดออกจากบัญชี')
-    if (code === '1000135') flags.push('Folic: ตรวจกฎ lot เซ็นทรัล/GPO (memory folic-central-lot-first)')
+    if (code === '1690139') flags.push('Folic: ตรวจกฎ lot เซ็นทรัล/GPO (memory folic-central-lot-first)')
 
     const lots = avail.map(m => {
       const { packSize, baseUnit } = parseUnit(m.unit)

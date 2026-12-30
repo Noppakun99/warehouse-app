@@ -96,6 +96,14 @@ console.log('=== จ่ายไม่ครบ ===');
   eq('ไม่พบรหัส = ไม่มีแถว + flag', [p.lines.length, p.items[0].flags[0]], [0, 'ไม่พบรหัสใน Master — ถาม user']);
 }
 
+console.log('=== กฎ lot รายยา ===');
+{
+  // รหัส Folic เปลี่ยน 1000135 → 1690139 (30/12/2569) — เปลี่ยนรหัสอีกแล้วลืมแก้ที่นี่ คำเตือนจะหายเงียบ
+  const plan = (code) => planRequisition(req([{ drug_code: code, requested_qty: 100 }]), [M({ code })], { today });
+  eq('Folic 1690139 ขึ้นคำเตือนกฎ lot', plan('1690139').flags.some(f => f.includes('Folic: ตรวจกฎ lot')), true);
+  eq('ยาอื่นไม่ขึ้นคำเตือน Folic', plan('X1').flags.some(f => f.includes('Folic')), false);
+}
+
 console.log('=== รายการซ้ำรหัสในใบเดียว ===');
 {
   const p = planRequisition(req([{ requested_qty: 100 }, { requested_qty: 100 }]), [M({ lot: 'A', u: 1 }), M({ lot: 'B', u: 5 })], { today });
