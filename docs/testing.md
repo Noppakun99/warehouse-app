@@ -48,6 +48,7 @@ TEST_STAFF_USER=<ชื่อผู้ใช้> TEST_STAFF_PASS='<รหัส�
 | `26-req-sign-followups.spec.js` | ลายเซ็น 4 ข้อ: เซ็นหลายใบ · ส่งกลับแก้ไข · ผู้ตรวจ = คนล็อกอิน · จ่ายออกแล้วเด้งให้เซ็น · popup แจ้งผลทุกขั้น (บันทึกไม่ลงต้องไม่ขึ้นว่าสำเร็จ) — จำลองทั้งหมดรวมบัญชีล็อกอิน ไม่แตะฐานจริง |
 | `27-dark-mode-contrast.spec.js` | ธีมมืด/สว่าง 375px: ช่องกรอกหน้าเปลี่ยนรหัสผ่าน + ตัวเลขปุ่มตะกร้ายา ต่างจากพื้น ≥ 4.5 — ดักคำสั่งเขียน ไม่แตะข้อมูลจริง |
 | `28-cart-popup.spec.js` | popup หลังเพิ่มยาเข้าตะกร้า 375px: อยู่กลางส่วนที่มองเห็นแม้แป้นพิมพ์ดันหน้า (จำลอง `visualViewport`) · แตะทะลุได้ — ดักคำสั่งเขียน ไม่แตะข้อมูลจริง |
+| `29-usage-summary.spec.js` | แท็บสรุปการใช้งาน (Audit Log) 375px: เปลี่ยนช่วงแล้วเปลี่ยนทั้งหน้า · ไม่นับบัญชีทดสอบ · ไม่ล้นจอ — จำลอง `audit_logs` + ดักคำสั่งเขียน · `REAL_DATA=1 SHOT_DIR=…` = อ่านข้อมูลจริงแล้วถ่ายภาพ |
 
 ## Notes
 
@@ -121,6 +122,7 @@ npm run test:dmsic         # Golden tests สำหรับ src/lib/dmsicReport
 npm run test:drugprofile   # Golden tests สำหรับ src/lib/drugProfile.js — บัตรยา + ค้นหายา: ยอดรวม = โมดอลรายการยาในคลัง, ต่ำกว่า SS = Dashboard, บรรทัด lot+exp, บิลของ lot, เรท/คงอยู่ได้อีก = สูตรหน้าวิเคราะห์สั่งซื้อ, ประวัติเบิกหน่วยงานตัวเอง, โน้ตอธิบายหน่วย, นโยบายคืนราย lot + ค้นหา/จัดกลุ่มตามบริษัท (274 assertions)
 npm run test:locationmove  # Golden tests สำหรับ src/lib/locationMove.js — ใบแจ้งย้ายที่เก็บ: กอง code+lot+ที่เก็บ · MainLog · overlay · ย้ายต่อ/ย้ายกลับ · reconcile (30 assertions)
 npm run test:headreports  # Golden tests สำหรับ src/lib/headReports.js — หน้ารายงานส่งหัวหน้า: ยอดคงคลัง · หมดอายุ · สรุปเบิก · แจ้งซื้อรอของ · สรุปรับยาแยกซื้อ/สนับสนุน/บริจาค/อื่นๆ + รายเดือน · เดือนสำรองคลัง SR-MMS-0201 + แผนลดมูลค่า (79 assertions — รวมการ์ด 7 เสนอแจ้งซื้อ)
+npm run test:usagesummary # Golden tests สำหรับ src/lib/usageSummary.js — สรุปการใช้งาน: แยกคน/ทดสอบ/ระบบ · ตัดวันเวลาไทย · ปีงบ · ใบไม่ซ้ำ (27)
 npm run test:returnplan   # Golden tests สำหรับ src/lib/returnPlan.js — ยาต้องเปลี่ยนคืนบริษัท: คัด lot ใช้ไม่ทัน · เรทแปลงหน่วยย่อย · 4 กลุ่ม · ด่วน · lot ไม่มีบิล (41)
 npm run test:reqsign      # Golden tests ลายเซ็นบนจอในใบเบิก (45) — สิทธิ์รายช่อง · hash รายการ · ใครดูภาพ/ยกเลิกได้ · วันที่เวลาไทย · กรอบภาพลายเซ็น
 npm run test:regulardrugs # Golden tests สำหรับ src/lib/regularDrugs.js — ยาที่หน่วยงานเบิกประจำ + จำนวนแนะนำ + ถึงรอบเบิก · ไม่ได้เบิกนาน · หมวดยา · ใช้ทันกำหนดไหม (34 assertions)

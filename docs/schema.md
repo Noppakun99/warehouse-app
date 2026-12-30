@@ -55,10 +55,7 @@ RLS enabled with public read/write policies (internal app)
 ## Audit Log Retention
 
 - ใช้ **pg_cron** extension รันทุกคืน 02:00 UTC (09:00 น. ไทย)
-- Retention rules:
-  - `login` → 90 วัน
-  - `export_excel` → 180 วัน
-  - action อื่น (import, return, requisition) → 2 ปี
+- Retention: **ทุก action → 2 ปี** (30/12/2569 · เดิม `login` 90 วัน `export_excel` 180 วัน) — แท็บสรุปการใช้งานดูทั้งปีงบได้เพราะข้อนี้ ลดลงเมื่อไรยอดปีงบจะขาดแบบเงียบ
 - ถ้ามียาควบคุมพิเศษ → เปลี่ยนเป็น 3 ปี ตามระเบียบกระทรวงสาธารณสุข
 - ตรวจสอบ job: `SELECT * FROM cron.job WHERE jobname = 'audit-log-retention';`
 

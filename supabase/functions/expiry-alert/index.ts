@@ -203,8 +203,9 @@ function parseExpDate(raw: string | null | undefined): Date | null {
   return isNaN(d.getTime()) ? null : d;
 }
 
+/** แสดงผลเท่านั้น (พ.ศ.) — ห้ามเอาไป parse ต่อ */
 function fmtDate(d: Date): string {
-  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear() + 543}`;
 }
 
 function daysLeft(exp: Date, today: Date): number {
@@ -888,10 +889,10 @@ const jsonResponse = (obj: unknown) => new Response(JSON.stringify(obj), { heade
 function ymdOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-/** YYYY-MM-DD → d/m/yyyy (รูปแบบเดียวกับ fmtDate) */
+/** YYYY-MM-DD → d/m/พ.ศ. (รูปแบบเดียวกับ fmtDate) */
 function ymdLabel(ymd: string): string {
   const m = String(ymd || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${parseInt(m[3])}/${parseInt(m[2])}/${m[1]}` : "-";
+  return m ? `${parseInt(m[3])}/${parseInt(m[2])}/${parseInt(m[1]) + 543}` : "-";
 }
 
 /**

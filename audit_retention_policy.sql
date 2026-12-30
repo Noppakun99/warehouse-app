@@ -18,20 +18,9 @@ SELECT cron.schedule(
   'audit-log-retention',   -- ชื่อ job
   '0 2 * * *',             -- ทุกวัน 02:00 UTC (09:00 น. ไทย)
   $$
-    -- login: เก็บ 90 วัน
+    -- ทุก action (รวม login และ export_excel): เก็บ 2 ปี
     DELETE FROM audit_logs
-    WHERE action = 'login'
-      AND created_at < NOW() - INTERVAL '90 days';
-
-    -- export_excel: เก็บ 180 วัน
-    DELETE FROM audit_logs
-    WHERE action = 'export_excel'
-      AND created_at < NOW() - INTERVAL '180 days';
-
-    -- ทุก action อื่น (import, return, requisition ฯลฯ): เก็บ 2 ปี
-    DELETE FROM audit_logs
-    WHERE action NOT IN ('login', 'export_excel')
-      AND created_at < NOW() - INTERVAL '2 years';
+    WHERE created_at < NOW() - INTERVAL '2 years';
   $$
 );
 
@@ -45,11 +34,8 @@ WHERE jobname = 'audit-log-retention';
 -- ============================================================
 -- หมายเหตุ: Retention Policy
 -- ============================================================
--- action = 'login'                      → เก็บ 90 วัน
--- action = 'export_excel'               → เก็บ 180 วัน
--- action อื่น (import_inventory,        → เก็บ 2 ปี
---   import_receive, insert_return,
---   requester_delete_requisition, ฯลฯ)
+-- ทุก action → เก็บ 2 ปี (user อนุญาต 30/12/2569)
+-- เดิม login 90 วัน · export_excel 180 วัน → สรุปการใช้งานทั้งปีงบไม่ครบ ทั้งที่ตารางมีแค่ ~2 MB
 --
 -- เหตุผล: บันทึกยา/การรับ-จ่าย มีนัยทางกฎหมายตามมาตรฐานเภสัชกรรม
 -- ถ้ามียาควบคุมพิเศษ → เปลี่ยน '2 years' เป็น '3 years'
