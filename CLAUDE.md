@@ -7,10 +7,7 @@
 **ทำงานแบบ senior software engineer ทุกครั้ง** — ไม่ใช่แค่เขียนโค้ดให้เสร็จ แต่ตรวจสอบเชิงระบบ:
 
 1. **คิดเป็นระบบ ไม่ใช่เป็นไฟล์** — แก้ฟีเจอร์ใหม่ต้องตรวจให้ครบ: DB layer (`db.js`) + UI + audit log + notification + permission + mobile + E2E test
-2. **Cross-cutting concerns ต้องครอบคลุมทุก sub-app**:
-   - **Audit log**: ทุก mutation (INSERT/UPDATE/DELETE) ต้องเรียก `insertAuditLog` พร้อม `auth` ครบ
-   - **Notification bell**: action สำคัญที่ staff ต้องรู้ → เพิ่มใน `NOTIF_LABELS` + handler `notifMessage()` ใน [NotificationBell.jsx](src/NotificationBell.jsx) (ดู Critical Rule #12 — ต้อง sync 3 ที่)
-   - **Permission**: action ใหม่ต้องเช็คว่า role ไหนทำได้ (`GRANTABLE_SYSTEMS` ใน [UserManagementApp.jsx](src/UserManagementApp.jsx) — `SYSTEM_ACCESS` ลบทิ้งแล้ว 2026-08-01 ดู Critical Rule #23)
+2. **Cross-cutting concerns ต้องครอบคลุมทุก sub-app** — audit log · กระดิ่ง · สิทธิ์ → [src/CLAUDE.md](src/CLAUDE.md) §Cross-cutting
 3. **Verify ก่อนสรุปเสมอ** — `npm run lint` + reproduce ปัญหา + ตรวจ side-effect ในไฟล์อื่น (ดู section "Verify ก่อนสรุป" ด้านล่าง)
 4. **คุณภาพมากกว่าความเร็ว** — เจอ gap ระหว่างทาง (เช่น label หายไปใน UI) ให้ flag กับ user ก่อนเสมอ ไม่เงียบ
 5. **ไม่ duplicate test/skill** — ก่อนเพิ่มไฟล์ test/skill ใหม่ ต้อง grep หาของเดิมก่อน (กฎ "อ่านก่อนแก้")
@@ -149,17 +146,8 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 
 ## Technical References
 
-- **DB layer**: `src/lib/db.js` — query/insert/delete ทุกตัวอยู่ที่นี่เท่านั้น
-- **Supabase client**: `src/lib/supabase.js` — อย่า import ตรงใน component
-- **Icon**: `lucide-react` — ห้ามใช้ emoji ใน UI, ห้าม icon library อื่น
-- **Date format**: DB = ISO `YYYY-MM-DD`, UI = `DD/MM/YYYY` (พ.ศ. +543)
-- **Thai font in print**: Sarabun ผ่าน Google Fonts (ใน print popup เท่านั้น)
-- **Env vars**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` ต้องมาจาก `.env`
-- **Tailwind**: 3.x — เลี่ยง arbitrary values (`w-[123px]`) ถ้าทำได้
-- **React**: 19.x — functional components + hooks เท่านั้น
+งานโค้ด (DB layer · ไอคอน · วันที่ · Tailwind · React · env) → [src/CLAUDE.md](src/CLAUDE.md) §Technical References
 - **เว็บที่ต้องล็อกอิน (Supabase/Google/GitHub) · MCP supabase** → [docs/workflow.md §เบราว์เซอร์ + MCP](docs/workflow.md) — ห้าม Chromium ของ Playwright (ใช้ `scripts/open-chrome.ps1`) · token/รหัสผ่านห้ามพิมพ์ลงแชท · MCP token หมดอายุ 30/06/2570
-
-- **ฟังก์ชันกลาง + AP/Picking workflow** → [docs/architecture/modules-and-functions.md](docs/architecture/modules-and-functions.md)
 
 ## Critical Rules (ต้องอ่าน)
 
@@ -169,16 +157,10 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 
 ## Do Not (Hard Rules)
 
-กฎเฉพาะงานโค้ดอีก 12 ข้ออยู่ [src/CLAUDE.md](src/CLAUDE.md) §Do Not งานโค้ด (ตัวเต็ม code-rules-full.md)
+กฎเฉพาะงานโค้ดอีก 18 ข้ออยู่ [src/CLAUDE.md](src/CLAUDE.md) §Do Not งานโค้ด (ตัวเต็ม code-rules-full.md)
 
 - **🛑 อย่าพิมพ์ tool call เป็นข้อความ (กันหยุดกลางคัน)** — ทุกครั้งที่จะเรียก tool **ต้องเป็น proper tool invocation ผ่านระบบจริง** ห้าม emit `<invoke …>` / `<parameter …>` เป็น text ใน response เด็ดขาด เพราะมันจะกลายเป็นข้อความธรรมดา → turn จบโดย tool ไม่ทำงาน → "หยุดเอง". **เตือนตัวเองทุก turn:** (1) ก่อนปิด turn ถ้ายังมีงานค้าง ต้องมี tool call จริง ไม่ใช่ text ที่หน้าตาเหมือน tool call; (2) หลังเรียก tool ต้อง **เห็น tool result กลับมาก่อน** จึงเขียนข้อความสรุป — ถ้าไม่เห็น result แปลว่า call ไม่ได้ส่ง ให้เรียกใหม่ทันที **ห้ามจบ turn**. กับดักนี้มักเกิดหลัง `ToolSearch` โหลด schema ใหม่ (เช่น MCP) — ระวังเป็นพิเศษ
-- **อย่าเรียก `supabase` โดยตรงในไฟล์ component** — ต้องผ่าน `src/lib/db.js` เสมอ
-- **อย่าสร้างไฟล์ `.css` แยก** — Tailwind utility เท่านั้น
 - **อย่า hardcode ค่าใดๆ ที่ควรมาจาก `.env`** — โดยเฉพาะ API key และ URL
 - **อย่าเพิ่มฟีเจอร์ที่ไม่ได้ถูกขอ** — แก้เฉพาะที่ถาม ไม่ refactor รอบข้าง
-- **อย่าใช้ mock/hardcode data ใน component** — ถ้าไม่มี supabase ให้ return null หรือ empty state
-- **อย่าใช้ emoji ใน UI** — ใช้ `lucide-react` เท่านั้น
-- **อย่าเปลี่ยน UI text เป็นภาษาอังกฤษ** — ทุก label, placeholder, alert ต้องเป็นภาษาไทย
-- **อย่าเพิ่ม comment อธิบายโค้ดที่ self-evident** — เพิ่ม comment เฉพาะ logic ซับซ้อน
 - **อย่า push หรือ commit โดยไม่ได้รับคำสั่ง** — ถามก่อนเสมอ
 - **ยาออกจากบัญชี (มติ PTC) ต้องตั้งธง 2 ที่ — ที่เดียวไม่พอ**: (1) Master คอลัมน์ A `คงไว้`→`ตัดออก` ทุกแถวของรหัส = ที่แอปอ่าน (2) ชีทวิเคราะห์ AI `✂️ ตัดออก` = คุมการคำนวณสั่งซื้อ · แล้ว `import:master` + `import:reorder` · ผลในแอปทุกจุด (ห้ามเบิกเมื่อไม่มีของ · ยังเตือนหมดอายุ) → [CONTEXT.md §ตัดออก vs สั่งเมื่อขอ](CONTEXT.md)

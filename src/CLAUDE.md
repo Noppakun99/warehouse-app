@@ -46,9 +46,28 @@ Single-page React ไม่มี React Router — `navStack` ใน `AppRoot.js
 22. **Stock Ledger identity = cost-layer key (ราคาอยู่ใน key) · งวด closed freeze** — ห้ามรวมข้ามราคา · seed ใช้ค่าตรงจาก Excel (ADR-0007)
 23. **Permission = role + per-user grant** — sub-app ใหม่ key ตรง 3 ที่: `NAV_GROUPS item.page` · `GRANTABLE_SYSTEMS.key` · `defaultRoles` · ห้าม hard role-guard ใน sub-app
 
+## Cross-cutting (ทุก sub-app)
+
+**Cross-cutting concerns ต้องครอบคลุมทุก sub-app**:
+- **Audit log**: ทุก mutation (INSERT/UPDATE/DELETE) ต้องเรียก `insertAuditLog` พร้อม `auth` ครบ
+- **Notification bell**: action สำคัญที่ staff ต้องรู้ → เพิ่มใน `NOTIF_LABELS` + handler `notifMessage()` ใน [NotificationBell.jsx](src/NotificationBell.jsx) (ดู Critical Rule #12 — ต้อง sync 3 ที่)
+- **Permission**: action ใหม่ต้องเช็คว่า role ไหนทำได้ (`GRANTABLE_SYSTEMS` ใน [UserManagementApp.jsx](src/UserManagementApp.jsx) — `SYSTEM_ACCESS` ลบทิ้งแล้ว 2026-08-01 ดู Critical Rule #23)
+
+## Technical References
+
+- **DB layer**: `src/lib/db.js` — query/insert/delete ทุกตัวอยู่ที่นี่เท่านั้น
+- **Supabase client**: `src/lib/supabase.js` — อย่า import ตรงใน component
+- **Icon**: `lucide-react` — ห้ามใช้ emoji ใน UI, ห้าม icon library อื่น
+- **Date format**: DB = ISO `YYYY-MM-DD`, UI = `DD/MM/YYYY` (พ.ศ. +543)
+- **Thai font in print**: Sarabun ผ่าน Google Fonts (ใน print popup เท่านั้น)
+- **Env vars**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` ต้องมาจาก `.env`
+- **Tailwind**: 3.x — เลี่ยง arbitrary values (`w-[123px]`) ถ้าทำได้
+- **React**: 19.x — functional components + hooks เท่านั้น
+- **ฟังก์ชันกลาง + AP/Picking workflow** → [docs/architecture/modules-and-functions.md](docs/architecture/modules-and-functions.md)
+
 ## Do Not งานโค้ด
 
-ตัวเต็ม (เหตุการณ์ + วิธีเช็ค) = code-rules-full §Do Not งานโค้ด
+ตัวเต็ม (เหตุการณ์ + วิธีเช็ค) = code-rules-full §Do Not งานโค้ด · 6 ข้อท้าย ("อย่า…") ย้ายจาก root 30/12/2569 เป็นตัวเต็มแล้ว
 - subscribe ตารางใหม่ → เปิด realtime publication `supabase_realtime` (ลืม = เงียบ ไม่ error)
 - โมดอลส้มใกล้หมดอายุใช้ `[...expiredItems, ...nearExpiryItems]` ไม่ใช่ `nearExpiryItems` อย่างเดียว
 - ห้าม slice top-N ก่อน lookup ค่าในกราฟ
@@ -61,3 +80,9 @@ Single-page React ไม่มี React Router — `navStack` ใน `AppRoot.js
 - สถานะ "รอตรวจรับ" key `code|lot` ไม่ใช่ lot เดี่ยว
 - ห้าม `{qty} {unit}` ตรงๆ — ใช้ `unitLabel()`/`qtyWithUnit()` · ห้ามแก้ `parseUnit`
 - lot ห้ามแปลง scientific notation — ใช้ `normalizeLot()` · `normalizeNumericText()` เฉพาะ invoice/qtyReceived
+- **อย่าเรียก `supabase` โดยตรงในไฟล์ component** — ต้องผ่าน `src/lib/db.js` เสมอ
+- **อย่าสร้างไฟล์ `.css` แยก** — Tailwind utility เท่านั้น
+- **อย่าใช้ mock/hardcode data ใน component** — ถ้าไม่มี supabase ให้ return null หรือ empty state
+- **อย่าใช้ emoji ใน UI** — ใช้ `lucide-react` เท่านั้น
+- **อย่าเปลี่ยน UI text เป็นภาษาอังกฤษ** — ทุก label, placeholder, alert ต้องเป็นภาษาไทย
+- **อย่าเพิ่ม comment อธิบายโค้ดที่ self-evident** — เพิ่ม comment เฉพาะ logic ซับซ้อน
