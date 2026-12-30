@@ -4,8 +4,9 @@
  * ครอบ: derive ทิศทางจากชื่อ รพ. · แปลงวันที่/ตัวเลข/ขีด · key ตรงกับ unique index · diff 5 กอง
  */
 
+import { serialToThai } from './excelSerial.js'
 import {
-  parseSlashDate, isHomeHospital, loanKey, mapLoanCsvRow, parseLoanCsv, diffLoanImport, enMonthToThai, parseLoanGrid,
+  parseSlashDate, isHomeHospital, loanKey, mapLoanCsvRow, parseLoanCsv, diffLoanImport, slashToThaiLong, parseLoanGrid,
 } from './loanImport.js'
 
 let pass = 0, fail = 0
@@ -145,28 +146,26 @@ check('input null → ไม่ throw', diffLoanImport(null, null).inserts.lengt
 // ============================================================
 console.log('--- parseLoanGrid ---')
 
-check('เดือนอังกฤษ -> ไทย', enMonthToThai('25 February 2027') === '25 กุมภาพันธ์ 2027')
-check('เลขวันไม่เติมศูนย์', enMonthToThai('8 October 2027') === '8 ตุลาคม 2027')
-check('ตัวพิมพ์เล็กก็ได้', enMonthToThai('1 may 2026') === '1 พฤษภาคม 2026')
-check('ไทยอยู่แล้ว คงเดิม', enMonthToThai('25 กุมภาพันธ์ 2027') === '25 กุมภาพันธ์ 2027')
-check('ขีด คงเดิม', enMonthToThai('-') === '-')
-check('รูปแบบอื่น คงเดิม', enMonthToThai('25/02/2027') === '25/02/2027')
+check('DD/MM/YYYY -> ข้อความไทย', slashToThaiLong('25/02/2027') === '25 กุมภาพันธ์ 2027')
+check('เลขวันไม่เติมศูนย์', slashToThaiLong('08/10/2027') === '8 ตุลาคม 2027')
+check('ธันวาคม (เดือนสุดท้าย)', slashToThaiLong('31/12/2026') === '31 ธันวาคม 2026')
+check('ไม่ใช่วันที่ คงเดิม', slashToThaiLong('25 กุมภาพันธ์ 2027') === '25 กุมภาพันธ์ 2027' && slashToThaiLong('-') === '-')
 
-const s2t = (n) => {
-  const d = new Date(Date.UTC(1899, 11, 30) + Math.round(n) * 86400000)
-  return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`
-}
+const s2t = serialToThai   // ตัวเดียวกับที่แอปและ CLI ใช้จริง
 const GH = ['ลำดับ', 'รพ.ที่ขอยืม', 'เลขที่ใบยืม', 'รพ.ที่ให้ยืม', 'รหัสยา', 'รูปแบบ', 'ชื่อยา', 'Lot', 'Exp',
   'จำนวน', 'หน่วยนับ', 'ราคาต่อหน่วย', 'ราคารวมภาษี', 'วันที่ให้ยืม', 'บริษัทที่ให้ยืม',
   'วันที่รับคืนยา', 'เลขที่ใบคืน', 'บริษัทที่รับคืน']
 const gRaw = [1, 'รพ.คลองหลวง', 'ใบ001', 'รพ.ประชาธิปัตย์', '1590002', 'Tablet', 'ยาทดสอบ', 'L001',
   46443, 10, '30เม็ด', 8.7969, 263.90700000000004, 45702, 'องค์การเภสัชกรรม', 45796, 'ใบคืน001', 'องค์การเภสัชกรรม']
-const gFmt = [...gRaw]
-gFmt[8] = '25 February 2027'
 
-const gOut = parseLoanGrid([GH, gRaw], s2t, [GH, gFmt])
+const gOut = parseLoanGrid([GH, gRaw], s2t)
 check('อ่านได้ 1 แถว', gOut.rows.length === 1 && gOut.errors.length === 0)
 check('exp ใช้ข้อความไทย ไม่ใช่ DD/MM', gOut.rows[0].exp === '25 กุมภาพันธ์ 2027')
+// 29/12/2569: คอลัมน์ Exp ถูกตั้งเป็นวันที่แบบสั้น → นำเข้าจะเขียน exp ทับทั้งตารางเป็น "2/25/27"
+const expOf = (v) => parseLoanGrid([GH, gRaw.map((c, j) => (j === 8 ? v : c))], s2t).rows[0].exp
+check('exp จาก serial ที่มีเศษเวลา ไม่เลื่อนวัน', expOf(46443.75) === '25 กุมภาพันธ์ 2027')
+check('exp ที่พิมพ์เป็นข้อความ คงตามที่พิมพ์', expOf('25 กุมภาพันธ์ 2027') === '25 กุมภาพันธ์ 2027')
+check('exp ขีด/ว่าง → null', expOf('-') === null && expOf('') === null)
 check('วันที่ยืมจาก serial', gOut.rows[0].loan_date === '2025-02-14')
 check('วันที่คืนจาก serial', gOut.rows[0].return_date === '2025-05-19')
 check('ราคาปัดทศนิยม 2', gOut.rows[0].price_per_unit === 8.8)

@@ -338,7 +338,7 @@ export function readReceiveWorkbookGrids(XLSX, data) {
   return {
     receiveGrid: aoa(rws, true, true), receiveFmtGrid: aoa(rws, false, true),
     // ตรงกับ scripts/import-loan.mjs — blankrows:false
-    loanGrid: aoa(lws, true, false), loanFmtGrid: aoa(lws, false, false),
+    loanGrid: aoa(lws, true, false),
   }
 }
 
@@ -358,7 +358,7 @@ export function buildReceivePlan(p) {
   const receiveRows = parsed.rows
   const receiveDiff = diffRows(receiveRows, prevReceive, RECEIVE_SPEC)
 
-  const loanParsed = parseLoanGrid(p.loanGrid, serialToThai, p.loanFmtGrid)
+  const loanParsed = parseLoanGrid(p.loanGrid, serialToThai)
   const loanDiff = diffLoanImport(loanParsed.rows, p.prevLoans || [])
 
   const changed = (d) => d.added.length + d.removed.length + d.changed.length > 0

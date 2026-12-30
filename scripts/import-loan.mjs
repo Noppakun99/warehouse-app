@@ -38,9 +38,7 @@ try {
   const ws = wb.Sheets[SHEET]
   if (!ws) throw new Error(`ไม่พบชีท "${SHEET}" ในไฟล์`)
   const grid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: true, blankrows: false })
-  // grid ข้อความ — ใช้เฉพาะ exp ที่เก็บเป็นข้อความอิสระ ("25 กุมภาพันธ์ 2027")
-  const fmtGrid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, blankrows: false })
-  parsed = parseLoanGrid(grid, serialToThai, fmtGrid)
+  parsed = parseLoanGrid(grid, serialToThai)
 } catch (e) {
   die('อ่านชีทไม่สำเร็จ — ' + e.message)
 }
