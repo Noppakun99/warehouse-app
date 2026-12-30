@@ -53,7 +53,7 @@ const FORMS = {
   //   ไม่ใส่ยาตัดออกจากบัญชี — ใบนี้มีแต่ตัวที่หน่วยงานเบิกบ่อย
   drug: {
     title: 'ใบเบิกเวชภัณฑ์ยาและมิใช่ยา',
-    revision: '30/12/2569', // รหัส Folic + KY 5g ตาม HosXP · 29/12 Tetracaine 15ml → 1ml — ใบอื่นไม่เปลี่ยน จึงไม่ขยับ REVISION รวม
+    revision: '30/12/2569', // รหัส Folic + KY 5g ตาม HosXP · Tetracaine 1ml หน่วย 30หลอด ตรง Master · 29/12 เปลี่ยนจาก 15ml — ใบอื่นไม่เปลี่ยน จึงไม่ขยับ REVISION รวม
     rowH: 20,
     blank: 5,
     items: [
@@ -65,7 +65,7 @@ const FORMS = {
       ['1630054', 'Povidone-iodinegargle', '30ml', 'Apply'],
       ['1510302', 'Povidone-iodineoint 50gm', '50gm', 'Apply'],
       ['1440314', 'SilverSulfadiazine 500gm', 'bott', 'Apply'],
-      ['1690107', 'Tetracaine 0.5% ,eyedrop ,1ml', 'หลอด', 'Apply'],
+      ['1690107', 'Tetracaine 0.5% ,eyedrop ,1ml', '30หลอด', 'Apply'],
       ['1670031', 'BudesonidenebuliserPulmicort 2ml/unit', '20neb', 'Inhaler'],
       ['1460508', 'Ipratropium/Fenoteral Forte sol teva er ,berodualER', '21neb', 'Inhaler'],
       ['1690070', 'SalbutamolSulfate 0.5%w/v(5mg/ml) ,20ml', 'ขวด', 'Inhaler'],
