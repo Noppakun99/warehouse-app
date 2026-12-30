@@ -49,7 +49,7 @@ def measure():
 
 def norm(s):
     s = re.sub(r'^\s*(?:[-*]|\d+\.)\s+', '', s)
-    s = re.sub(r'\]\((?:\./|docs/)', '](', s)  # ลิงก์จาก root (docs/x) กับจากใน docs/ (./x) = ที่เดียวกัน
+    s = re.sub(r'\]\((?:\.\./|\./|docs/)', '](', s)  # ลิงก์จาก root (docs/x) กับจากใน docs/ (./x) = ที่เดียวกัน
     return re.sub(r'\s+', ' ', s).strip()
 
 

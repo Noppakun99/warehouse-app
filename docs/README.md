@@ -24,6 +24,14 @@ CLAUDE.md เป็นเอกสารหลัก — ดูภาพรว�
 
 | เรื่อง | ไฟล์ | อ่านเมื่อ |
 |---|---|---|
+| Monthly Stock Ledger | [ADR-0007](./adr/0007-monthly-stock-ledger.md) | แก้ `StockLedgerApp` / seed master CSV |
+| กางชีทเบิกรายเดือน | [ADR-0020](./adr/0020-dispense-sheet-unpivot-true-date.md) · [CONTEXT.md §ชีทเบิกรายเดือน](../CONTEXT.md) | นำเข้าเดือนย้อนหลัง |
+| รอบเปลี่ยน/คืนบริษัท VX | [ADR-0024](./adr/0024-vendor-exchange-cycle-number.md) · [CONTEXT.md §เลขที่รอบ](../CONTEXT.md) | แก้ `vendorExchange.js` / ฟอร์มคืนบริษัท |
+| ของส่งต่อผู้ดูแลไม่นับค้างคืน | [ADR-0025](./adr/0025-pass-through-loan-closed-on-handover.md) · [CONTEXT.md §ของค้างคืน](../CONTEXT.md) | แก้ `DrugLoanApp` |
+| Roadmap | [docs/roadmap.md](./roadmap.md) | วางแผน feature ใหม่ |
+| บอทประกาศรอบเบิก-รับ | [docs/features/requisition-announce.md](./features/requisition-announce.md) | แก้บอท / ปฏิทินวันหยุด |
+| Expiry Alert Edge Function | [docs/expiry-alert-edge-function.md](./expiry-alert-edge-function.md) | แก้/deploy expiry alert |
+| แจ้งซื้อแล้ว (รายงานซื้อยาเข้าแอป) | [docs/features/purchase-request.md](./features/purchase-request.md) · [ADR-0030](./adr/0030-purchase-request-from-excel-report.md) | แก้ `purchaseReportSheet.js` / แท็บแจ้งซื้อแล้ว / ป้ายบัตรยา |
 | ออกแบบ Dashboard ใหม่ | [handoff](./handoff-2026-10-10-dashboard.md) · [scripts](./handoff-2026-10-10-dashboard-scripts/) | grill ต่อ / แก้กฎตัดแถวของเรท |
 | ส่งต่อ 13/11 ใบพิมพ์ใบเบิก + ตะกร้าค้าง | [handoff](./handoff-2026-11-13-req-print-cart.md) | **เริ่มงานต่อจากเครื่องอื่น** |
 | ส่งต่อ 15/11 บัตรยา + E2E push แล้ว — **ค้างบันทึกการทำงาน 15/11** | [handoff](./handoff-2026-11-15-drug-card-push.md) | **เริ่มงานต่อจากเครื่องอื่น** (เครื่องคลัง 16/11) |

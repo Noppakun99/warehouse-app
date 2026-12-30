@@ -1,5 +1,9 @@
 # กฎงานโค้ด — ตัวเต็ม
 
+**ดัชนีเลขกฎ (ย้ายจาก CLAUDE.md 30/12/2569 · loop ลด token รอบ 9):**
+
+#1 Audit Log Auth · #2 Supabase 1000-row limit · #3 Date Input · #4 Print view · #5 Mobile layout · #6 Stat consistency · #7 Department list 2 ระบบ · #8 ReceiveLog scan · #9 Debugging data issues · #10 Edge Function email UTF-8 · #11 drug_swap_policy เป็น merged column · #12 Notification & AuditLog sync · #13 Reorder single source of truth · #22 Import master CSV "วิเคราะห์สั่งซื้อ" = header detect + strip emoji · #14 Date input อ่าน [docs/patterns.md](docs/patterns.md) ก่อนเสมอ · #15 Summary chart lookup ต้องใช้ map เต็ม ไม่ใช่ sliced top-N · #16 NON_DEPARTMENTS ใน DispenseLogApp · #17 AP Workflow search ค้นชื่อยาได้ · #18 dataRange state ใน summary modal · #19 AP bill identity = composite key ไม่ใช่ bill_number · #20 ยืนยันตรวจรับ = บังคับ checklist + รูป · #21 บิลสแกน AI ต้อง map drug_code ผ่าน `drug_name_alias` · #22 Stock Ledger identity = cost-layer key, ปิดงวด freeze · #23 Permission = role baseline + per-user grant (key ต้องตรง 3 ที่)
+
 > ย้ายคำต่อคำจาก `src/CLAUDE.md` 22/12/2569 (loop ลด token ข้อ 2 — src/CLAUDE.md ถูก hook บังคับอ่านทั้งไฟล์ใน 79/125 session · 26.5K ตัวอักษร/ครั้ง) · `src/CLAUDE.md` เหลือดัชนี 1 บรรทัด/ข้อ — **แก้โค้ดที่ตรงกับข้อไหน Grep `^N\. \*\*` หรือหัวข้อในไฟล์นี้แล้วอ่านข้อนั้นก่อน** · เลขข้อเดิม (โค้ด/เอกสารอ้าง "CLAUDE.md rule #N")
 > path / ลิงก์ทุกตัวอ้างจาก root ของ repo · "§Commands" = หัวข้อ `## Commands` ใน root `CLAUDE.md`
 

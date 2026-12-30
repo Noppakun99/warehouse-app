@@ -79,23 +79,16 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 | anon key เต็มสิทธิ์ | [ADR-0016](docs/adr/0016-anon-key-full-db-access.md) | **ก่อนสร้างตารางใหม่** / เก็บข้อมูลประเภทใหม่ |
 | Common patterns | [docs/patterns.md](docs/patterns.md) | **ทุกครั้ง** ก่อนแก้ component |
 | DB schema, Excel cols | [docs/schema.md](docs/schema.md) | แก้ DB schema / Excel export |
-| Monthly Stock Ledger | [ADR-0007](docs/adr/0007-monthly-stock-ledger.md) | แก้ `StockLedgerApp` / seed master CSV |
-| กางชีทเบิกรายเดือน | [ADR-0020](docs/adr/0020-dispense-sheet-unpivot-true-date.md) · [CONTEXT.md §ชีทเบิกรายเดือน](CONTEXT.md) | นำเข้าเดือนย้อนหลัง |
 | นโยบายคืนยา tier % + cond_am | [ADR-0014](docs/adr/0014-structured-return-policy-tier-percent.md) · [ADR-0015](docs/adr/0015-cond-am-does-not-override-explicit-tier.md) | แก้เตือนคืนบริษัท (sync 4 ที่ + redeploy edge fn) |
-| รอบเปลี่ยน/คืนบริษัท VX | [ADR-0024](docs/adr/0024-vendor-exchange-cycle-number.md) · [CONTEXT.md §เลขที่รอบ](CONTEXT.md) | แก้ `vendorExchange.js` / ฟอร์มคืนบริษัท |
 | ยืม-คืนมีมูลค่า | [handoff](docs/handoff-2026-10-04-loan-valuation.md) · [design](docs/design-loan-valuation.md) | แก้มูลค่ายืม-คืนใน Master / ขึ้นเดือน |
-| ของส่งต่อผู้ดูแลไม่นับค้างคืน | [ADR-0025](docs/adr/0025-pass-through-loan-closed-on-handover.md) · [CONTEXT.md §ของค้างคืน](CONTEXT.md) | แก้ `DrugLoanApp` |
-| แจ้งซื้อแล้ว (รายงานซื้อยาเข้าแอป) | [docs/features/purchase-request.md](docs/features/purchase-request.md) · [ADR-0030](docs/adr/0030-purchase-request-from-excel-report.md) | แก้ `purchaseReportSheet.js` / แท็บแจ้งซื้อแล้ว / ป้ายบัตรยา |
 | ผู้ทำงานคนที่ 2 (Claude Pro อีกบัญชี เครื่องคลัง) | [docs/second-operator.md](docs/second-operator.md) | **user พิมพ์ "รับช่วงงานต่อ"** / สลับบัญชี Claude / โควตาใกล้หมด |
 | Navigation + Sub-apps | [navigation-shell.md](docs/architecture/navigation-shell.md) · [sub-apps.md](docs/architecture/sub-apps.md) | แก้เมนู/แถบล่างจอ · แก้ sub-app หรือฟอร์มพิมพ์ |
-| Roadmap | [docs/roadmap.md](docs/roadmap.md) | วางแผน feature ใหม่ |
 | Testing | [docs/testing.md](docs/testing.md) | รัน/แก้ test |
 | Deployment | [docs/deployment.md](docs/deployment.md) | ขึ้นเว็บจริง / deploy ไม่ผ่าน |
 | ใบเบิกออนไลน์ → ชีทเบิก | [docs/features/online-requisition.md](docs/features/online-requisition.md) | ลงใบเบิกออนไลน์ห้องยาG / แก้ `online-req.mjs` · `onlineReqPlan.js` |
-| บอทประกาศรอบเบิก-รับ | [docs/features/requisition-announce.md](docs/features/requisition-announce.md) | แก้บอท / ปฏิทินวันหยุด |
-| Expiry Alert Edge Function | [docs/expiry-alert-edge-function.md](docs/expiry-alert-edge-function.md) | แก้/deploy expiry alert |
 | INVS มาตรฐาน สธ. | [docs/invs-warehouse-reference.md](docs/invs-warehouse-reference.md) | **ก่อนออกแบบฟีเจอร์คลังใหม่** |
 | วิธีทำงานกับ AI (Nate Herk) | [docs/reference-nateherk-ai-automation.md](docs/reference-nateherk-ai-automation.md) | ปรับ CLAUDE.md/skill/hook · **token ไม่พอ** |
+| Stock Ledger · กางชีทเบิก · รอบ VX · ของส่งต่อ · แจ้งซื้อแล้ว · บอทประกาศ · Expiry Alert · Roadmap | [docs/README.md §ดัชนีเพิ่มเติม](docs/README.md) | **ก่อนแก้เรื่องเหล่านี้** |
 | handoff เก่า (13/11 · 15/11 · 20/11 · 30/11) · แผน INVS · Dashboard · Apps Script backup · คลิปแอปมือถือ · ดีไซน์เมนู | [docs/README.md §ดัชนีเพิ่มเติม](docs/README.md) | ค้นเรื่องเก่า / reference |
 
 ## Skills (`.claude/skills/`)
@@ -166,13 +159,13 @@ Single-page React (ไม่มี React Router) — ทุก Supabase query �
 - **React**: 19.x — functional components + hooks เท่านั้น
 - **เว็บที่ต้องล็อกอิน (Supabase/Google/GitHub) · MCP supabase** → [docs/workflow.md §เบราว์เซอร์ + MCP](docs/workflow.md) — ห้าม Chromium ของ Playwright (ใช้ `scripts/open-chrome.ps1`) · token/รหัสผ่านห้ามพิมพ์ลงแชท · MCP token หมดอายุ 30/06/2570
 
-- **Key shared functions ย้ายไป [docs/architecture/modules-and-functions.md](docs/architecture/modules-and-functions.md)** (26/11/2569 — เดิมอยู่ src/CLAUDE.md) — `fetchDashboardAlerts` · บัตรยา/ค้นหา · `fetchDashboardCharts` · `printApBatch` · `printTrackingList` · `resolveAuditUserName` · `resolveDispenseDepartment` · `fetchInventoryLocations` · `importDrugLoans` · `billMatchesQuery` · `matchReceiveDetails` + AP Workflow stages + Picking workflow actions
+- **ฟังก์ชันกลาง + AP/Picking workflow** → [docs/architecture/modules-and-functions.md](docs/architecture/modules-and-functions.md)
 
 ## Critical Rules (ต้องอ่าน)
 
 **ดัชนีอยู่ [src/CLAUDE.md](src/CLAUDE.md) §Critical Rules (ต้อง Read ก่อนแก้โค้ด ดู §Architecture) · ตัวเต็มคำต่อคำ [docs/architecture/code-rules-full.md](docs/architecture/code-rules-full.md) (ย่อ 22/12/2569 ลด token)** — เลขกฎเดิม (โค้ด/เอกสารอ้าง "CLAUDE.md rule #N") · ดัชนี:
 
-#1 Audit Log Auth · #2 Supabase 1000-row limit · #3 Date Input · #4 Print view · #5 Mobile layout · #6 Stat consistency · #7 Department list 2 ระบบ · #8 ReceiveLog scan · #9 Debugging data issues · #10 Edge Function email UTF-8 · #11 drug_swap_policy เป็น merged column · #12 Notification & AuditLog sync · #13 Reorder single source of truth · #22 Import master CSV "วิเคราะห์สั่งซื้อ" = header detect + strip emoji · #14 Date input อ่าน [docs/patterns.md](docs/patterns.md) ก่อนเสมอ · #15 Summary chart lookup ต้องใช้ map เต็ม ไม่ใช่ sliced top-N · #16 NON_DEPARTMENTS ใน DispenseLogApp · #17 AP Workflow search ค้นชื่อยาได้ · #18 dataRange state ใน summary modal · #19 AP bill identity = composite key ไม่ใช่ bill_number · #20 ยืนยันตรวจรับ = บังคับ checklist + รูป · #21 บิลสแกน AI ต้อง map drug_code ผ่าน `drug_name_alias` · #22 Stock Ledger identity = cost-layer key, ปิดงวด freeze · #23 Permission = role baseline + per-user grant (key ต้องตรง 3 ที่)
+เจอ "rule #N" → เปิดเลขข้อใน src/CLAUDE.md
 
 ## Do Not (Hard Rules)
 
