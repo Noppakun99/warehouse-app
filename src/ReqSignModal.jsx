@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle, ChevronRight, Loader2, Lock, PenLine, RotateCcw, X } from 'lucide-react';
-import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, stepStatusReason, canVoidSignature } from '../supabase/functions/_shared/reqSign.js';
+import { AlertTriangle, ArrowLeft, CheckCircle, ChevronRight, Loader2, Lock, PenLine, RotateCcw, Undo2, X } from 'lucide-react';
+import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, stepStatusReason, canVoidSignature, sendBackBlockReason, sentBackText } from '../supabase/functions/_shared/reqSign.js';
 import { callRequisitionSign } from './lib/db';
 import { getSignSession, loginToSign, clearSignSession, loadSignatures } from './lib/reqSignSession';
 import { drawStrokes, hasSignature, strokesToPng } from './lib/signPad';
 import { qtyWithUnit } from './lib/drugProfile';
 import { isAlreadyGotQty } from './lib/alreadyGot';
+import { isOnBehalf } from './lib/reqOnBehalf';
 import Toast from './Toast';
 
 const STEPS = [1, 2, 3, 4, 5];
 const inputCls = 'w-full border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-2.5 text-base sm:text-sm text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1E90FF]';
-const primaryCls = 'w-full min-h-[44px] rounded-xl px-4 py-2.5 font-semibold text-sm bg-[#1E90FF] hover:bg-blue-600 text-white transition-colors flex items-center justify-center gap-2 disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400';
+export const primaryCls = 'w-full min-h-[44px] rounded-xl px-4 py-2.5 font-semibold text-sm bg-[#1E90FF] hover:bg-blue-600 text-white transition-colors flex items-center justify-center gap-2 disabled:bg-slate-200 disabled:text-slate-500 dark:disabled:bg-slate-700 dark:disabled:text-slate-400';
 const fmtAt = (iso) => new Date(iso).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Bangkok' });
 
 const StepNo = ({ n, tone }) => (
   <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold shrink-0 ${tone}`}>{n}</span>
 );
-const Problem = ({ children }) => (
+export const Problem = ({ children }) => (
   <p role="alert" className="flex items-start gap-2 text-sm text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2">
     <AlertTriangle size={15} className="shrink-0 mt-0.5" /><span>{children}</span>
   </p>
@@ -51,7 +52,7 @@ export function SignLogin({ appUser, onLogin, submitText = 'ยืนยัน�
   );
 }
 
-function SignaturePad({ strokesRef, onInk }) {
+export function SignaturePad({ strokesRef, onInk }) {
   const ref = useRef(null);
   const drawing = useRef(null); // pointerId ที่กำลังลาก — นิ้วที่สอง/ฝ่ามือไม่นับ
 
@@ -102,6 +103,61 @@ function SignaturePad({ strokesRef, onInk }) {
       {/* พื้นขาวทั้งสองธีม: ลายเซ็นสีดำตามที่จะพิมพ์ */}
       <canvas ref={ref} aria-label="กรอบเซ็นชื่อ" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         className="block w-full h-44 rounded-xl border-2 border-dashed border-sky-400 bg-white touch-none select-none cursor-crosshair" />
+    </div>
+  );
+}
+
+export function SignerCard({ session, label = '', onChange }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2">
+      <p className="text-sm min-w-0 text-slate-700 dark:text-slate-200">
+        {label || (session.person ? 'เซ็นในชื่อ' : 'บัญชี')} <b>{session.person?.full_name || session.user.username}</b>
+        {session.person?.position && <span className="block text-xs text-slate-500 dark:text-slate-400">{session.person.position}</span>}
+      </p>
+      {onChange && <button type="button" onClick={onChange} className="shrink-0 min-h-[36px] text-xs font-medium text-[#1E90FF] underline underline-offset-2">เปลี่ยนคน</button>}
+    </div>
+  );
+}
+
+export function TypedNameFields({ role, value, onChange }) {
+  const field = (key, label) => (
+    <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">{label}
+      <input type="text" maxLength={120} value={value[key]} onChange={e => onChange(r => ({ ...r, [key]: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
+    </label>
+  );
+  return <div className="grid sm:grid-cols-2 gap-2">{field('name', `ชื่อ-สกุล${role}`)}{field('position', 'ตำแหน่ง')}</div>;
+}
+
+// ช่อง ② ไม่เห็นชอบ → ส่งใบกลับให้ผู้เขียนคำขอแก้ พร้อมเหตุผล
+function SendBack({ reqId, session, onDone, onExpired }) {
+  const [open, setOpen] = useState(false);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const { req, rows } = await callRequisitionSign('send_back', { token: session.token, req_id: reqId, reason: why });
+      onDone(rows, 'ส่งกลับแก้ไขแล้ว ผู้เบิกเห็นในกระดิ่งและประวัติการเบิก', req);
+    } catch (e) { setError(e.message); setBusy(false); onExpired(e.message); }
+  };
+  if (!open) return (
+    <button type="button" onClick={() => setOpen(true)} className="w-full min-h-[44px] rounded-xl border border-red-300 dark:border-red-800 text-sm font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center justify-center gap-2">
+      <Undo2 size={15} /> ส่งกลับแก้ไข
+    </button>
+  );
+  return (
+    <div className="space-y-2">
+      <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ให้แก้อะไร
+        <input type="text" maxLength={300} value={why} onChange={e => setWhy(e.target.value)} className={`${inputCls} mt-1 font-normal`} placeholder="เช่น ลดจำนวน Paracetamol เหลือ 10 กล่อง" />
+      </label>
+      {error && <Problem>{error}</Problem>}
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setOpen(false)} disabled={busy} className="flex-1 min-h-[44px] rounded-xl border border-slate-300 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-200">ยกเลิก</button>
+        <button type="button" onClick={submit} disabled={busy || !why.trim()} className="flex-1 min-h-[44px] rounded-xl font-semibold text-sm bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 transition-colors">
+          {busy ? 'กำลังส่งกลับ…' : 'ยืนยันส่งกลับ'}
+        </button>
+      </div>
     </div>
   );
 }
@@ -159,35 +215,24 @@ function SignStep({ step, req, reqId, session, appUser, defaultReceiver, onSessi
 
       {!session ? <SignLogin appUser={appUser} onLogin={onSession} submitText="ยืนยันตัวตนเพื่อเซ็น" /> : (
         <>
-          <div className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2">
-            <p className="text-sm min-w-0 text-slate-700 dark:text-slate-200">
-              {external ? 'พยาน' : session.person ? 'เซ็นในชื่อ' : 'บัญชี'} <b>{session.person?.full_name || session.user.username}</b>
-              {session.person?.position && <span className="block text-xs text-slate-500 dark:text-slate-400">{session.person.position}</span>}
-            </p>
-            <button type="button" onClick={changePerson} className="shrink-0 min-h-[36px] text-xs font-medium text-[#1E90FF] underline underline-offset-2">เปลี่ยนคน</button>
-          </div>
+          <SignerCard session={session} label={external ? 'พยาน' : ''} onChange={changePerson} />
           {canExternal && (
             <label className="flex items-center gap-2 min-h-[36px] text-sm text-slate-700 dark:text-slate-200">
               <input type="checkbox" checked={external} onChange={e => setExternalPick(e.target.checked)} className="w-4 h-4" />
               ผู้รับยาไม่มีบัญชี ให้เซ็นบนเครื่องนี้ (คลังเป็นพยาน)
             </label>
           )}
-          {typed && (
-            <div className="grid sm:grid-cols-2 gap-2">
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ชื่อ-สกุล{external ? 'ผู้รับยา' : def.role}
-                <input type="text" maxLength={120} value={typed[0].name} onChange={e => typed[1](r => ({ ...r, name: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
-              </label>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ตำแหน่ง
-                <input type="text" maxLength={120} value={typed[0].position} onChange={e => typed[1](r => ({ ...r, position: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
-              </label>
-            </div>
-          )}
+          {typed && <TypedNameFields role={external ? 'ผู้รับยา' : def.role} value={typed[0]} onChange={typed[1]} />}
           {reason ? <Problem>{reason}</Problem> : <SignaturePad strokesRef={strokesRef} onInk={setInk} />}
           {error && <Problem>{error}</Problem>}
           {!reason && (
             <button type="button" onClick={submit} disabled={busy || !ready} className={primaryCls}>
               {busy ? <Loader2 size={15} className="animate-spin" /> : <PenLine size={15} />} {busy ? 'กำลังบันทึก…' : `ยืนยันลายเซ็น${def.role}`}
             </button>
+          )}
+          {step === 2 && !sendBackBlockReason({ person: session.person, user: session.user, req }) && (
+            <SendBack reqId={reqId} session={session} onDone={onSigned}
+              onExpired={(msg) => { if (!getSignSession(appUser)) { changePerson(); setError(msg); } }} />
           )}
         </>
       )}
@@ -269,7 +314,7 @@ export default function ReqSignModal({ req, auth = {}, initialStep = null, notic
   const changeSession = (s) => { if (s) setData(null); setSession(s); };
   const rowOf = (n) => data?.rows.find(r => r.step === n);
   const open = step ? rowOf(step) : null;
-  const done = (rows, text) => { setData(d => ({ ...d, rows })); setStep(null); setToast(text); };
+  const done = (rows, text, freshReq) => { setData(d => ({ ...d, rows, ...(freshReq ? { req: freshReq } : {}) })); setStep(null); setToast(text); };
 
   return (
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-end sm:items-center justify-center sm:p-4" onClick={e => { e.stopPropagation(); if (!step) onClose(); }}>
@@ -289,6 +334,7 @@ export default function ReqSignModal({ req, auth = {}, initialStep = null, notic
           {notice && step === initialStep && (
             <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle size={16} className="shrink-0" /> {notice}</p>
           )}
+          {data && !error && sentBackText(data.req) && <div className="mb-4"><Problem>{sentBackText(data.req)}</Problem></div>}
           {error ? <Problem>{error}</Problem> : !data ? (
             <p className="py-10 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> กำลังโหลด…</p>
           ) : !step ? (
@@ -320,7 +366,7 @@ export default function ReqSignModal({ req, auth = {}, initialStep = null, notic
             <SignedView sig={open} session={session} appUser={appUser} onSession={changeSession} onVoided={done} />
           ) : stepStatusReason(step, data.req) ? <Problem>{stepStatusReason(step, data.req)}</Problem> : (
             <SignStep key={step} step={step} req={data.req} reqId={req.id} session={session} appUser={appUser}
-              defaultReceiver={req.received_by || req.pickup_name} onSession={changeSession} onSigned={done} />
+              defaultReceiver={req.pickup_name || (isOnBehalf(req) ? '' : req.received_by)} onSession={changeSession} onSigned={done} />
           )}
         </div>
       </div>

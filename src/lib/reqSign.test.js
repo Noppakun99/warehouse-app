@@ -1,6 +1,6 @@
 // reqSign.test.js — Golden tests สำหรับ supabase/functions/_shared/reqSign.js · รัน: npm run test:reqsign
 import assert from 'node:assert/strict'
-import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson, hasRegisteredHead, stepsToRemind } from '../../supabase/functions/_shared/reqSign.js'
+import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson, hasRegisteredHead, stepsToRemind, sendBackBlockReason, sentBackText } from '../../supabase/functions/_shared/reqSign.js'
 import { strokeBox, hasSignature } from './signPad.js'
 
 let n = 0
@@ -71,6 +71,17 @@ eq(remind({ role: 'staff', department: 'คลังยา' }, headP, gReq), [2]
 const storeUser = { role: 'staff', department: 'คลังยา' }
 eq([remind(storeUser, null, { ...gReq, status: 'ready' }), remind(storeUser, null, gReq)], [[], [3]], 'เจ้าหน้าที่คลังถูกเตือนหลังจ่ายยา')
 eq(remind(storeUser, { is_active: true, steps: [5], departments: [] }, gReq), [], 'ช่อง 5 ไม่เตือน')
+// ส่งกลับแก้ไข (ช่อง 2)
+const back = (user, person, r) => sendBackBlockReason({ user, person, req: r })
+eq(back(er, null, erNew), null, 'หน่วยที่ไม่มีหัวหน้าในทะเบียน คนในหน่วยส่งกลับได้')
+eq(back(headP ? { role: 'staff', department: 'คลังยา' } : null, headP, { ...gReq, status: 'pending' }), null, 'หัวหน้าในทะเบียนส่งกลับได้')
+ok(back(gUser, null, { ...gReq, status: 'pending' }), 'คนอื่นในหน่วยที่มีหัวหน้าแล้ว ส่งกลับไม่ได้')
+ok(back(er, null, { ...erNew, sheet_entered_at: '2026-12-30' }), 'ลงชีทแล้วส่งกลับไม่ได้')
+ok(back(er, null, { ...erNew, status: 'approved' }), 'คลังอนุมัติแล้วส่งกลับไม่ได้')
+const sentBack = { ...erNew, sent_back_at: '2026-12-30', sent_back_by: 'หัวหน้า ก', sent_back_reason: 'ลดจำนวน' }
+eq(sentBackText(sentBack), 'หัวหน้า ก ส่งกลับแก้ไข: ลดจำนวน', 'ข้อความป้ายส่งกลับ')
+eq([sentBackText(erNew), sentBackText({ ...sentBack, status: 'dispensed' })], ['', ''], 'ไม่ได้ส่งกลับ/จ่ายแล้ว ไม่มีป้าย')
+eq(remind(er, null, sentBack), [1], 'ส่งกลับแล้วไม่เตือนช่อง 2 จนกว่าจะแก้')
 eq([remind(er, null, gReq), remind(er, null, { ...erReq, status: 'rejected' })], [[], []], 'ใบหน่วยอื่น/ไม่อนุมัติ ไม่เตือน')
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAA='

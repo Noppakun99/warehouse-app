@@ -34,9 +34,10 @@ import { normalizePickup, hasPickup, formatPickup, pickupStage, fmtPickupAt } fr
 import { PickupHandoffBlock, PickupPersonModal, CancelPickupModal } from './PickupHandoff';
 import Toast from './Toast';
 import ReqSignModal, { SignLogin } from './ReqSignModal';
+import ReqBatchSignModal from './ReqBatchSignModal';
 import { getSignSession, loadSignatures } from './lib/reqSignSession';
-import { signDateParts, samePerson } from '../supabase/functions/_shared/reqSign.js';
-import { fetchLotPolicyInputs, fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes, fetchDeptDispenseHistory } from './lib/db';
+import { signDateParts, samePerson, sentBackText } from '../supabase/functions/_shared/reqSign.js';
+import { fetchLotPolicyInputs, fetchCartDraft, saveCartDraft, deleteCartDraft, deleteRequesterRequisition, editRequesterRequisition, deleteRequesterRequisitionItems, clearRequisitionSentBack, REQUESTER_LOCKED_MSG, submitRequisition, withdrawRequisition, insertAuditLog, resolveAuditUserName, startPickingRequisition, verifyAndDispenseRequisition, markRequisitionDispensed, confirmReceivedRequisition, recordRequisitionPickup, ALREADY_RECEIVED_MSG, fetchInventoryByCodes, fetchLastInventoryImportAt, fetchAllInventoryRows, fetchDispenseCheckData, fetchDeptRecentDispense, fetchRequisitionsWithItems, fetchFormularyChanges, fetchSupplyStatus, fetchDepartmentRequisitions, fetchLatestRequisitionByType, fetchDrugImagesForCodes, fetchDeptDispenseHistory } from './lib/db';
 import { reqMatchesQuery, historyDrug, drugLinesFor, summarizeDrugLines, canRequesterModify } from './lib/reqHistoryView';
 import DrugSearchBar from './DrugSearchBar';
 import DrugImages from './DrugImages';
@@ -2750,7 +2751,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
   const [expanded, setExpanded]   = useState(null);
   const [confirmModal, setConfirmModal] = useState(null); // { type:'delete'|'edit', req }
   const [outReq, setOutReq]             = useState(null); // ReqOutputModal
-  const [signReq, setSignReq]           = useState(null); // ReqSignModal
+  const [signAt, setSignAt]             = useState(null); // ReqSignModal { req, step, notice }
   const [editDraft, setEditDraft]       = useState(null); // { note, items:[{id,requested_qty,note,...}] }
   const [editError, setEditError]       = useState(''); // error validate คงเหลือตอนแก้ใบเบิก
   const [editWarn, setEditWarn]         = useState(''); // เตือนขอเกินคงเหลือ (ไม่บล็อก — กดบันทึกซ้ำ = ยืนยัน)
@@ -2895,7 +2896,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
     try {
       const pickup = !hasPickup(req) && recvPickup.on ? normalizePickup(recvPickup, req.department) : null;
       await confirmReceivedRequisition(req.id, receiverName, auth, pickup);
-      setActionMsg({ text: 'ยืนยันรับยาสำเร็จ', tone: 'success' });
+      setSignAt({ req: { ...req, pickup_name: pickup?.pickup_name || req.pickup_name }, step: 4, notice: 'รับยาแล้ว เซ็นชื่อผู้รับยาต่อได้เลย', msg: receivedMsg(req) });
     } catch (e) {
       setActionMsg(e.message === ALREADY_RECEIVED_MSG ? { text: `${req.req_number} — ${e.message}`, tone: 'info' } : { text: 'เกิดข้อผิดพลาด: ' + e.message, tone: 'error' });
     }
@@ -2989,6 +2990,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         }
       }
       await deleteRequesterRequisitionItems(req.id, plan.removed.map(it => it.id));
+      await clearRequisitionSentBack(req);
       insertAuditLog({ action: 'requester_edit_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || info.department || '-', details: editAuditDetails({ req, department: info.department, removed: plan.removed, added: plan.added }) });
       const parts = [plan.added.length && `เพิ่ม ${plan.added.length} รายการ`, plan.removed.length && `ตัดออก ${plan.removed.length} รายการ`].filter(Boolean);
       setActionMsg({ text: `แก้ไขใบเบิกสำเร็จ${parts.length ? ` (${parts.join(' · ')})` : ''} — เจ้าหน้าที่คลังยารับทราบแล้ว`, tone: 'success' });
@@ -3046,7 +3048,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         <button onClick={load} className="text-slate-500 dark:text-slate-400 hover:text-[#1E90FF] p-1 transition-colors"><RefreshCcw size={18} /></button>
       </PageHeader>
 
-      <Toast message={actionMsg?.text} tone={actionMsg?.tone} onClose={() => setActionMsg(null)} />
+      <Toast message={actionMsg?.text} title={actionMsg?.title} tone={actionMsg?.tone} onClose={() => setActionMsg(null)} />
 
       <div className="flex-1 p-4 space-y-3">
         {/* Date range filter */}
@@ -3194,6 +3196,11 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                       แก้ไขล่าสุด: {new Date(req.updated_at).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'})}
                     </p>
                   )}
+                  {isPending && sentBackText(req) && (
+                    <p className="text-sm font-semibold text-red-700 dark:text-red-300 mt-1 flex items-start gap-1.5">
+                      <Undo2 size={14} className="shrink-0 mt-0.5" /> <span className="min-w-0 break-words">{sentBackText(req)}</span>
+                    </p>
+                  )}
                   {isPending && !canModify && (
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1">
                       <Lock size={11} className="shrink-0" /> {req.sheet_entered_at || isMine ? 'คลังยารับใบแล้ว — ต้องการแก้ไขให้ติดต่อคลังยา' : `แก้ไข/ลบได้เฉพาะผู้ส่งใบ (${req.requester_name || (isOnBehalf(req) ? 'คลังยา' : '-')})`}
@@ -3220,7 +3227,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
                     title="พิมพ์ / ส่งเป็น PDF — ใบเบิก · ใบปะหน้า · ใบขอเบิก · Excel">
                     <Printer size={15} /> พิมพ์
                   </button>
-                  <button onClick={e => { e.stopPropagation(); setSignReq(req); }}
+                  <button onClick={e => { e.stopPropagation(); setSignAt({ req }); }}
                     className="inline-flex items-center gap-1 px-2 py-1.5 text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-[#1E90FF] hover:bg-[#F0F8FF] dark:hover:bg-slate-800 rounded-lg transition-colors"
                     title="เซ็นใบเบิกบนจอ / ดูว่าใครเซ็นแล้ว">
                     <PenLine size={15} /> ลายเซ็น
@@ -3546,7 +3553,7 @@ function RequisitionHistory({ info, onBack, auth = {} }) {
         );
       })()}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_REQ} onClose={() => setOutReq(null)} />}
-      {signReq && <ReqSignModal req={signReq} auth={auth} onClose={() => setSignReq(null)} />}
+      {signAt && <ReqSignModal req={signAt.req} auth={auth} initialStep={signAt.step} notice={signAt.notice} onClose={() => { setSignAt(null); if (signAt.msg) setActionMsg(signAt.msg); load(); }} />}
     </div>
   );
 }
@@ -3732,9 +3739,18 @@ function ReqOutputModal({ req, auth, doc: initialDoc = 'sheet', defaultSort = SO
 }
 
 
+// popup แจ้งผลทุกขั้นของใบเบิก + บอกขั้นต่อไป (user สั่ง 30/12/2569)
+// ขั้นที่หน้าเซ็นเด้งต่อ (จ่ายออก · รับยา) ขึ้นหลังปิดหน้าเซ็น — ขึ้นพร้อมกันจะบังหัวหน้าต่างเซ็น
+const stepMsg = (title, r, next) => ({ title, tone: 'success', text: `${r.receipt_no || r.req_number} · ${r.department || '-'}\n${next}` });
+const receivedMsg = (r) => stepMsg('รับยาแล้ว', r, 'บันทึกการรับยาเรียบร้อย');
+const dispensedMsg = (r) => stepMsg('จ่ายออกแล้ว', r, `ขั้นต่อไป: ${pickupStage(r) === 'assigned' ? `รอ ${formatPickup(r)} กดรับของ`
+  : isOnBehalf(r) ? 'ผู้มารับได้ของแล้ว กด "รับยาแล้ว"' : 'รอผู้เบิกกดรับของ'}`);
+const mustOk = ({ error }) => { if (error) throw error; };
+
 function StaffRoot({ onBack, alreadyAuthed = false, auth = {}, onProxyRequest }) {
   const [authed, setAuthed]     = useState(alreadyAuthed);
   const [selected, setSelected] = useState(null);
+  const [toast, setToast]       = useState(null); // { title?, text, tone }
   // tab/date filter ยกขึ้นมาที่นี่ — กันรีเซ็ตเมื่อเปิดดูรายละเอียดใบเบิกแล้วกดย้อนกลับ
   const [filter, setFilter]         = useState('pending');
   const [dateFilter, setDateFilter] = useState(new Date().toISOString().slice(0, 10));
@@ -3759,8 +3775,14 @@ function StaffRoot({ onBack, alreadyAuthed = false, auth = {}, onProxyRequest })
       </div>
     );
   }
-  if (selected) return <RequisitionDetail req={selected} onBack={() => setSelected(null)} onDone={() => setSelected(null)} auth={auth} />;
-  return <StaffDashboard onLogout={() => alreadyAuthed ? onBack() : setAuthed(false)} onSelect={setSelected} auth={auth} filter={filter} setFilter={setFilter} dateFilter={dateFilter} setDateFilter={setDateFilter} onProxyRequest={onProxyRequest} />;
+  return (
+    <>
+      {selected
+        ? <RequisitionDetail req={selected} onBack={() => setSelected(null)} onDone={() => setSelected(null)} notify={setToast} auth={auth} />
+        : <StaffDashboard onLogout={() => alreadyAuthed ? onBack() : setAuthed(false)} onSelect={setSelected} notify={setToast} auth={auth} filter={filter} setFilter={setFilter} dateFilter={dateFilter} setDateFilter={setDateFilter} onProxyRequest={onProxyRequest} />}
+      <Toast message={toast?.text} title={toast?.title} tone={toast?.tone} onClose={() => setToast(null)} />
+    </>
+  );
 }
 
 // ============================================================
@@ -3817,8 +3839,9 @@ function StaffReceiveModal({ req, auth, onClose, onDone }) {
   const confirm = async () => {
     setSaving(true);
     try {
-      await confirmReceivedRequisition(req.id, actor, auth, hasPickup(req) ? null : normalizePickup(form, req.department));
-      onDone({ ok: true, text: `${req.req_number} รับยาแล้ว` });
+      const pickup = hasPickup(req) ? null : normalizePickup(form, req.department);
+      await confirmReceivedRequisition(req.id, actor, auth, pickup);
+      onDone({ ok: true, text: `${req.req_number} รับยาแล้ว`, signAt: { req: { ...req, pickup_name: pickup?.pickup_name || req.pickup_name }, step: 4, notice: 'รับยาแล้ว ให้ผู้รับยาเซ็นต่อได้เลย', msg: receivedMsg(req) } });
     } catch (e) {
       onDone({ ok: false, text: `${req.req_number} — ${e.message}` });
     }
@@ -3843,7 +3866,7 @@ function StaffReceiveModal({ req, auth, onClose, onDone }) {
 const STAFF_LIST_LIMIT = 200;
 const STAFF_LIST_WARN = 180;
 
-function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, dateFilter, setDateFilter, onProxyRequest }) {
+function StaffDashboard({ onLogout, onSelect, notify, auth = {}, filter, setFilter, dateFilter, setDateFilter, onProxyRequest }) {
   const wide = useMinWidth(1024);
   const [list, setList]         = useState([]);
   const [loading, setLoading]   = useState(true);
@@ -3853,6 +3876,8 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const [qType, setQType]       = useState('');
   const [behalfOnly, setBehalfOnly] = useState(false); // ประวัติ: เฉพาะใบที่คลังเบิกแทน
   const [recvReq, setRecvReq]   = useState(null); // ใบที่เปิดกล่องรับยาแทน
+  const [signAt, setSignAt]     = useState(null); // ReqSignModal { req, step, notice }
+  const [batchSign, setBatchSign] = useState(null); // ReqBatchSignModal { step, reqIds, notice }
   const [lots, setLots]         = useState({ key: '', byCode: {} });
   const tab = QUEUE_TABS.some(t => t.key === filter) ? filter : 'pending';
 
@@ -3940,33 +3965,45 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const bulkDelete = async () => {
     if (!visibleSelected.length) return;
     setBulkLoading(true);
-    const ids = visibleSelected;
-    for (const id of ids) {
+    const ids = [], fail = [];
+    for (const id of visibleSelected) {
       const req = list.find(r => r.id === id);
-      await supabase.from('requisition_items').delete().eq('requisition_id', id);
-      await supabase.from('requisitions').delete().eq('id', id);
+      try {
+        mustOk(await supabase.from('requisition_items').delete().eq('requisition_id', id));
+        mustOk(await supabase.from('requisitions').delete().eq('id', id));
+      } catch (e) { fail.push(`${req?.req_number || id} (${e.message})`); continue; }
+      ids.push(id);
       insertAuditLog({ action: 'delete_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || '-', details: { req_number: req?.req_number, requisition_id: id } });
     }
     setList(prev => prev.filter(r => !ids.includes(r.id)));
     setSelected(new Set());
     setBulkLoading(false);
+    notify(fail.length ? { tone: 'error', text: `ลบแล้ว ${ids.length} ใบ · ไม่สำเร็จ ${fail.length} ใบ: ${fail.join(' · ')}` }
+      : { tone: 'success', title: 'ลบใบเบิกแล้ว', text: `ลบออกจากระบบ ${ids.length} ใบ` });
   };
 
   const bulkApprove = async () => {
     if (!visibleSelected.length) return;
     setBulkLoading(true);
+    let okCount = 0;
+    const fail = [];
     for (const id of visibleSelected) {
       const req = list.find(r => r.id === id);
       if (!req || req.status !== 'pending' || awaitsSheetEntry(req)) continue;
-      for (const item of req.requisition_items || []) {
-        await supabase.from('requisition_items').update({ approved_qty: item.requested_qty }).eq('id', item.id);
-      }
-      await supabase.from('requisitions').update({ status: 'approved', updated_at: new Date().toISOString() }).eq('id', id);
+      try {
+        for (const item of req.requisition_items || []) {
+          mustOk(await supabase.from('requisition_items').update({ approved_qty: item.requested_qty }).eq('id', item.id));
+        }
+        mustOk(await supabase.from('requisitions').update({ status: 'approved', updated_at: new Date().toISOString() }).eq('id', id));
+      } catch (e) { fail.push(`${req.req_number} (${e.message})`); continue; }
+      okCount++;
       insertAuditLog({ action: 'update_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || '-', details: { req_number: req.req_number, requisition_id: id, action_detail: 'bulk_approve' } });
     }
     await load();
     setSelected(new Set());
     setBulkLoading(false);
+    notify(fail.length ? { tone: 'error', text: `อนุมัติแล้ว ${okCount} ใบ · ไม่สำเร็จ ${fail.length} ใบ: ${fail.join(' · ')}` }
+      : { tone: 'success', title: 'อนุมัติแล้ว', text: `อนุมัติ ${okCount} ใบ\nขั้นต่อไป: จัดยาในแถบ "รอจัด"` });
   };
 
   // เลื่อนขั้นหลายใบ (user สั่ง 26/11/2569) — ตรรกะเดียวกับกดในหน้าใบโดยไม่แก้อะไร
@@ -3977,7 +4014,6 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const canAdvance = (r) => advanceKind === 'pick' ? stageOf(r) === 'pick' && !!r.sheet_entered_at
     : advanceKind === 'check' ? ['check', 'ready'].includes(stageOf(r)) : false;
   const [advanceOpen, setAdvanceOpen] = useState(false);
-  const [advanceMsg, setAdvanceMsg] = useState(null); // { tone, text }
   const advRows = visibleSelected.map(id => list.find(r => r.id === id)).filter(Boolean);
   const advGo = advRows.filter(canAdvance);
   const advPlan = { go: advGo, skip: advRows.filter(r => !canAdvance(r)), short: advGo.reduce((s, r) => s + (flagsOf[r.id]?.short || 0), 0) };
@@ -3985,12 +4021,12 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   const bulkAdvance = async () => {
     if (!advPlan.go.length || !actorName) return;
     setBulkLoading(true);
-    const ok = [], fail = [];
+    const ok = [], fail = [], okIds = [];
     // ดึงแถวสดก่อน — คิวอาจค้าง (อีกเครื่องจัด/ผู้เบิกแก้ใบไปแล้ว) · สถานะไม่ใช่ขั้นเดิม = ข้าม ไม่เขียนทับ
     const { data: fresh, error: freshErr } = await fetchRequisitionsWithItems(advPlan.go.map(r => r.id));
     if (freshErr) {
       setBulkLoading(false); setAdvanceOpen(false);
-      setAdvanceMsg({ tone: 'red', text: `โหลดใบล่าสุดไม่สำเร็จ ยังไม่ได้เลื่อนขั้นใบไหน — ${freshErr.message}` });
+      notify({ tone: 'error', text: `โหลดใบล่าสุดไม่สำเร็จ ยังไม่ได้เลื่อนขั้นใบไหน — ${freshErr.message}` });
       return;
     }
     for (const old of advPlan.go) {
@@ -4007,7 +4043,7 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
         } else {
           await markRequisitionDispensed(r.id, auth);
         }
-        ok.push(old.req_number);
+        ok.push(old.req_number); okIds.push(old.id);
       } catch (e) { fail.push(`${old.req_number} (${e.message})`); }
     }
     await load();
@@ -4015,9 +4051,12 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
     setAdvanceOpen(false);
     setBulkLoading(false);
     const done = advanceKind === 'pick' ? 'จัดเสร็จ → รอตรวจจ่าย' : 'จ่ายออกแล้ว → รอผู้เบิกรับ';
-    setAdvanceMsg(fail.length
-      ? { tone: 'red', text: `${done} ${ok.length} ใบ · ไม่สำเร็จ ${fail.length} ใบ: ${fail.join(' · ')}` }
-      : { tone: 'green', text: `${done} ${ok.length} ใบ` });
+    const signNext = advanceKind === 'check' && okIds.length > 0; // หน้าเซ็นบอกผลแทนแถบแจ้ง (แถบจะบังหัวหน้าต่าง)
+    const msg = fail.length
+      ? { tone: 'error', text: `${done} ${ok.length} ใบ · ไม่สำเร็จ ${fail.length} ใบ: ${fail.join(' · ')}` }
+      : { tone: 'success', title: 'เลื่อนขั้นเรียบร้อย', text: `${done} ${ok.length} ใบ` };
+    if (fail.length || !signNext) notify(msg);
+    if (signNext) setBatchSign({ step: 3, reqIds: okIds, notice: `จ่ายออกแล้ว ${okIds.length} ใบ เซ็นชื่อผู้จ่ายยาต่อได้เลย`, msg: fail.length ? null : msg });
   };
 
   const chipSub = (t) => {
@@ -4030,11 +4069,12 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
   };
 
   const flagPills = (r) => {
-    const f = flagsOf[r.id];
-    if (!f) return null;
+    const back = sentBackText(r);
+    const f = flagsOf[r.id] || {};
     const st = stageOf(r);
     return (
       <>
+        {back && <Pill tone="red" wrap>{back}</Pill>}
         {f.short > 0 && <Pill tone="red">{st === 'check' || st === 'ready' ? 'จัดไม่ครบ' : 'ไม่พอ'} {f.short}</Pill>}
         {f.near > 0 && <Pill tone="amber">ใกล้หมดอายุ {f.near}</Pill>}
       </>
@@ -4154,6 +4194,10 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
               </button>
             </div>
           )}
+          <button type="button" onClick={() => setBatchSign({ step: 5 })} title="ผู้อนุมัติเบิกจ่ายเซ็นหลายใบพร้อมกัน"
+            className="flex items-center gap-1.5 bg-white dark:bg-slate-900 hover:border-[#1E90FF] hover:text-[#1E90FF] text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap">
+            <PenLine size={16}/> อนุมัติเบิกจ่าย
+          </button>
           <button onClick={() => exportReqExcel(filtered, auth)}
             className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800/60 rounded-xl px-3 py-1.5 text-sm font-medium whitespace-nowrap">
             <FileDown size={16}/> Excel
@@ -4199,10 +4243,6 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
             </button>
           </div>
         )}
-
-        <Toast message={advanceMsg?.text} tone={advanceMsg?.tone === 'red' ? 'error' : 'success'}
-          title={advanceMsg?.tone === 'red' ? undefined : 'เลื่อนขั้นเรียบร้อย'}
-          onClose={() => setAdvanceMsg(null)} />
 
         <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
           {filtered.length} ใบ · {filtered.reduce((s, r) => s + (r.requisition_items?.length || 0), 0).toLocaleString()} รายการ
@@ -4254,7 +4294,9 @@ function StaffDashboard({ onLogout, onSelect, auth = {}, filter, setFilter, date
         </div>
       </div>
       {recvReq && <StaffReceiveModal key={recvReq.id} req={recvReq} auth={auth} onClose={() => setRecvReq(null)}
-        onDone={({ ok, text }) => { setRecvReq(null); setAdvanceMsg({ tone: ok ? 'green' : 'red', text }); load(); }} />}
+        onDone={({ ok, text, signAt: next }) => { setRecvReq(null); if (next) setSignAt(next); else notify({ tone: ok ? 'success' : 'error', text }); load(); }} />}
+      {signAt && <ReqSignModal req={signAt.req} auth={auth} initialStep={signAt.step} notice={signAt.notice} onClose={() => { setSignAt(null); if (signAt.msg) notify(signAt.msg); load(); }} />}
+      {batchSign && <ReqBatchSignModal step={batchSign.step} reqIds={batchSign.reqIds} notice={batchSign.notice} auth={auth} onClose={() => { setBatchSign(null); if (batchSign.msg) notify(batchSign.msg); }} />}
       <ConfirmModal open={advanceOpen} loading={bulkLoading}
         title={advanceKind === 'pick' ? 'จัดเสร็จหลายใบ' : 'ตรวจแล้ว จ่ายออกหลายใบ'}
         message={`${advanceKind === 'pick' ? 'จัดเสร็จตาม lot ในชีท' : 'จ่ายยาออกจากคลัง'} ${advPlan.go.length} ใบ: ${advPlan.go.map(r => `${r.department || '-'} ${r.receipt_no || r.req_number}`).join(' · ')} · ${advanceKind === 'pick' ? 'ผู้จัด' : 'ผู้ตรวจ'} ${actorName || '-'}`}
@@ -4350,11 +4392,11 @@ function SlipSteps({ req, stage }) {
 }
 
 // ---- Requisition Detail (หน้าใบเบิก) ----
-function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
+function RequisitionDetail({ req, onBack, onDone, notify, auth = {} }) {
   const wide = useMinWidth(768);
   const [currentReq, setCurrentReq] = useState(req);
   const [outReq, setOutReq] = useState(null); // ReqOutputModal
-  const [signOpen, setSignOpen] = useState(false); // ReqSignModal
+  const [signAt, setSignAt] = useState(null); // ReqSignModal { req?, step, notice, msg, then }
   const stage = stageOf(currentReq);
   const isPending = stage === 'pending';
   const sheetMode = !!currentReq.sheet_entered_at;
@@ -4364,23 +4406,21 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const [dispatchModal, setDispatchModal] = useState(false); // ready (flow เดิม) → จ่ายออก
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [dispatching, setDispatching] = useState(false);
-  const [doneMsg, setDoneMsg] = useState('');
   // ผู้มารับยา (เช่น คนห้องยา G มารับของห้องยา 1) — บันทึก/แก้ได้หลังจ่ายออก
   const [pickupOpen, setPickupOpen] = useState(false);
   const [pickupForm, setPickupForm] = useState({ name: '', department: '' });
   const [pickupSaving, setPickupSaving] = useState(false);
   const [recvOpen, setRecvOpen] = useState(false); // กล่องรับยาแทน (ใบที่คลังเบิกแทน)
-  const [pickupMsg, setPickupMsg] = useState(null);
   const openPickup = () => { setPickupForm({ name: currentReq.pickup_name || '', department: currentReq.pickup_department || '' }); setPickupOpen(true); };
   const savePickup = async () => {
     setPickupSaving(true);
     try {
       const row = await recordRequisitionPickup(currentReq.id, normalizePickup(pickupForm, currentReq.department), auth);
       setCurrentReq(row);
-      setPickupMsg({ tone: 'success', text: row.pickup_name ? `บันทึกผู้มารับยา ${formatPickup(row)} แล้ว` : 'ล้างชื่อผู้มารับยาแล้ว' });
+      notify({ tone: 'success', text: row.pickup_name ? `บันทึกผู้มารับยา ${formatPickup(row)} แล้ว` : 'ล้างชื่อผู้มารับยาแล้ว' });
       setPickupOpen(false);
     } catch (e) {
-      setPickupMsg({ tone: 'error', text: `บันทึกผู้มารับยาไม่สำเร็จ: ${e.message}` });
+      notify({ tone: 'error', text: `บันทึกผู้มารับยาไม่สำเร็จ: ${e.message}` });
     }
     setPickupSaving(false);
   };
@@ -4408,7 +4448,8 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
   const [openNote, setOpenNote]   = useState({});
   const [issues, setIssues]       = useState({});   // item.id → { kind, text } ผู้ตรวจแจ้งแก้ (ไม่บังคับ)
   const [openIssue, setOpenIssue] = useState({});
-  const [actor, setActor]         = useState(() => defaultActor(auth)); // ชื่อผู้จัด / ผู้ตรวจ
+  const [actor, setActor]         = useState(() => defaultActor(auth)); // ชื่อผู้จัด (พิมพ์แทนคนจัดได้)
+  const verifier = defaultActor(auth); // ผู้ตรวจ = คนที่ล็อกอิน แก้ไม่ได้ (user อนุมัติ 30/12/2569)
 
   const refresh = useCallback(async () => {
     if (!supabase) return;
@@ -4535,23 +4576,24 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
     setLoading(true); setError('');
     try {
       if (supabase) {
-        await supabase.from('requisition_items').delete().eq('requisition_id', req.id);
-        await supabase.from('requisitions').delete().eq('id', req.id);
+        mustOk(await supabase.from('requisition_items').delete().eq('requisition_id', req.id));
+        mustOk(await supabase.from('requisitions').delete().eq('id', req.id));
         insertAuditLog({ action: 'delete_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || '-', details: { req_number: req.req_number, requisition_id: req.id } });
       }
+      notify(stepMsg('ลบใบเบิกแล้ว', currentReq, 'ลบออกจากระบบเรียบร้อย'));
       onDone();
     } catch(e) { setError(e.message); setLoading(false); }
   };
 
   const save = async (forceStatus, { beforeSheet = false } = {}) => {
     setLoading(true); setError('');
+    let status = forceStatus;
     try {
       if (supabase) {
         for (const item of items) {
           const aq = item.decision==='reject' ? 0 : Math.max(0, parseInt(item.approvedQty)||0);
-          await supabase.from('requisition_items').update({ approved_qty:aq, note:item.itemNote||null }).eq('id',item.id);
+          mustOk(await supabase.from('requisition_items').update({ approved_qty:aq, note:item.itemNote||null }).eq('id',item.id));
         }
-        let status = forceStatus;
         if (!status) {
           const allReject  = items.every(i=>i.decision==='reject');
           const allApprove = items.every(i=>i.decision==='approve');
@@ -4566,11 +4608,17 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         // ตัดบรรทัด auto เดิมออกก่อน กัน duplicate เมื่อ save ซ้ำ แล้วต่อบรรทัดใหม่
         const baseNote = (staffNote || requesterNote || '').split('\n').filter(l => !l.startsWith(MARK_OVER)).join('\n').trim();
         const finalNote = [baseNote, ...(status === 'rejected' ? [] : overLines)].filter(Boolean).join('\n') || null;
-        await supabase.from('requisitions').update({ status, note:finalNote, updated_at:new Date().toISOString() }).eq('id',req.id);
+        mustOk(await supabase.from('requisitions').update({ status, note:finalNote, updated_at:new Date().toISOString() }).eq('id',req.id));
         insertAuditLog({ action: 'update_requisition', table_name: 'requisitions', user_name: resolveAuditUserName(auth), department: auth?.department || '-', details: { req_number: req.req_number, requisition_id: req.id, status, ...(beforeSheet ? { action_detail: 'approve_before_sheet' } : {}) } });
       }
       // จัดจ่ายเองก่อนลงชีท = จัดต่อในหน้านี้เลย (ขั้นรอจัด) · อนุมัติ/ไม่อนุมัติ = กลับคิว
-      if (beforeSheet) { await refresh(); setLoading(false); window.scrollTo({ top: 0 }); return; }
+      if (beforeSheet) {
+        await refresh(); setLoading(false); window.scrollTo({ top: 0 });
+        notify(stepMsg('เริ่มจัดจ่ายเองแล้ว', currentReq, 'ขั้นต่อไป: จัดยาตามตาราง แล้วกด "จัดเสร็จ"'));
+        return;
+      }
+      notify(status === 'rejected' ? stepMsg('ไม่อนุมัติใบนี้แล้ว', currentReq, 'ผู้เบิกเห็นผลในประวัติการเบิก')
+        : stepMsg(status === 'partial' ? 'อนุมัติบางรายการแล้ว' : 'อนุมัติแล้ว', currentReq, 'ขั้นต่อไป: จัดยาในแถบ "รอจัด"'));
       onDone();
     } catch(e) { setError(e.message); setLoading(false); }
   };
@@ -4588,6 +4636,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       await refresh();
       setPickRes({}); setPickNotes({}); setOpenNote({}); setIFilter('all');
       window.scrollTo({ top: 0 });
+      notify(stepMsg('จัดเสร็จแล้ว', currentReq, 'ขั้นต่อไป: ตรวจของ แล้วกด "ตรวจแล้ว จ่ายออก"'));
     } catch (e) { setError(e.message); }
     setLoading(false);
   };
@@ -4597,13 +4646,13 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
     setDispatching(true); setError('');
     try {
       const notes = issueNotes.map(({ v, t }) => ({ id: v.item.id, verify_note: t, drug_code: v.item.drug_code, drug_name: v.item.drug_name }));
-      const r = await verifyAndDispenseRequisition(currentReq.id, { verifierName: actor.trim(), notes }, auth);
+      const r = await verifyAndDispenseRequisition(currentReq.id, { verifierName: verifier, notes }, auth);
       setVerifyOpen(false);
       await refresh();
       setIssues({}); setOpenIssue({}); setIFilter('all');
-      setDoneMsg(notes.length && !r.notesSaved
-        ? 'จ่ายออกแล้ว แต่บันทึกหมายเหตุแจ้งแก้ลงรายการไม่สำเร็จ (ยังไม่ได้รัน verify_note_migration.sql) — หมายเหตุอยู่ในประวัติการใช้งาน (audit log)'
-        : 'จ่ายออกแล้ว — รอผู้เบิกกดรับของ');
+      setSignAt({ step: 3, notice: 'จ่ายออกแล้ว เซ็นชื่อผู้จ่ายยาต่อได้เลย', msg: notes.length && !r.notesSaved
+        ? { tone: 'warning', title: 'จ่ายออกแล้ว แต่หมายเหตุไม่ครบ', text: 'บันทึกหมายเหตุแจ้งแก้ลงรายการไม่สำเร็จ (ยังไม่ได้รัน verify_note_migration.sql) — หมายเหตุอยู่ในประวัติการใช้งาน (audit log)' }
+        : dispensedMsg(currentReq) });
       window.scrollTo({ top: 0 });
     } catch (e) { setError(e.message); setVerifyOpen(false); }
     setDispatching(false);
@@ -4613,8 +4662,10 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
     setDispatching(true); setError('');
     try {
       await markRequisitionDispensed(currentReq.id, auth);
-      onDone();
-    } catch (e) { setError(e.message); setDispatching(false); setDispatchModal(false); }
+      await refresh();
+      setSignAt({ step: 3, notice: 'จ่ายออกแล้ว เซ็นชื่อผู้จ่ายยาต่อได้เลย', msg: dispensedMsg(currentReq), then: onDone });
+    } catch (e) { setError(e.message); }
+    setDispatching(false); setDispatchModal(false);
   };
 
   const ns = nextStep(currentReq);
@@ -4630,10 +4681,10 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       : stage === 'check'
         ? ['violet', `จัดเสร็จแล้ว${currentReq.picker_name ? ` โดย ${currentReq.picker_name}` : ''} — ตรวจของกับตาราง ดูแถวที่ไฮไลต์ก่อน · เจอของผิดกด "แจ้งแก้" ที่แถวนั้น (ไม่บังคับ) แก้ของให้ถูกแล้วกด "ตรวจแล้ว จ่ายออก" · ไม่มีคนจัดยา คนจัดตรวจเองได้`]
         : stage === 'ready' ? ['violet', `ตรวจแล้ว${currentReq.verifier_name ? ` โดย ${currentReq.verifier_name}` : ''} — กดจ่ายออก`]
-          : stage === 'done' && pickupStage(currentReq) === 'assigned' ? ['amber', `${doneMsg || 'จ่ายออกแล้ว'} — รอ ${formatPickup(currentReq)} กดรับของ · ผู้เบิกส่งให้รับแทน ${fmtPickupAt(currentReq.pickup_at)}`]
+          : stage === 'done' && pickupStage(currentReq) === 'assigned' ? ['amber', `จ่ายออกแล้ว — รอ ${formatPickup(currentReq)} กดรับของ · ผู้เบิกส่งให้รับแทน ${fmtPickupAt(currentReq.pickup_at)}`]
           : stage === 'done' && pickupStage(currentReq) === 'picked' ? ['teal', `${formatPickup(currentReq)} รับของแล้ว ${fmtPickupAt(currentReq.pickup_confirmed_at)} — รอผู้เบิกยืนยันรับยา`]
           : stage === 'done' && isOnBehalf(currentReq) ? ['teal', `จ่ายออกแล้ว — คลังเบิกแทน ผู้มารับได้ของแล้วกด "รับยาแล้ว" ได้เลย${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
-          : stage === 'done' ? ['teal', `${doneMsg || 'จ่ายออกแล้ว — รอผู้เบิกกดรับของ'}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
+          : stage === 'done' ? ['teal', `จ่ายออกแล้ว — รอผู้เบิกกดรับของ${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
             : stage === 'recv' ? ['green', `${isOnBehalf(currentReq) ? 'รับยาแล้ว · ผู้กดรับ' : 'ผู้เบิกรับของแล้ว'}${currentReq.received_by ? ` (${currentReq.received_by}${currentReq.received_at ? ` · ${fmtDT(currentReq.received_at)}` : ''})` : ''}${hasPickup(currentReq) ? ` · ผู้มารับยา ${formatPickup(currentReq)}` : ''}`]
               : ['red', `ไม่อนุมัติทั้งใบ${currentReq.note ? ` — ${currentReq.note}` : ''}`];
   const calloutCls = {
@@ -4785,7 +4836,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
 
   const partCount = views.filter(isPart).length;
   const wantCount = views.filter(v => v.want > 0).length;
-  const sameAsPicker = stage === 'check' && actor.trim() && actor.trim() === (currentReq.picker_name || '').trim();
+  const sameAsPicker = stage === 'check' && verifier && verifier === (currentReq.picker_name || '').trim();
   // จอเล็กไม่ตรึงขอบล่าง — iPhone ลอยกลางจอเหมือนปุ่มส่งใบเบิกในตะกร้า (28/12/2569)
   const barCls = 'no-print lg:sticky lg:bottom-0 lg:z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-700 px-4 pt-3 pb-10 lg:pb-3';
   const actorInput = (label) => (
@@ -4826,7 +4877,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
                 <Printer size={14}/> พิมพ์
               </button>
-              <button type="button" onClick={() => setSignOpen(true)} title="เซ็นใบเบิกบนจอ / ดูว่าใครเซ็นแล้ว"
+              <button type="button" onClick={() => setSignAt({})} title="เซ็นใบเบิกบนจอ / ดูว่าใครเซ็นแล้ว"
                 className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#1E90FF] hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg px-2.5 py-1.5">
                 <PenLine size={14}/> ลายเซ็น
               </button>
@@ -4849,6 +4900,11 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
           <p className={`flex items-start gap-2 text-sm border rounded-xl px-3 py-2 ${calloutCls}`}>
             <AlertCircle size={16} className="shrink-0 mt-0.5"/><span>{callout[1]}</span>
           </p>
+          {sentBackText(currentReq) && (
+            <p role="alert" className="flex items-start gap-2 text-sm font-semibold text-red-800 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-xl px-3 py-2">
+              <Undo2 size={16} className="shrink-0 mt-0.5"/><span>{sentBackText(currentReq)} — รอผู้เบิกแก้ใบ</span>
+            </p>
+          )}
           {isPending && requesterNote && (
             <p className="text-sm text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-xl px-3 py-2">
               <span className="font-semibold">หมายเหตุจากผู้เบิก:</span> {requesterNote}
@@ -5015,8 +5071,8 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
                 <p className="text-xs text-slate-500 dark:text-slate-400">{sameAsPicker ? 'ผู้ตรวจคนเดียวกับผู้จัด — ใช้ได้เมื่อไม่มีคนจัดยา' : partCount ? 'ตรวจแถวที่ไฮไลต์ก่อนจ่ายออก' : `${wantCount} รายการ`}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                {actorInput('ผู้ตรวจ')}
-                <button onClick={() => setVerifyOpen(true)} disabled={dispatching || !actor.trim()}
+                <span className="text-xs text-slate-500 dark:text-slate-400">ผู้ตรวจ <b className="text-sm text-slate-800 dark:text-slate-100">{verifier || '-'}</b></span>
+                <button onClick={() => setVerifyOpen(true)} disabled={dispatching || !verifier}
                   className="flex-1 sm:flex-none rounded-xl bg-[#1E90FF] hover:bg-blue-600 disabled:bg-slate-300 text-white px-5 py-2.5 font-semibold flex items-center justify-center gap-1.5"><CheckCircle size={16}/> ตรวจแล้ว จ่ายออก</button>
               </div>
             </div>
@@ -5058,7 +5114,7 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
       )}
       <ConfirmModal open={verifyOpen} loading={dispatching}
         title="ตรวจแล้ว จ่ายออก"
-        message={`จ่ายยาตามใบเบิก ${currentReq.department} ${wantCount} รายการ ออกจากคลัง · ผู้ตรวจ ${actor.trim() || '-'}`}
+        message={`จ่ายยาตามใบเบิก ${currentReq.department} ${wantCount} รายการ ออกจากคลัง · ผู้ตรวจ ${verifier || '-'}`}
         detail={issueNotes.length ? `แจ้งแก้ ${issueNotes.length} รายการ: ${issueNotes.map(x => `${x.v.item.drug_name} (${x.t})`).join(' · ')}` : 'ไม่มีรายการแจ้งแก้'}
         warning={partCount ? `จัดไม่ครบ/ไม่ตรง ${partCount} รายการ — ผู้เบิกจะเห็นจำนวนที่จ่ายจริง` : undefined}
         confirmText="จ่ายออก"
@@ -5074,9 +5130,9 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         onClose={() => setSelfDispenseOpen(false)} />
       {/* หน้าคลังเปิดมาเรียงตามที่เก็บเสมอ = ใบ lot คุมเดิม (รวมปุ่ม 24/11/2569) · ฉบับห้องยาสลับเป็นเรียงตามใบในโมดอล */}
       {outReq && <ReqOutputModal req={outReq.req} doc={outReq.doc} auth={auth} defaultSort={SORT_BY_LOG} onClose={() => setOutReq(null)} />}
-      {signOpen && <ReqSignModal req={currentReq} auth={auth} onClose={() => setSignOpen(false)} />}
+      {signAt && <ReqSignModal req={signAt.req || currentReq} auth={auth} initialStep={signAt.step} notice={signAt.notice} onClose={() => { setSignAt(null); if (signAt.msg) notify(signAt.msg); signAt.then?.(); }} />}
       {recvOpen && <StaffReceiveModal req={currentReq} auth={auth} onClose={() => setRecvOpen(false)}
-        onDone={async ({ ok, text }) => { setRecvOpen(false); setPickupMsg({ tone: ok ? 'success' : 'error', text }); await refresh(); }} />}
+        onDone={async ({ ok, text, signAt: next }) => { setRecvOpen(false); if (!next) notify({ tone: ok ? 'success' : 'error', text }); await refresh(); if (next) setSignAt(next); }} />}
       <ConfirmModal open={pickupOpen} loading={pickupSaving}
         title="บันทึกผู้มารับยา"
         message={`${currentReq.req_number || ''} · ${currentReq.department}`}
@@ -5087,7 +5143,6 @@ function RequisitionDetail({ req, onBack, onDone, auth = {} }) {
         onClose={() => !pickupSaving && setPickupOpen(false)}>
         <PickupFields value={pickupForm} onChange={setPickupForm} reqDepartment={currentReq.department} idPrefix={`staff-pickup-${currentReq.id}`} />
       </ConfirmModal>
-      <Toast message={pickupMsg?.text} tone={pickupMsg?.tone} onClose={() => setPickupMsg(null)} />
     </>
   );
 }

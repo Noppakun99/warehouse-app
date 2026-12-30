@@ -27,6 +27,7 @@ import fs from 'fs'
 import { loadEnv, log, die, parseArgs, serialToThai } from './_shared.mjs'
 
 loadEnv()
+const { sentBackText } = await import('../supabase/functions/_shared/reqSign.js')
 const { planRequisition, sheetDept, PLACEHOLDER, PILOT_DEPT } = await import('../src/lib/onlineReqPlan.js')
 const { wantsNewLot, parseDecisions, leftoverAtExpiry, preferLot } = await import('../src/lib/newLotRequest.js')
 const { normalizeCode, normalizeLot, toThaiDate } = await import('../src/lib/masterSheet.js')
@@ -127,16 +128,16 @@ const PENDING_SINCE = '2026-11-13'
 if (A.has('--pending')) {
   const { supabase } = await import('../src/lib/supabase.js')
   const { data, error } = await supabase.from('requisitions')
-    .select('req_number, department, req_type, status, requester_name, created_at, requisition_items(id)')
+    .select('*, requisition_items(id)')
     .is('sheet_entered_at', null).not('status', 'in', '(rejected,cancelled)')
     .gte('created_at', PENDING_SINCE).order('created_at')
   if (error) die(error.message)
   const out = data.map(r => ({ req: r.req_number, dept: r.department, type: r.req_type, status: r.status,
-    by: r.requester_name, createdAt: r.created_at, items: r.requisition_items.length, pilot: sheetDept(r.department) === PILOT_DEPT }))
+    by: r.requester_name, createdAt: r.created_at, items: r.requisition_items.length, pilot: sheetDept(r.department) === PILOT_DEPT, sentBack: sentBackText(r) }))
   // ไม่เรียก process.exit — Node 24 บน Windows ล้ม (UV_HANDLE_CLOSING) ตอน fetch ยังปิด handle ไม่เสร็จ · ปล่อยไหลจบเอง
   if (A.has('--json')) console.log(JSON.stringify(out))
   else {
-    for (const r of out) log(`${r.req} · ${r.dept} · ${r.type} · ${r.status} · ${r.items} รายการ · ${r.by || '-'} · ${r.createdAt}`)
+    for (const r of out) log(`${r.req} · ${r.dept} · ${r.type} · ${r.status} · ${r.items} รายการ · ${r.by || '-'} · ${r.createdAt}${r.sentBack ? ` · ⚠ ${r.sentBack}` : ''}`)
     if (!out.length) log('ไม่มีใบเบิกในแอปรอลงชีท')
   }
 }
@@ -337,6 +338,7 @@ if (A.has('--plan') && !A.has('--writeback')) {
     out.reqs.push({ id: r.id, req_number: r.req_number, department: r.department, req_type: r.req_type, status: r.status, updated_at: r.updated_at, receipt, sheetRows, items: plan.items, flags: plan.flags, alreadyGot, pdfExtra,
       notes: notes.map(n => ({ code: n.code, name: n.name, note: n.note, newLot: n.newLot, decision: n.decision })) })
     printPlan(`${r.req_number} (${r.req_type || '-'}) → ${receipt || 'ไม่ออกเลข บย. (ได้ยาไปแล้วทั้งใบ)'}`, plan)
+    if (sentBackText(r)) log(`  ⚠ ${sentBackText(r)} — ผู้เบิกยังไม่แก้ ถาม user ก่อนลงชีท`)
     if (notes.length) { log('  หมายเหตุผู้เบิก:'); for (const n of notes) printNote(n, n.it || {}, poolBefore, g, date) }
     for (const a of alreadyGot) log(`  · ข้าม ${a.code} ${a.name}: ได้ยาไปแล้ว ไม่ลงชีท — ${a.note || '-'}`)
     if (pdfExtra && receipt) log(`  PDF ทั้ง 2 ฉบับใส่ -Extra "${pdfExtra}"`)

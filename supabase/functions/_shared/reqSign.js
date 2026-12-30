@@ -87,6 +87,17 @@ export function signBlockReason({ step, person, user, req, external = false }) {
 export const hasRegisteredHead = (persons, department) =>
   (persons || []).some(p => p.is_active && (p.steps || []).includes(2) && (p.departments || []).map(deptKey).includes(deptKey(department)))
 
+// ส่งกลับให้ผู้เขียนคำขอแก้ (ช่อง ② · user สั่ง 30/12/2569): คนที่เซ็นช่อง ② ได้ และใบที่ผู้เบิกยังแก้เองได้ (= requesterEditable ใน db.js)
+export function sendBackBlockReason({ person, user, req }) {
+  const reason = signBlockReason({ step: 2, person, user, req })
+  if (reason) return reason
+  return req?.status !== 'pending' || req?.sheet_entered_at ? 'คลังยารับใบนี้แล้ว ส่งกลับไม่ได้ กรุณาติดต่อคลังยา' : null
+}
+// ใบที่ส่งกลับแล้วยังไม่ได้แก้ และยังไม่จ่าย · เตือนคลังแต่ไม่กั้น (user เลือก) · ไม่ได้ส่งกลับ = ''
+export const sentBackText = (req) =>
+  req?.sent_back_at && ['pending', 'approved', 'partial', 'picking', 'ready'].includes(req.status)
+    ? `${req.sent_back_by || 'ผู้เบิก'} ส่งกลับแก้ไข: ${req.sent_back_reason || '-'}` : ''
+
 // เตือนให้เซ็น (กระดิ่ง · user สั่ง 30/12/2569) เฉพาะใบที่ส่งตั้งแต่วันเริ่ม — ใบก่อนหน้านั้นเซ็นบนกระดาษแล้ว
 export const SIGN_REMIND_SINCE = '2026-12-29T17:00:00Z' // 30/12/2569 00:00 น. เวลาไทย
 const REMIND_STEPS = [1, 2, 3, 4]
@@ -97,6 +108,7 @@ export function stepsToRemind({ person, user, req, signedSteps = [] }) {
   return REMIND_STEPS.filter(step =>
     !signedSteps.includes(step)
     && !(step === 3 && !STATUS_FOR[4].includes(req?.status))
+    && !(step === 2 && sentBackText(req)) // ส่งกลับไปแล้ว รอผู้เขียนคำขอแก้ก่อน
     && !signBlockReason({ step, person, user, req }))
 }
 

@@ -2213,6 +2213,17 @@ export async function editRequesterRequisition(id, { note, updates = [], inserts
   return data
 }
 
+// ผู้เบิกแก้ใบที่หัวหน้าส่งกลับแล้ว = ล้างป้าย "ส่งกลับแก้ไข"
+// เทียบเวลาที่ผู้เบิกเห็นตอนเปิดแก้ — หัวหน้าส่งกลับรอบใหม่ระหว่างนั้นต้องไม่ถูกล้างทิ้ง
+// ล้างไม่สำเร็จ = ป้ายค้าง (เตือนเกิน ไม่ใช่เตือนขาด) ไม่ทำให้การแก้ใบล้ม
+export async function clearRequisitionSentBack(req) {
+  if (!supabase || !req?.sent_back_at) return
+  const { error } = await supabase.from('requisitions')
+    .update({ sent_back_at: null, sent_back_by: null, sent_back_reason: null })
+    .eq('id', req.id).eq('sent_back_at', req.sent_back_at)
+  if (error) console.warn('clearRequisitionSentBack:', error.message)
+}
+
 // ผู้เบิกใส่จำนวน 0 = ตัดรายการออกจากใบ — เรียกหลังตรวจยอดจองซ้ำผ่านแล้ว (ก่อนหน้านั้นเก็บเป็น 0 ไว้ คืนค่าเดิมได้ครบ)
 export async function deleteRequesterRequisitionItems(id, itemIds) {
   if (!supabase) throw new Error('Supabase ไม่ได้ตั้งค่า')
@@ -2329,6 +2340,7 @@ export async function fetchNotifications(scope = null) {
     'confirm_pickup_requisition',
     'sign_requisition',
     'void_signature',
+    'send_back_requisition',
     'insert_return',
     'confirm_return',
     'update_return',
@@ -2496,6 +2508,11 @@ export async function callRequisitionSign(action, params = {}) {
 export async function fetchPendingSigns(userId) {
   if (!supabase || !userId) return []
   return (await callRequisitionSign('pending', { user_id: userId })).rows || []
+}
+
+/** ใบที่ช่องของคลัง (3 หรือ 5) ยังไม่เซ็น พร้อมรายการยา · reqIds = เฉพาะใบเหล่านี้ */
+export async function fetchToSign(step, reqIds = null) {
+  return (await callRequisitionSign('to_sign', { step, ...(reqIds ? { req_ids: reqIds } : {}) })).rows || []
 }
 
 /** รายการข้อความตามสถานะงาน

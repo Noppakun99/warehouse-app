@@ -11,7 +11,9 @@
 //   sign   { token, req_id, step, image, items_hash, receiver?, signer? } → items_hash = รายการที่คนเซ็นเห็น · receiver { name, position } = ช่อง 4 ที่ผู้รับไม่มีบัญชี
 //                                                          signer { name, position } = บัญชีที่ยังไม่อยู่ในทะเบียนผู้เซ็น พิมพ์ชื่อเอง (คนในทะเบียนใช้ชื่อในทะเบียนเสมอ)
 //   void   { token, id, reason }                        → เจ้าของลายเซ็น/พยาน/admin เท่านั้น
-import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature, hasRegisteredHead, stepsToRemind, SIGN_REMIND_SINCE } from "../_shared/reqSign.js";
+//   to_sign { step: 3|5, req_ids? }                     → { rows } ใบที่ช่องนี้ยังว่าง/ต้องเซ็นใหม่ พร้อมรายการยา (เซ็นหลายใบ) ไม่ต้องใส่รหัส ไม่มีภาพ
+//   send_back { token, req_id, reason }                 → ผู้เซ็นช่อง 2 ส่งใบกลับให้แก้ เฉพาะใบที่คลังยังไม่รับ
+import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature, hasRegisteredHead, stepsToRemind, stepStatusReason, sendBackBlockReason, SIGN_REMIND_SINCE } from "../_shared/reqSign.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +25,7 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const H = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" };
 const TOKEN_MS = 15 * 60_000;
 const REMIND_DAYS = 30;
+const TO_SIGN_DAYS = 90;
 
 type Row = Record<string, any>;
 class Refuse extends Error {}
@@ -70,17 +73,18 @@ async function session(token: unknown) {
 }
 
 const ITEM_COLS = "requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)";
+const SENT_BACK_COLS = "sheet_entered_at,sent_back_at,sent_back_by,sent_back_reason";
+const sinceDays = (days: number) => new Date(Math.max(Date.parse(SIGN_REMIND_SINCE), Date.now() - days * 86400_000)).toISOString();
 const loadHeads = (): Promise<Row[]> => rest("signature_person?is_active=is.true&steps=cs.{2}&select=steps,departments,is_active");
 
 async function pendingFor(userId: unknown) {
   const uid = String(userId || "");
   if (!/^[0-9a-z-]{1,64}$/i.test(uid)) return [];
-  const since = new Date(Math.max(Date.parse(SIGN_REMIND_SINCE), Date.now() - REMIND_DAYS * 86400_000)).toISOString();
   const [[user], person, heads, reqs] = await Promise.all([
     rest(`app_users?id=eq.${uid}&select=id,role,department,is_active,suspend_until`),
     loadPerson(uid),
     loadHeads(),
-    rest(`requisitions?created_at=gte.${since}&status=neq.rejected&select=id,req_number,department,status,${ITEM_COLS},requisition_signature(step,items_hash)&requisition_signature.voided_at=is.null&order=id.desc&limit=300`),
+    rest(`requisitions?created_at=gte.${sinceDays(REMIND_DAYS)}&status=neq.rejected&select=id,req_number,department,status,${SENT_BACK_COLS},${ITEM_COLS},requisition_signature(step,items_hash)&requisition_signature.voided_at=is.null&order=id.desc&limit=300`),
   ]);
   if (!user || blocked(user)) return [];
   const rows = await Promise.all((reqs as Row[]).map(async ({ requisition_items, requisition_signature, ...r }) => {
@@ -95,11 +99,26 @@ async function pendingFor(userId: unknown) {
   return rows.filter(Boolean);
 }
 
+// ช่องของคลังที่เซ็นหลายใบพร้อมกัน: ③ หลังจ่ายออกหลายใบ (ส่ง req_ids) · ⑤ อนุมัติเบิกจ่าย
+async function toSign(step: number, reqIds: unknown) {
+  if (step !== 3 && step !== 5) return [];
+  const ids = Array.isArray(reqIds) ? reqIds.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 200) : null;
+  if (ids && !ids.length) return [];
+  const scope = ids ? `id=in.(${ids.join(",")})` : `created_at=gte.${sinceDays(TO_SIGN_DAYS)}&status=in.(dispensed,received)`;
+  const reqs: Row[] = await rest(`requisitions?${scope}&select=id,req_number,department,status,created_at,${ITEM_COLS},requisition_signature(step,items_hash)&requisition_signature.voided_at=is.null&requisition_signature.step=eq.${step}&order=id.desc&limit=500`);
+  const rows = await Promise.all(reqs.map(async ({ requisition_signature: [sig], ...req }) => {
+    if (stepStatusReason(step, req)) return null;
+    if (sig && sig.items_hash === await snapshotHash(signSnapshot(req.requisition_items, step))) return null;
+    return { ...req, stale: !!sig };
+  }));
+  return rows.filter(Boolean);
+}
+
 async function loadReq(id: unknown) {
   const n = Number(id);
   if (!Number.isSafeInteger(n) || n <= 0) throw new Refuse("ไม่พบใบเบิก");
   const [[req], heads] = await Promise.all([
-    rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,${ITEM_COLS}`),
+    rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,${SENT_BACK_COLS},${ITEM_COLS}`),
     loadHeads(),
   ]);
   if (!req) throw new Refuse("ไม่พบใบเบิก");
@@ -122,11 +141,18 @@ async function voidRow(id: number, by: string, reason: string) {
   });
 }
 
+// คืนแถวที่แก้ได้จริง — ไม่แตะ updated_at (ด่าน writeback ของ online-req.mjs ใช้ดูว่ารายการเปลี่ยน)
+const setSentBack = (id: number, v: { at: string; by: string; reason: string } | null): Promise<Row[]> =>
+  rest(`requisitions?id=eq.${id}${v ? "&status=eq.pending&sheet_entered_at=is.null" : ""}&select=id`, {
+    method: "PATCH", headers: { Prefer: "return=representation" },
+    body: JSON.stringify({ sent_back_at: v?.at ?? null, sent_back_by: v?.by ?? null, sent_back_reason: v?.reason ?? null }),
+  });
+
 /** audit ล้มต้องไม่ทำให้การเซ็นล้ม (pattern เดียวกับ db.js) · req_department ให้หน่วยงานเห็นในกระดิ่ง (rule #12) */
-async function audit(action: string, user: Row, req: Row, details: Row) {
+async function audit(action: string, user: Row, req: Row, details: Row, table = "requisition_signature") {
   await rest("audit_logs", {
     method: "POST", headers: { Prefer: "return=minimal" },
-    body: JSON.stringify([{ action, table_name: "requisition_signature", user_name: nameOf(user), department: user.department || "-", record_count: 1,
+    body: JSON.stringify([{ action, table_name: table, user_name: nameOf(user), department: user.department || "-", record_count: 1,
       details: { req_number: req.req_number, req_department: req.department, ...details } }]),
   }).catch((e) => console.error("audit ล้มเหลว:", e));
 }
@@ -142,6 +168,8 @@ Deno.serve(async (request) => {
     }
 
     if (p.action === "pending") return json({ ok: true, rows: await pendingFor(p.user_id) });
+
+    if (p.action === "to_sign") return json({ ok: true, rows: await toSign(Number(p.step), p.req_ids) });
 
     if (p.action === "login") {
       const name = String(p.username || "").trim();
@@ -196,6 +224,8 @@ Deno.serve(async (request) => {
         if (String(e).includes("23505")) throw new Refuse("มีคนเซ็นช่องนี้ไปแล้วเมื่อสักครู่ กรุณาเปิดใหม่");
         throw e;
       }
+      // หัวหน้าเซ็นเห็นชอบ = เรื่องที่ส่งกลับจบแล้ว · ล้างไม่สำเร็จต้องไม่ทำให้การเซ็นล้ม
+      if (step === 2 && req.sent_back_at) await setSentBack(req.id, null).catch((e) => console.error("ล้างส่งกลับล้มเหลว:", e));
       await audit("sign_requisition", user, req, { step, step_label: SIGN_STEPS[step as 1].role, signer_name: signerName, ...(external ? { witness: row.witness_name } : {}) });
       return json({ ok: true, rows: await signatures(req, true) });
     }
@@ -211,6 +241,23 @@ Deno.serve(async (request) => {
       await voidRow(sig.id, nameOf(user), why);
       await audit("void_signature", user, req, { step: sig.step, step_label: SIGN_STEPS[sig.step as 1].role, signer_name: sig.signer_name, reason: why });
       return json({ ok: true, rows: await signatures(req, true) });
+    }
+
+    if (p.action === "send_back") {
+      const { user, person } = await session(p.token);
+      const why = String(p.reason || "").trim().slice(0, 300);
+      if (!why) throw new Refuse("กรอกเหตุผลที่ส่งกลับแก้ไข");
+      const req = await loadReq(p.req_id);
+      const reason = sendBackBlockReason({ person, user, req });
+      if (reason) throw new Refuse(reason);
+      const signed = (await signatures(req, false)).find((s: Row) => s.step === 2 && !s.stale) as Row | undefined;
+      if (signed) throw new Refuse(`ช่องนี้เซ็นแล้วโดย ${signed.signer_name} ยกเลิกลายเซ็นก่อนจึงส่งกลับได้`);
+      const by = person?.full_name || nameOf(user);
+      const saved = await setSentBack(req.id, { at: new Date().toISOString(), by, reason: why });
+      if (!saved?.length) throw new Refuse("คลังยารับใบนี้ไปแล้วเมื่อสักครู่ ส่งกลับไม่ได้ กรุณาติดต่อคลังยา");
+      await audit("send_back_requisition", user, req, { sent_back_by: by, reason: why }, "requisitions");
+      const fresh = await loadReq(req.id);
+      return json({ ok: true, req: fresh, rows: await signatures(fresh, true) });
     }
 
     return json({ ok: false, error: "ไม่รู้จักคำสั่ง" }, 400);
