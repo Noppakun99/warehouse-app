@@ -27,7 +27,7 @@ console.log('=== ลำดับ lot ===');
     M({ lot: 'NEW', expDate: d(2028, 6, 1), exp: '01/06/2028', u: 10 }),
   ], { today });
   eq('FEFO แตก 2 แถว', short(p), ['OLD/ยกยอด×3', 'NEW/ยกยอด×2']);
-  eq('lot เก่าหมด บอกคงคลังรวม', p.lines[0].note, 'lot OLD หมด · คงคลังรวม 8 (lot NEW)');
+  eq('lot เก่าหมด บอกคงคลังรวม', p.lines[0].note, 'lot นี้หมด · เหลือรวม 8 (ถัดไป NEW)');
   eq('allocation onhand = หน่วยย่อย', p.items[0].allocation.map(a => [a.lot, a.base, a.onhand]), [['OLD', 300, 300], ['NEW', 200, 1000]]);
 }
 {
@@ -38,7 +38,7 @@ console.log('=== ลำดับ lot ===');
     M({ lot: 'C', expDate: d(2028, 6, 1), exp: '01/06/2028', u: 10 }),
   ], { today });
   eq('จ่ายหมด 2 lot ในใบเดียว', short(p), ['A/ยกยอด×3', 'B/ยกยอด×3', 'C/ยกยอด×1']);
-  eq('lot หมด ไม่ชี้ lot ที่ใบนี้จ่ายหมดด้วย', p.lines.slice(0, 2).map(l => l.note), ['lot A หมด · คงคลังรวม 9 (lot C)', 'lot B หมด · คงคลังรวม 9 (lot C)']);
+  eq('lot หมด ไม่ชี้ lot ที่ใบนี้จ่ายหมดด้วย', p.lines.slice(0, 2).map(l => l.note), ['lot นี้หมด · เหลือรวม 9 (ถัดไป C)', 'lot นี้หมด · เหลือรวม 9 (ถัดไป C)']);
 }
 {
   const p = planRequisition(req([{ requested_qty: 200 }]), [
@@ -54,7 +54,7 @@ console.log('=== ลำดับ lot ===');
     M({ lot: 'SOON', expDate: d(2027, 3, 1), exp: '01/03/2027', u: 10 }),
   ], { today });
   eq('ยาซื้อ exp ≤6 เดือน ก่อนสนับสนุน', short(p), ['SOON/ยกยอด×1']);
-  eq('exp <7 เดือน ขึ้นหมายเหตุ', p.lines[0].note.includes('exp 01/03/2027 ใกล้หมดอายุ'), true);
+  eq('exp <7 เดือน ขึ้นหมายเหตุ', p.lines[0].note.includes('ใกล้หมดอายุ 03/27'), true);
 }
 {
   const p = planRequisition(req([{ requested_qty: 100 }]), [
@@ -69,7 +69,7 @@ console.log('=== ลำดับ lot ===');
     M({ lot: '-', exp: '-', expDate: null, unit: 'ขวด', price: 0, u: 5, receiveDate: 20, itemType: 'ยกยอด(2)' }),
   ], { today });
   eq('ไม่มี exp = รับก่อนจ่ายก่อน', short(p), ['-/ยกยอด×3']);
-  eq('lot เดียวกันหลายแถว บอกยอดทั้ง lot', p.lines[0].note, 'lot - ยังเหลือ 7 · คงคลังรวม 7');
+  eq('lot เดียวกันหลายแถว บอกยอดทั้ง lot', p.lines[0].note, 'lot นี้เหลือ 7 · รวม 7');
 }
 
 console.log('=== จ่ายไม่ครบ ===');
@@ -79,17 +79,18 @@ console.log('=== จ่ายไม่ครบ ===');
     M({ lot: 'P', u: 10, status: 'รอตรวจรับ', invoice: 'INV9' }),
   ], { today });
   eq('จ่ายเท่าที่มี + รอตรวจรับ', short(p), ['A/ยกยอด×2 W5 รอตรวจรับ']);
-  eq('หมายเหตุ เบิก/จ่าย/บิล', p.lines[0].note.startsWith('เบิก 5 จ่าย 2 · รอตรวจรับ 10 (บิล INV9)'), true);
+  eq('หมายเหตุ เบิก/จ่าย/บิล', p.lines[0].note.startsWith('ขอ 5 จ่าย 2 · หมด · รอตรวจรับ 10 (บิล INV9)'), true);
 }
 {
   const p = planRequisition(req([{ requested_qty: 300 }]), [M({ lot: 'A', u: 0 })], { today });
   eq('ไม่มีของ = แถวจ่าย 0', short(p), ['A/ยกยอด×0 W3 ยาหมด-รอของส่ง']);
-  eq('ต้องเติมวันแจ้งสั่งซื้อ', p.lines[0].note.includes(PLACEHOLDER), true);
+  eq('ต้องเติมวันแจ้งสั่งซื้อ', p.lines[0].note, `ขอ 3 จ่าย 0 · ${PLACEHOLDER}`);
   eq('allocation ว่าง', p.items[0].allocation, []);
 }
 {
   const p = planRequisition(req([{ requested_qty: 500 }]), [M({ lot: 'A', u: 2 })], { today });
   eq('ของไม่พอ จ่ายหมด', short(p), ['A/ยกยอด×2 W5 ของไม่พอ']);
+  eq('ไม่พอ บอกว่าหมด + วันแจ้งซื้อ', p.lines[0].note, `ขอ 5 จ่าย 2 · หมด · ${PLACEHOLDER}`);
 }
 {
   const p = planRequisition(req([{ requested_qty: 100, drug_code: 'NOPE' }]), [M({})], { today });
@@ -117,7 +118,7 @@ console.log('=== รายการซ้ำรหัสในใบเดีย
   ], { today });
   eq('เศษแถวที่รายการแรกตัดบางส่วน', short(p), ['A/ยกยอด×1', 'A/ยกยอด×2', 'B/ยกยอด×1']);
   eq('U ของรายการที่ 2 = ยอดหลังรายการแรก', p.lines.map(l => l.u), [3, 2, 5]);
-  eq('หมายเหตุรายการที่ 2', p.lines[1].note, 'lot A หมด · คงคลังรวม 4 (lot B)');
+  eq('หมายเหตุรายการที่ 2', p.lines[1].note, 'lot นี้หมด · เหลือรวม 4 (ถัดไป B)');
 }
 
 console.log(`\n${pass} ผ่าน · ${fail} ไม่ผ่าน`);

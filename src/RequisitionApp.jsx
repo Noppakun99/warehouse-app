@@ -1732,7 +1732,7 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
           className="fixed bottom-6 right-5 z-40 bg-[#1E90FF] hover:bg-[#1a7fe0] text-white rounded-2xl shadow-2xl px-5 py-3.5 flex items-center gap-2.5 transition active:scale-95">
           <Package size={20} />
           <span className="font-bold text-base">{addTo ? 'กลับไปใบเบิก' : 'ตะกร้ายา'}</span>
-          <span className="bg-white dark:bg-slate-900 text-[#1E90FF] rounded-full w-6 h-6 flex items-center justify-center font-black text-sm">{cart.length}</span>
+          <span className="bg-white text-blue-700 rounded-full min-w-6 h-6 px-1.5 flex items-center justify-center font-black text-sm tabular-nums">{cart.length}</span>
         </button>
       )}
     </div>

@@ -87,8 +87,8 @@ section('Test 2: diffSnapshot — แจ้งเฉพาะที่แย่�
 section('Test 3: bangkokDateTimeLabel + REQ_TYPE_LABELS')
 // ────────────────────────────────────────────────────────────────────
 {
-  assertEq(bangkokDateTimeLabel('2026-12-09T17:05:00Z'), '10/12/2026 00:05', 'UTC 17:05 = ไทยวันถัดไป 00:05')
-  assertEq(bangkokDateTimeLabel('2026-12-11T00:59:49.57789+00:00'), '11/12/2026 07:59', 'รูปแบบ created_at จาก Supabase')
+  assertEq(bangkokDateTimeLabel('2026-12-09T17:05:00Z'), '10/12/2569 00:05', 'UTC 17:05 = ไทยวันถัดไป 00:05')
+  assertEq(bangkokDateTimeLabel('2026-12-11T00:59:49.57789+00:00'), '11/12/2569 07:59', 'รูปแบบ created_at จาก Supabase')
   assertEq(bangkokDateTimeLabel('ไม่ใช่วันที่'), '-', 'ค่าเสีย → -')
   assertEq(REQ_TYPE_LABELS, Object.fromEntries(REQ_TYPES.map(t => [t.key, t.label])), 'ตรงกับ REQ_TYPES ใน reqType.js')
 }
@@ -203,7 +203,7 @@ section('Test 6: buildRequisitionText')
   assertEq(t, [
     '📝 ใบเบิกออนไลน์ใหม่ — ห้องยา G',
     'REQ-20261211-6466 · ใบเบิกยา · 2 รายการ',
-    'ผู้เบิก jeab · ส่ง 11/12/2026 07:59',
+    'ผู้เบิก jeab · ส่ง 11/12/2569 07:59',
   ].join('\n'), 'ข้อความเต็ม')
   const blank = buildRequisitionText({ items: 0, createdAt: null })
   assertEq(blank.split('\n')[0], '📝 ใบเบิกออนไลน์ใหม่ — -', 'ไม่มีหน่วยงาน = -')
@@ -224,7 +224,7 @@ section('Test 7: buildRequisitionEditText')
     'REQ-20261222-4042 · ใบเบิกยา · ตอนนี้ 69 รายการ',
     '+ เพิ่ม Amiodarone 150mg/3ml',
     '− ตัด Para 500mg',
-    'ผู้แก้ jeab · แก้ 23/12/2026 08:47',
+    'ผู้แก้ jeab · แก้ 23/12/2569 08:47',
   ].join('\n'), 'ข้อความเต็ม (เพิ่ม + ตัด)')
   const qtyOnly = buildRequisitionEditText({ items: 3, editedAt: null })
   assertEq(qtyOnly.split('\n')[0], '✏️ แก้ไขใบเบิกออนไลน์ — -', 'ไม่มีหน่วยงาน = -')

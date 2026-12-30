@@ -559,18 +559,18 @@ function SelfPasswordModal({ auth, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center p-4"
       onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm text-slate-700">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50 rounded-t-2xl">
-          <div className="flex items-center gap-2 font-bold text-base text-slate-800"><KeyRound size={18} /> เปลี่ยนรหัสผ่านของฉัน</div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm text-slate-700 dark:text-slate-200">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-t-2xl">
+          <div className="flex items-center gap-2 font-bold text-base text-slate-800 dark:text-slate-100"><KeyRound size={18} /> เปลี่ยนรหัสผ่านของฉัน</div>
+          <button type="button" onClick={onClose} aria-label="ปิด" className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"><X size={18} /></button>
         </div>
 
         {done ? (
           <div className="p-5 space-y-4">
-            <div className="flex items-center gap-2 text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+            <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl px-4 py-3">
               <Check size={18} /><span className="text-sm font-semibold">เปลี่ยนรหัสผ่านสำเร็จ</span>
             </div>
-            <p className="text-xs text-slate-500">ครั้งต่อไปที่เข้าสู่ระบบ กรุณาใช้รหัสผ่านใหม่นี้</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">ครั้งต่อไปที่เข้าสู่ระบบ กรุณาใช้รหัสผ่านใหม่นี้</p>
             <button type="button" onClick={onClose}
               className="w-full bg-violet-600 hover:bg-violet-700 text-white rounded-xl py-2.5 text-sm font-semibold transition-colors">
               ปิด
@@ -578,37 +578,37 @@ function SelfPasswordModal({ auth, onClose }) {
           </div>
         ) : (
           <form onSubmit={submit} className="p-5 space-y-3.5">
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5">
+            <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5">
               <div className="min-w-0">
-                <p className="text-xs text-slate-500">ผู้ใช้</p>
-                <p className="text-sm font-semibold text-slate-800 font-mono">{auth.username}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">ผู้ใช้</p>
+                <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 font-mono">{auth.username}</p>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">รหัสผ่านเดิม</label>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">รหัสผ่านเดิม</label>
               <input type={show ? 'text' : 'password'} value={oldPw} onChange={e => setOldPw(e.target.value)} required autoComplete="current-password"
-                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                className="w-full bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 border border-slate-300 dark:border-slate-600 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">รหัสผ่านใหม่</label>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">รหัสผ่านใหม่</label>
               <div className="relative">
                 <input type={show ? 'text' : 'password'} value={newPw} onChange={e => setNewPw(e.target.value)} required autoComplete="new-password"
                   placeholder="อย่างน้อย 6 ตัวอักษร"
-                  className="w-full border border-slate-300 rounded-xl px-4 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
-                <button type="button" onClick={() => setShow(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                  className="w-full bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 border border-slate-300 dark:border-slate-600 rounded-xl px-4 py-2.5 pr-10 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                <button type="button" onClick={() => setShow(s => !s)} aria-label={show ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
                   {show ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">ยืนยันรหัสผ่านใหม่</label>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-1.5">ยืนยันรหัสผ่านใหม่</label>
               <input type={show ? 'text' : 'password'} value={confirm} onChange={e => setConfirm(e.target.value)} required autoComplete="new-password"
-                className="w-full border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                className="w-full bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 placeholder-slate-400 border border-slate-300 dark:border-slate-600 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
             </div>
-            {error && <p className="text-red-600 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
+            {error && <p className="text-red-600 dark:text-red-300 text-sm bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">{error}</p>}
             <div className="flex gap-2 pt-1">
               <button type="button" onClick={onClose}
-                className="flex-1 border border-slate-300 rounded-xl py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
+                className="flex-1 border border-slate-300 dark:border-slate-600 rounded-xl py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                 ยกเลิก
               </button>
               <button type="submit" disabled={saving}

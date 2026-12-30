@@ -52,7 +52,7 @@ export function bangkokDateTimeLabel(iso) {
   const b = new Date(t.getTime() + 7 * 3600_000)
   const hh = String(b.getUTCHours()).padStart(2, '0')
   const mm = String(b.getUTCMinutes()).padStart(2, '0')
-  return `${b.getUTCDate()}/${b.getUTCMonth() + 1}/${b.getUTCFullYear()} ${hh}:${mm}`
+  return `${b.getUTCDate()}/${b.getUTCMonth() + 1}/${b.getUTCFullYear() + 543} ${hh}:${mm}`
 }
 
 /** copy จาก REQ_TYPES ใน src/lib/reqType.js (Edge Function import src/ ไม่ได้) — golden test เทียบให้ตรงกัน */

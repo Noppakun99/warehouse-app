@@ -109,13 +109,14 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
       const notes = []
       const after = num(m.u) - packs
       const lotLeft = lotTotalAfter(l.lot)
-      if (lotLeft !== after) notes.push(`lot ${l.lot} ยังเหลือ ${lotLeft} · คงคลังรวม ${codeTotalAfter}`)
+      if (lotLeft !== after) notes.push(`lot นี้เหลือ ${lotLeft} · รวม ${codeTotalAfter}`)
       else if (after === 0 && codeTotalAfter > 0) {
         // lot ที่ยังเหลือหลังใบนี้จ่าย — ไม่ใช่ avail ก่อนจ่าย (ใบเดียวจ่ายหมดหลาย lot จะชี้ไป lot ที่หมดแล้ว)
-        const others = [...new Set(avail.map(x => txt(x.lot)))].filter(lot => lot !== l.lot && lotTotalAfter(lot) > 0)
-        notes.push(`lot ${l.lot} หมด · คงคลังรวม ${codeTotalAfter}${others.length ? ` (lot ${others.join(', ')})` : ''}`)
+        const next = avail.filter(x => txt(x.lot) !== l.lot && lotTotalAfter(txt(x.lot)) > 0)
+          .sort((x, y) => (x.expDate?.getTime() ?? Infinity) - (y.expDate?.getTime() ?? Infinity))[0]
+        notes.push(`lot นี้หมด · เหลือรวม ${codeTotalAfter}${next ? ` (ถัดไป ${txt(next.lot)})` : ''}`)
       }
-      if (m.expDate && m.expDate < expSoon) notes.push(`exp ${fmtExp(m.expDate)} ใกล้หมดอายุ`)
+      if (m.expDate && m.expDate < expSoon) notes.push(`ใกล้หมดอายุ ${fmtExp(m.expDate).replace(/^\d+\/(\d+)\/\d\d/, '$1/')}`)
       return { masterRow: m.row, key: `${code}|${txt(m.lot)}|${txt(m.itemType)}`, price: num(m.price), u: num(m.u), q: packs, base,
         no: null, dept, notes, w: null, x: null, lot: l.lot, exp: m.exp, unit: m.unit, packSize: l.packSize, baseUnit: l.baseUnit,
         location: m.location, itemType: txt(m.itemType) }
@@ -130,12 +131,12 @@ export function planRequisition(req, master, { today = new Date() } = {}) {
         tail = `รอตรวจรับ ${pendingQty} (บิล ${pendingBills.join(', ') || '-'})`
       } else if (given > 0) {
         x = 'ของไม่พอ'
-        tail = `ยาหมด เหลือ 0 · ${PLACEHOLDER}`
+        tail = PLACEHOLDER
       } else {
         x = 'ยาหมด-รอของส่ง'
         tail = PLACEHOLDER
       }
-      const head = `เบิก ${wantPacks} จ่าย ${given}`
+      const head = `ขอ ${wantPacks} จ่าย ${given}${given > 0 ? ' · หมด' : ''}`
       if (itemLines.length) {
         const last = itemLines[itemLines.length - 1]
         last.w = wantPacks; last.x = x; last.notes.unshift(`${head} · ${tail}`)
