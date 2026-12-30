@@ -124,5 +124,6 @@ npm run test:returnplan   # Golden tests สำหรับ src/lib/returnPlan.j
 npm run test:reqsign      # Golden tests ลายเซ็นบนจอในใบเบิก (45) — สิทธิ์รายช่อง · hash รายการ · ใครดูภาพ/ยกเลิกได้ · วันที่เวลาไทย · กรอบภาพลายเซ็น
 npm run test:regulardrugs # Golden tests สำหรับ src/lib/regularDrugs.js — ยาที่หน่วยงานเบิกประจำ + จำนวนแนะนำ + ถึงรอบเบิก · ไม่ได้เบิกนาน · หมวดยา · ใช้ทันกำหนดไหม (34 assertions)
 npm run test:swapview      # Golden tests สำหรับ src/lib/swapReturnView.js — popup ยาต้องเปลี่ยน/คืนบริษัท: กล่องนับวัน · ควรคืนไหม · กลุ่ม/ตัวกรอง · ข้อความคัดลอกส่งไลน์ · กระดาษพิมพ์ 9 คอลัมน์ (37 assertions)
+npm run test:eslintrules   # กฎ eslint กันบั๊กเดิมซ้ำ (eslint-rules/warehouse.js) — คำค้นไม่ครอบ pgOrValue · supplier_changed ไม่เช็ค "-" · วันที่ปี ค.ศ. · ทำหลายใบโดนใบที่ไม่เห็น
 npm run test:linechat      # Golden tests สำหรับ src/lib/lineChatImport.js — ⚠️ ยังไม่มี consumer ในแอป (ดู Dead code ด้านล่าง)
 ```

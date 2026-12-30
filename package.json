@@ -83,7 +83,8 @@
     "test:swapview": "node src/lib/swapReturnView.test.js",
     "test:drugalbum": "node src/lib/drugAlbum.test.js",
     "test:reqsign": "node src/lib/reqSign.test.js",
-    "test:qtyunit": "node scripts/check-qty-unit.mjs"
+    "test:qtyunit": "node scripts/check-qty-unit.mjs",
+    "test:eslintrules": "node eslint-rules/warehouse.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.99.2",

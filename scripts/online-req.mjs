@@ -354,6 +354,9 @@ if (A.has('--plan') && !A.has('--writeback')) {
 // ── --writeback ──
 if (A.has('--writeback')) {
   const plan = JSON.parse(fs.readFileSync(A.valueOf('--plan'), 'utf8'))
+  // แผนขึ้น ⛔ แล้วแต่ยังเขียนต่อได้ เคยลง lot เก่าทั้งที่ผู้เบิกขอ lot ใหม่ (บย.70/0113) → หยุดก่อนวางกลับไฟล์จริง
+  const undecided = plan.reqs.flatMap(r => (r.notes || []).filter(n => !n.decision).map(n => `${r.req_number} ${n.code || 'หัวใบ'} ${n.name || ''}: "${n.note}"`))
+  if (undecided.length) die(`หมายเหตุผู้เบิกยังไม่ตัดสิน ${undecided.length} ข้อ — ถาม user แล้วทำแผนใหม่ด้วย --decide:\n  - ${undecided.join('\n  - ')}`)
   const now = new Date().toISOString()
   // ตรวจทุกใบก่อนเขียนใบแรก (dry-run ก็ตรวจ — รันก่อนเขียน Excel เป็นด่านได้):
   // ผู้เบิกแก้จำนวน/ถอน/ลบใบ หรือเจ้าหน้าที่กดจัดจ่ายเองหลังทำแผน → แผนเก่าไม่ตรงใบแล้ว

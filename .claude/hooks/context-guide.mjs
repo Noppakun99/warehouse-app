@@ -1,12 +1,11 @@
-// SessionStart / UserPromptSubmit / PostToolUse / Stop hook — ตอบ user 04/11/2569 "จะรู้ได้อย่างไรว่าตอนไหนควรบันทึก context"
+// SessionStart / UserPromptSubmit / Stop hook — ตอบ user 04/11/2569 "จะรู้ได้อย่างไรว่าตอนไหนควรบันทึก context"
 // + 13/11/2569 "context ถึง 250K ให้เขียน handoff ขึ้น session ใหม่"
 // SessionStart: แสดงคู่มือย่อ (systemMessage ให้คนอ่าน ไม่เข้า context จึงไม่กิน token)
 //   ถ้าเป็น /clear และมี handoff ที่ Stop สั่งเขียนไว้ไม่เกิน 3 ชม. → ส่ง path ให้ session ใหม่อ่านต่อเอง (ใช้ได้ครั้งเดียว)
 // Stop: context ถึง 250K ครั้งแรกของ session → block การจบ turn แล้วสั่ง Claude เขียน handoff ลง HANDOFF_DIR
 //   (hook สั่ง /clear เองไม่ได้ — user ต้องพิมพ์)
 // UserPromptSubmit: เตือนซ้ำทุก 50K ที่เพิ่มหลังผ่าน 250K (band 250K ถูก Stop จองไว้แล้ว จึงไม่เตือนซ้ำ)
-// PostToolUse: เตือน Claude กลางเทิร์นเมื่อข้าม 250K แล้วทุก 50K (user สั่ง 30/12/2569 — 243 จาก 249M token ที่เกินเส้น
-//   อยู่ในเทิร์นเดิมที่ข้าม แต่ Stop ตรวจตอนจบเทิร์นเท่านั้น) · ให้จบขั้นที่ค้างแล้วจบเทิร์น ไม่ตัดงานกลางการเขียนไฟล์/ฐาน
+// กลางเทิร์น: ~/.claude/hooks/context_guard.py เตือนที่ 250K อยู่แล้ว — ห้ามเพิ่ม PostToolUse ที่นี่ซ้ำ (เคยเพิ่ม 30/12/2569 ข้อความขัดกัน ถอดวันเดียวกัน)
 // อ่าน input ไม่ได้ / หา transcript ไม่เจอ = เงียบ (ไม่ให้ hook พังแล้วบังงาน)
 import fs from 'node:fs'
 import os from 'node:os'
@@ -97,29 +96,6 @@ function handoffMarker(input) {
   return path.join(os.tmpdir(), `claude-handoff-done-${id}.txt`)
 }
 
-// subagent มี agent_id — transcript เป็นของ session หลัก เตือนไปก็สั่งผิดตัว
-function warnMidTurn(input) {
-  if (input.agent_id) return
-  const tokens = contextTokens(input.transcript_path)
-  if (tokens < WARN_AT) return
-  const band = bandOf(tokens)
-  if (band <= lastBand(input)) return
-  fs.writeFileSync(stateFileOf(input), String(band))
-  const k = Math.round(tokens / 1000)
-  const next = fs.existsSync(handoffMarker(input))
-    ? 'อัปเดตไฟล์ handoff เดิมของ session นี้ แล้วบอก user ให้พิมพ์ /clear'
-    : 'จบเทิร์น — Stop hook จะบอก path ให้เขียน handoff เอง (ยังไม่ต้องเขียนตอนนี้)'
-  process.stdout.write(JSON.stringify({
-    systemMessage: `context ถึง ~${k}K กลางงาน — Claude จะปิดขั้นที่ค้างแล้วเขียน handoff`,
-    hookSpecificOutput: {
-      hookEventName: 'PostToolUse',
-      additionalContext:
-        `context ถึง ~${k}K (เกณฑ์ 250K) ระหว่างทำงาน — ทำเฉพาะขั้นที่เริ่มไว้แล้วให้จบและตรวจผลให้ครบ ` +
-        `(เขียน Excel/ฐานข้อมูล/ทะเบียนค้างอยู่ ห้ามทิ้งกลางคัน) · ห้ามเริ่มงานชิ้นใหม่ · จากนั้น${next}`,
-    },
-  }))
-}
-
 // ครั้งเดียวต่อ session: ใช้ไฟล์ marker แยกจาก state ของการเตือน
 function autoHandoff(input) {
   if (input.stop_hook_active) return
@@ -189,7 +165,6 @@ function main() {
     return
   }
   if (input.hook_event_name === 'UserPromptSubmit') warnOnce(input)
-  if (input.hook_event_name === 'PostToolUse') warnMidTurn(input)
   if (input.hook_event_name === 'Stop') autoHandoff(input)
 }
 
