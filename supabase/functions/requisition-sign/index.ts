@@ -7,9 +7,10 @@
 //   status { req_id }                                   → { req, rows } รายการในใบ + ช่องที่เซ็นแล้ว (ชื่อ เวลา) ไม่มีภาพ ไม่ต้องใส่รหัส
 //   login  { username, password }                       → { token, user, person } อายุ 15 นาที
 //   list   { token, req_id }                            → เหมือน status + ภาพลายเซ็น (ไว้พิมพ์) เฉพาะคลัง/คนในหน่วยของใบ
-//   sign   { token, req_id, step, image, items_hash, receiver? } → items_hash = รายการที่คนเซ็นเห็น · receiver { name, position } = ช่อง 4 ที่ผู้รับไม่มีบัญชี
+//   sign   { token, req_id, step, image, items_hash, receiver?, signer? } → items_hash = รายการที่คนเซ็นเห็น · receiver { name, position } = ช่อง 4 ที่ผู้รับไม่มีบัญชี
+//                                                          signer { name, position } = บัญชีที่ยังไม่อยู่ในทะเบียนผู้เซ็น พิมพ์ชื่อเอง (คนในทะเบียนใช้ชื่อในทะเบียนเสมอ)
 //   void   { token, id, reason }                        → เจ้าของลายเซ็น/พยาน/admin เท่านั้น
-import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature } from "../_shared/reqSign.js";
+import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature, hasRegisteredHead } from "../_shared/reqSign.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -69,14 +70,17 @@ async function session(token: unknown) {
 async function loadReq(id: unknown) {
   const n = Number(id);
   if (!Number.isSafeInteger(n) || n <= 0) throw new Refuse("ไม่พบใบเบิก");
-  const [req] = await rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)`);
+  const [[req], heads] = await Promise.all([
+    rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)`),
+    rest("signature_person?is_active=is.true&steps=cs.{2}&select=steps,departments,is_active"),
+  ]);
   if (!req) throw new Refuse("ไม่พบใบเบิก");
-  return req as Row;
+  return { ...req, head_registered: hasRegisteredHead(heads, req.department) } as Row;
 }
 
 // stale = รายการเปลี่ยนหลังเซ็น → ใบพิมพ์ไม่แสดงลายเซ็นนั้น และให้เซ็นใหม่
 async function signatures(req: Row, withImage: boolean) {
-  const cols = `id,step,user_id,signer_name,signer_position,witness_user_id,witness_name,signed_at,items_hash${withImage ? ",image_png" : ""}`;
+  const cols = `id,step,user_id,signer_name,signer_position,witness_user_id,witness_name,auth_method,signed_at,items_hash${withImage ? ",image_png" : ""}`;
   const rows: Row[] = await rest(`requisition_signature?requisition_id=eq.${req.id}&voided_at=is.null&select=${cols}&order=step`);
   return Promise.all(rows.map(async ({ items_hash, ...r }) => ({
     ...r, stale: items_hash !== await snapshotHash(signSnapshot(req.requisition_items, r.step)),
@@ -137,9 +141,10 @@ Deno.serve(async (request) => {
       const reason = signBlockReason({ step, person, user, req, external });
       if (reason) throw new Refuse(reason);
       if (!isSignImage(p.image)) throw new Refuse("ยังไม่มีลายเซ็น กรุณาเซ็นในกรอบก่อน");
-      const signerName = external ? String(p.receiver.name || "").trim().slice(0, 120) : person.full_name;
-      const signerPosition = external ? String(p.receiver.position || "").trim().slice(0, 120) : person.position;
-      if (!signerName || !signerPosition) throw new Refuse("กรอกชื่อ-สกุลและตำแหน่งผู้รับยาก่อน");
+      const typed = external ? p.receiver : person ? null : (p.signer || {});
+      const signerName = typed ? String(typed.name || "").trim().slice(0, 120) : person.full_name;
+      const signerPosition = typed ? String(typed.position || "").trim().slice(0, 120) : person.position;
+      if (!signerName || !signerPosition) throw new Refuse(`กรอกชื่อ-สกุลและตำแหน่ง${external ? "ผู้รับยา" : "ผู้เซ็น"}ก่อน`);
 
       const snapshot = signSnapshot(req.requisition_items, step);
       const itemsHash = await snapshotHash(snapshot);
@@ -152,7 +157,7 @@ Deno.serve(async (request) => {
       const row = {
         requisition_id: req.id, step, user_id: external ? null : user.id, signer_name: signerName, signer_position: signerPosition,
         witness_user_id: external ? user.id : null, witness_name: external ? (person?.full_name || nameOf(user)) : null,
-        purpose: SIGN_STEPS[step as 1].purpose, auth_method: external ? "witness_password" : "password", auth_at: authAt,
+        purpose: SIGN_STEPS[step as 1].purpose, auth_method: external ? "witness_password" : typed ? "password_typed_name" : "password", auth_at: authAt,
         image_png: p.image, items_snapshot: snapshot, items_hash: itemsHash,
       };
       try {

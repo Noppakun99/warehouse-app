@@ -51,7 +51,19 @@ export function stepStatusReason(step, req) {
   return null
 }
 
-// null = เซ็นได้ · ข้อความ = เหตุผลที่เซ็นไม่ได้
+const isStoreStaff = (user) => ['staff', 'admin'].includes(user?.role) && deptKey(user?.department) === 'คลังยา'
+
+// บัญชีที่ยังไม่อยู่ในทะเบียนผู้เซ็น พิมพ์ชื่อ-ตำแหน่งเองในใบนั้นได้เลย ไม่ต้องรอคลังเพิ่ม (user สั่ง 30/12/2569)
+// เฉพาะช่องที่ยังไม่มีคนประจำ: ② ของหน่วยที่ลงทะเบียนหัวหน้าไว้แล้ว (req.head_registered) และ ⑤ ต้องเป็นคนในทะเบียน
+function typedNameBlockReason(step, user, req) {
+  if (step === 5) return 'ช่องนี้ให้ผู้อนุมัติที่ลงทะเบียนไว้เซ็นเท่านั้น'
+  if (step === 3) return isStoreStaff(user) ? null : 'ช่องนี้ให้เจ้าหน้าที่คลังยาเซ็น'
+  if (!deptKey(user?.department) || deptKey(user.department) !== deptKey(req?.department)) return `บัญชีนี้ไม่ได้เซ็นให้${req?.department || 'หน่วยงานนี้'}`
+  if (step === 2 && req.head_registered) return `${req.department}มีผู้เบิกที่ลงทะเบียนไว้แล้ว ให้คนนั้นเซ็นช่องนี้`
+  return null
+}
+
+// null = เซ็นได้ · ข้อความ = เหตุผลที่เซ็นไม่ได้ · ไม่มี person = ต้องพิมพ์ชื่อ-ตำแหน่งเอง
 // external = ช่อง ④ ที่ผู้รับไม่มีบัญชี: เจ้าหน้าที่คลังที่ล็อกอินเป็นพยาน จึงไม่ดูช่อง/หน่วยของพยาน
 export function signBlockReason({ step, person, user, req, external = false }) {
   const def = SIGN_STEPS[step]
@@ -62,13 +74,18 @@ export function signBlockReason({ step, person, user, req, external = false }) {
     if (step !== 4) return 'เซ็นแทนผู้ไม่มีบัญชีได้เฉพาะช่องผู้รับยา'
     return ['staff', 'admin'].includes(user?.role) ? null : 'ต้องให้เจ้าหน้าที่คลังยาเป็นผู้ยืนยันแทน'
   }
-  if (!person?.is_active) return 'บัญชีนี้ยังไม่ได้ลงชื่อ-สกุลและตำแหน่งสำหรับเซ็น แจ้งคลังยาให้เพิ่มก่อน'
+  if (!person) return typedNameBlockReason(step, user, req)
+  if (!person.is_active) return 'บัญชีนี้ถูกปิดสิทธิ์เซ็นใบเบิก แจ้งคลังยา'
   if (!(person.steps || []).includes(step)) return `บัญชีนี้ไม่ได้รับสิทธิ์เซ็นช่อง${def.role}`
   if (DEPT_STEPS.includes(step) && !(person.departments || []).map(deptKey).includes(deptKey(req?.department))) {
     return `บัญชีนี้ไม่ได้เซ็นให้${req?.department || 'หน่วยงานนี้'}`
   }
   return null
 }
+
+// มีผู้เบิก (ช่อง ②) ประจำหน่วยนี้ในทะเบียนผู้เซ็นหรือยัง
+export const hasRegisteredHead = (persons, department) =>
+  (persons || []).some(p => p.is_active && (p.steps || []).includes(2) && (p.departments || []).map(deptKey).includes(deptKey(department)))
 
 // ใครดูภาพลายเซ็นได้: คลัง · คนในหน่วยของใบ · ผู้เซ็นที่ดูแลหน่วยนั้น หรือมีช่องของคลัง (③ ⑤)
 export function canViewSignatures({ user, person, req }) {

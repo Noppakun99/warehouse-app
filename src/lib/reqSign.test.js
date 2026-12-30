@@ -1,6 +1,6 @@
 // reqSign.test.js — Golden tests สำหรับ supabase/functions/_shared/reqSign.js · รัน: npm run test:reqsign
 import assert from 'node:assert/strict'
-import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson } from '../../supabase/functions/_shared/reqSign.js'
+import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson, hasRegisteredHead } from '../../supabase/functions/_shared/reqSign.js'
 import { strokeBox, hasSignature } from './signPad.js'
 
 let n = 0
@@ -30,7 +30,26 @@ ok(signBlockReason({ step: 4, person, req: req('ER (ฉุกเฉิน)', 'di
 ok(signBlockReason({ step: 5, person, req: req('ห้องยา G', 'dispensed') }), 'ช่องที่ไม่มีสิทธิ์')
 ok(signBlockReason({ step: 4, person, req: req('ห้องยา G', 'approved') }), 'ยังไม่จ่าย เซ็นรับไม่ได้')
 ok(signBlockReason({ step: 4, person: { ...person, is_active: false }, req: req('ห้องยา G', 'dispensed') }), 'ปิดสิทธิ์แล้ว')
-ok(signBlockReason({ step: 4, person: null, req: req('ห้องยา G', 'dispensed') }), 'ไม่มีทะเบียนผู้เซ็น')
+ok(signBlockReason({ step: 4, person: null, req: req('ห้องยา G', 'dispensed') }), 'ไม่มีทะเบียนผู้เซ็นและไม่รู้หน่วย')
+// บัญชีที่ยังไม่มีชื่อในทะเบียน พิมพ์ชื่อเอง
+const typed = (step, user, r) => signBlockReason({ step, person: null, user, req: r })
+const er = { role: 'requester', department: 'ER (ฉุกเฉิน)' }
+const erReq = { ...req('ER (ฉุกเฉิน)', 'dispensed'), head_registered: false }
+eq([1, 2, 4].map(s => typed(s, er, erReq)), [null, null, null], 'พิมพ์ชื่อเองได้ ช่อง 1 2 4 ของหน่วยตัวเอง')
+ok(typed(3, er, erReq), 'ผู้เบิกเซ็นช่องผู้จ่ายไม่ได้')
+ok(typed(5, er, erReq) && typed(5, { role: 'admin', department: 'คลังยา' }, erReq), 'ช่องผู้อนุมัติพิมพ์ชื่อเองไม่ได้')
+ok(typed(1, er, req('ห้องยา G', 'pending')), 'พิมพ์ชื่อเองให้หน่วยอื่นไม่ได้')
+ok(typed(1, { role: 'requester', department: '' }, req('', 'pending')), 'ไม่มีหน่วยทั้งคู่ไม่ถือว่าตรงกัน')
+ok(typed(4, er, req('ER (ฉุกเฉิน)', 'approved')), 'พิมพ์ชื่อเองก็ต้องรอจ่ายก่อน')
+const gUser = { role: 'requester', department: 'ห้องยา G' }
+const gReq = { ...req('ห้องยาG', 'dispensed'), head_registered: true }
+ok(typed(2, gUser, gReq), 'หน่วยที่มีผู้เบิกในทะเบียนแล้ว ช่อง 2 ต้องเป็นคนนั้น')
+eq([typed(1, gUser, gReq), typed(4, gUser, gReq)], [null, null], 'ช่อง 1 4 ยังพิมพ์ชื่อเองได้')
+eq(typed(3, { role: 'staff', department: 'คลังยา' }, gReq), null, 'เจ้าหน้าที่คลังเซ็นผู้จ่ายได้')
+ok(typed(3, { role: 'staff', department: 'ห้องยา G' }, gReq) && typed(3, { role: 'requester', department: 'คลังยา' }, gReq), 'ไม่ใช่เจ้าหน้าที่คลัง เซ็นผู้จ่ายไม่ได้')
+const headP = { is_active: true, steps: [2], departments: ['ห้องยา G'] }
+eq([hasRegisteredHead([headP], 'ห้องยาG'), hasRegisteredHead([headP], 'ER (ฉุกเฉิน)'), hasRegisteredHead([{ ...headP, is_active: false }], 'ห้องยา G'), hasRegisteredHead([{ ...headP, steps: [1] }], 'ห้องยา G'), hasRegisteredHead(null, 'ห้องยา G')],
+  [true, false, false, false, false], 'หน่วยที่มีผู้เบิกในทะเบียน')
 ok(signBlockReason({ step: 9, person, req: req('ห้องยา G', 'dispensed') }), 'ช่องไม่มีจริง')
 const store = { is_active: true, steps: [3, 5], departments: [] }
 eq(signBlockReason({ step: 3, person: store, req: req('ER (ฉุกเฉิน)', 'picking') }), null, 'ช่องของคลังเซ็นได้ทุกหน่วย')

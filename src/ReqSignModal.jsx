@@ -112,6 +112,7 @@ function SignStep({ step, req, reqId, session, appUser, defaultReceiver, onSessi
   const [ink, setInk] = useState(false);
   const [externalPick, setExternalPick] = useState(null);
   const [receiver, setReceiver] = useState({ name: defaultReceiver || '', position: '' });
+  const [signer, setSigner] = useState({ name: '', position: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const items = useMemo(() => signSnapshot(req.requisition_items, step), [req, step]);
@@ -121,15 +122,18 @@ function SignStep({ step, req, reqId, session, appUser, defaultReceiver, onSessi
   const canExternal = step === 4 && isStaff;
   const external = canExternal && (externalPick ?? !!ownReason);
   const reason = external ? null : ownReason;
-  const ready = ink && (!external || (receiver.name.trim() && receiver.position.trim()));
+  // บัญชีที่ยังไม่มีชื่อในทะเบียนผู้เซ็น พิมพ์ชื่อเองเฉพาะใบนี้
+  const selfTyped = !!session && !external && !reason && !session.person;
+  const typed = external ? [receiver, setReceiver] : selfTyped ? [signer, setSigner] : null;
+  const ready = ink && (!typed || (typed[0].name.trim() && typed[0].position.trim()));
 
-  const changePerson = () => { clearSignSession(); strokesRef.current = []; setInk(false); setError(''); onSession(null); };
+  const changePerson = () => { clearSignSession(); setSigner({ name: '', position: '' }); strokesRef.current = []; setInk(false); setError(''); onSession(null); };
   const submit = async () => {
     setBusy(true); setError('');
     try {
       const { rows } = await callRequisitionSign('sign', {
         token: session.token, req_id: reqId, step, image: strokesToPng(strokesRef.current),
-        items_hash: await snapshotHash(items), ...(external ? { receiver } : {}),
+        items_hash: await snapshotHash(items), ...(external ? { receiver } : selfTyped ? { signer } : {}),
       });
       onSigned(rows, `เซ็นช่อง${def.role}แล้ว`);
     } catch (e) {
@@ -157,7 +161,7 @@ function SignStep({ step, req, reqId, session, appUser, defaultReceiver, onSessi
         <>
           <div className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-3 py-2">
             <p className="text-sm min-w-0 text-slate-700 dark:text-slate-200">
-              {external ? 'พยาน' : 'เซ็นในชื่อ'} <b>{session.person?.full_name || session.user.username}</b>
+              {external ? 'พยาน' : session.person ? 'เซ็นในชื่อ' : 'บัญชี'} <b>{session.person?.full_name || session.user.username}</b>
               {session.person?.position && <span className="block text-xs text-slate-500 dark:text-slate-400">{session.person.position}</span>}
             </p>
             <button type="button" onClick={changePerson} className="shrink-0 min-h-[36px] text-xs font-medium text-[#1E90FF] underline underline-offset-2">เปลี่ยนคน</button>
@@ -168,13 +172,13 @@ function SignStep({ step, req, reqId, session, appUser, defaultReceiver, onSessi
               ผู้รับยาไม่มีบัญชี ให้เซ็นบนเครื่องนี้ (คลังเป็นพยาน)
             </label>
           )}
-          {external && (
+          {typed && (
             <div className="grid sm:grid-cols-2 gap-2">
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ชื่อ-สกุลผู้รับยา
-                <input type="text" value={receiver.name} onChange={e => setReceiver(r => ({ ...r, name: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ชื่อ-สกุล{external ? 'ผู้รับยา' : def.role}
+                <input type="text" maxLength={120} value={typed[0].name} onChange={e => typed[1](r => ({ ...r, name: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
               </label>
               <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">ตำแหน่ง
-                <input type="text" value={receiver.position} onChange={e => setReceiver(r => ({ ...r, position: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
+                <input type="text" maxLength={120} value={typed[0].position} onChange={e => typed[1](r => ({ ...r, position: e.target.value }))} className={`${inputCls} mt-1 font-normal`} />
               </label>
             </div>
           )}
@@ -210,6 +214,7 @@ function SignedView({ sig, session, appUser, onSession, onVoided }) {
         <p className="text-base font-semibold text-slate-800 dark:text-slate-100">{sig.signer_name}</p>
         <p>{sig.signer_position}</p>
         <p className="tabular-nums text-slate-500 dark:text-slate-400">เซ็นเมื่อ {fmtAt(sig.signed_at)} น.</p>
+        {sig.auth_method === 'password_typed_name' && <p className="text-slate-500 dark:text-slate-400">ผู้เซ็นพิมพ์ชื่อเอง</p>}
         {sig.witness_name && <p className="text-slate-500 dark:text-slate-400">พยาน {sig.witness_name}</p>}
       </div>
       {sig.image_png ? (
