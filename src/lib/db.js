@@ -2337,6 +2337,7 @@ export async function fetchNotifications(scope = null) {
     'swap_return_action',
     'insert_drug_loan',
     'return_drug_loan',
+    'update_drug_loan',
     'import_drug_loan',
     'delete_drug_loan',
     'create_loan_slip',
@@ -2489,6 +2490,12 @@ export async function callRequisitionSign(action, params = {}) {
   if (error) throw new Error('ระบบลายเซ็นขัดข้อง ลองใหม่อีกครั้ง')
   if (!data?.ok) throw new Error(data?.error || 'ระบบลายเซ็นขัดข้อง ลองใหม่อีกครั้ง')
   return data
+}
+
+/** ใบเบิกที่บัญชีนี้ยังค้างเซ็น → [{ id, req_number, department, steps, stale }] (กติกา stepsToRemind ใน reqSign.js) */
+export async function fetchPendingSigns(userId) {
+  if (!supabase || !userId) return []
+  return (await callRequisitionSign('pending', { user_id: userId })).rows || []
 }
 
 /** รายการข้อความตามสถานะงาน

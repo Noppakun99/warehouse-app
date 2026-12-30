@@ -87,6 +87,19 @@ export function signBlockReason({ step, person, user, req, external = false }) {
 export const hasRegisteredHead = (persons, department) =>
   (persons || []).some(p => p.is_active && (p.steps || []).includes(2) && (p.departments || []).map(deptKey).includes(deptKey(department)))
 
+// เตือนให้เซ็น (กระดิ่ง · user สั่ง 30/12/2569) เฉพาะใบที่ส่งตั้งแต่วันเริ่ม — ใบก่อนหน้านั้นเซ็นบนกระดาษแล้ว
+export const SIGN_REMIND_SINCE = '2026-12-29T17:00:00Z' // 30/12/2569 00:00 น. เวลาไทย
+const REMIND_STEPS = [1, 2, 3, 4]
+
+// ช่องที่ต้องเตือนคนนี้ในใบนี้ · signedSteps = ช่องที่มีลายเซ็นใช้ได้แล้ว
+// ③ เซ็นได้ตั้งแต่อนุมัติ แต่เตือนหลังจ่าย: เตือนก่อนจัดยาเสร็จ จำนวนยังเปลี่ยนได้ ลายเซ็นจะเสีย
+export function stepsToRemind({ person, user, req, signedSteps = [] }) {
+  return REMIND_STEPS.filter(step =>
+    !signedSteps.includes(step)
+    && !(step === 3 && !STATUS_FOR[4].includes(req?.status))
+    && !signBlockReason({ step, person, user, req }))
+}
+
 // ใครดูภาพลายเซ็นได้: คลัง · คนในหน่วยของใบ · ผู้เซ็นที่ดูแลหน่วยนั้น หรือมีช่องของคลัง (③ ⑤)
 export function canViewSignatures({ user, person, req }) {
   if (['staff', 'admin'].includes(user?.role)) return true

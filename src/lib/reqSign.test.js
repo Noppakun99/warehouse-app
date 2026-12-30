@@ -1,6 +1,6 @@
 // reqSign.test.js — Golden tests สำหรับ supabase/functions/_shared/reqSign.js · รัน: npm run test:reqsign
 import assert from 'node:assert/strict'
-import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson, hasRegisteredHead } from '../../supabase/functions/_shared/reqSign.js'
+import { signSnapshot, snapshotHash, signBlockReason, isSignImage, deptKey, MAX_SIGN_CHARS, stepStatusReason, canViewSignatures, canVoidSignature, signDateParts, samePerson, hasRegisteredHead, stepsToRemind } from '../../supabase/functions/_shared/reqSign.js'
 import { strokeBox, hasSignature } from './signPad.js'
 
 let n = 0
@@ -59,6 +59,19 @@ eq(signBlockReason({ step: 4, external: true, user: { role: 'staff' }, req: req(
 ok(signBlockReason({ step: 4, external: true, user: { role: 'requester' }, req: req('ศบส.4', 'dispensed') }), 'ผู้เบิกเป็นพยานไม่ได้')
 ok(signBlockReason({ step: 5, external: true, user: { role: 'admin' }, req: req('ศบส.4', 'dispensed') }), 'เซ็นแทนได้แค่ช่อง 4')
 eq(deptKey(' ห้องยา  G '), 'ห้องยาG', 'deptKey')
+
+// เตือนให้เซ็น
+const remind = (user, p, r, signedSteps) => stepsToRemind({ user, person: p, req: r, signedSteps })
+const erNew = { ...erReq, status: 'pending' }
+eq(remind(er, null, erNew), [1, 2], 'ส่งใบแล้วเตือนผู้ขอเบิก ช่อง 1 2')
+eq(remind(er, null, erReq), [1, 2, 4], 'จ่ายแล้วเตือนผู้รับเพิ่ม')
+eq(remind(er, null, erReq, [1, 2, 4]), [], 'เซ็นครบเลิกเตือน')
+eq(remind(gUser, null, gReq), [1, 4], 'มีผู้เบิกในทะเบียนแล้ว ไม่เตือนช่อง 2 คนอื่น')
+eq(remind({ role: 'staff', department: 'คลังยา' }, headP, gReq), [2], 'หัวหน้าถูกเตือนเฉพาะช่อง 2')
+const storeUser = { role: 'staff', department: 'คลังยา' }
+eq([remind(storeUser, null, { ...gReq, status: 'ready' }), remind(storeUser, null, gReq)], [[], [3]], 'เจ้าหน้าที่คลังถูกเตือนหลังจ่ายยา')
+eq(remind(storeUser, { is_active: true, steps: [5], departments: [] }, gReq), [], 'ช่อง 5 ไม่เตือน')
+eq([remind(er, null, gReq), remind(er, null, { ...erReq, status: 'rejected' })], [[], []], 'ใบหน่วยอื่น/ไม่อนุมัติ ไม่เตือน')
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAA='
 eq([isSignImage(png), isSignImage(png.replace('png', 'svg+xml')), isSignImage(png + '"><script>'), isSignImage(''), isSignImage(null), isSignImage(png.replace('=', 'A'.repeat(MAX_SIGN_CHARS)))],

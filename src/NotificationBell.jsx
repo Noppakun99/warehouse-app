@@ -6,11 +6,19 @@
 //   staff/admin = global feed (เห็นทุกเหตุการณ์)
 //   requester   = department-scoped (เฉพาะเหตุการณ์ของแผนกตัวเอง)
 // ============================================================
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Bell, X } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import { createPortal } from 'react-dom';
+import { Bell, ChevronRight, PenLine, X } from 'lucide-react';
 import { supabase } from './lib/supabase';
-import { fetchNotifications } from './lib/db';
+import { fetchNotifications, fetchPendingSigns } from './lib/db';
+import { lazyPage } from './lib/lazyPage';
+import { SIGN_STEPS } from '../supabase/functions/_shared/reqSign.js';
 import { editChangeText } from './lib/reqEditRound';
+
+const ReqSignModal = lazyPage(() => import('./ReqSignModal'));
+
+// เหตุการณ์ที่ทำให้ "ใบรอเซ็น" เปลี่ยน
+const SIGN_RELATED = /requisition|void_signature/;
 
 // ---- Notification label + copy (key ต้องตรงกับ NOTIFY_ACTIONS ใน db.js) ----
 const NOTIF_LABELS = {
@@ -234,8 +242,6 @@ function notifMessage(n, me = null) {
       const kind = d.change_type === 'out' ? 'ตัดออก' : 'เข้าบัญชี';
       return `${who} ${verb}มติ PTC ${kind}${d.drug_name ? ` "${d.drug_name}"` : ''}`;
     }
-    case 'add_work_schedule':
-    case 'edit_work_schedule':
     case 'send_dmsic':
     case 'delete_dmsic_period': {
       const fileTh = { INVENTORY: 'แฟ้ม 5 คงคลัง', DISTRIBUTION: 'แฟ้ม 4 การจ่าย', RECEIPT: 'แฟ้ม 3 รับยา' }[d.dmsic_file] || d.dmsic_file || '';
@@ -244,6 +250,8 @@ function notifMessage(n, me = null) {
         ? `${who} ส่ง${fileTh} งวด ${d.period} เข้า DMSIC ${d.rows} แถว`
         : `${who} ส่ง${fileTh} งวด ${d.period} เข้า DMSIC ไม่ผ่าน`;
     }
+    case 'add_work_schedule':
+    case 'edit_work_schedule':
     case 'delete_work_schedule': {
       const verb = n.action === 'add_work_schedule' ? 'เพิ่ม' : n.action === 'edit_work_schedule' ? 'แก้' : 'ลบ';
       return `${who} ${verb}ตารางการทำงาน${d.person ? ` ของ ${d.person}` : ''}`;
@@ -283,7 +291,19 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
   const [onlineUsers, setOnlineUsers] = useState([]);
   const bellRef = useRef(null);
 
-  const unreadCount = notifs.filter(n => !lastRead || new Date(n.created_at) > new Date(lastRead)).length;
+  // ใบเบิกที่รอคนนี้เซ็น — ต่างจาก feed ตรงที่ค้างบนเลขแดงจนกว่าจะเซ็น กดอ่านแล้วไม่หาย
+  const [pendingSigns, setPendingSigns] = useState([]);
+  const [signTarget, setSignTarget]     = useState(null);
+  const signTimer = useRef(null);
+  const loadPendingSigns = useCallback(() => {
+    fetchPendingSigns(auth.id).then(setPendingSigns).catch(e => console.warn('ใบรอเซ็น:', e.message));
+  }, [auth.id]);
+  useEffect(() => {
+    loadPendingSigns();
+    return () => clearTimeout(signTimer.current);
+  }, [loadPendingSigns]);
+
+  const unreadCount = pendingSigns.length + notifs.filter(n => !lastRead || new Date(n.created_at) > new Date(lastRead)).length;
 
   const markRead = useCallback(() => {
     const now = new Date().toISOString();
@@ -305,13 +325,17 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
       .channel('notif-bell')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'audit_logs' }, (payload) => {
         const row = payload.new;
+        if (SIGN_RELATED.test(row.action)) {
+          clearTimeout(signTimer.current);
+          signTimer.current = setTimeout(loadPendingSigns, 2000);
+        }
         if (!NOTIFY_ACTIONS.includes(row.action)) return;
         if (scopeDept && !matchesDept(row, scopeDept, auth.id)) return; // requester: เฉพาะแผนกตัวเอง
         setNotifs(prev => [row, ...prev].slice(0, 30));
       })
       .subscribe();
     return () => { supabase.removeChannel(sub); };
-  }, [loadNotifs, scopeDept, auth.id]);
+  }, [loadNotifs, loadPendingSigns, scopeDept, auth.id]);
 
   // Online presence (แสดงในหัว dropdown)
   useEffect(() => {
@@ -345,7 +369,7 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
   return (
     <div className="relative" ref={bellRef}>
       <button
-        onClick={() => { setShowBell(v => { if (!v) markRead(); return !v; }); }}
+        onClick={() => { if (!showBell) { markRead(); loadPendingSigns(); } setShowBell(!showBell); }}
         className={`relative p-2 rounded-xl transition-colors ${onBlue ? 'text-indigo-100 hover:text-white hover:bg-white/10' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
         title="การแจ้งเตือน"
       >
@@ -370,6 +394,31 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
               <X size={16} />
             </button>
           </div>
+
+          {pendingSigns.length > 0 && (
+            <div className="border-b border-slate-100 dark:border-slate-800">
+              <p className="px-4 pt-3 pb-1 text-sm font-bold text-orange-700 dark:text-orange-300 flex items-center gap-1.5">
+                <PenLine size={14} /> รอคุณเซ็น {pendingSigns.length} ใบ
+              </p>
+              <ul className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800" tabIndex={0} aria-label="ใบเบิกที่รอคุณเซ็น">
+                {pendingSigns.map(r => (
+                  <li key={r.id}>
+                    <button type="button" onClick={() => { setShowBell(false); setSignTarget(r); }}
+                      className="w-full text-left px-4 py-2.5 flex items-center gap-2 hover:bg-orange-50 dark:hover:bg-orange-950/30 transition-colors">
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">
+                          ช่อง{r.steps.map(s => SIGN_STEPS[s].role).join(' · ')}
+                        </span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400 break-words">{r.department} · <span className="font-mono">{r.req_number}</span></span>
+                        {r.stale.length > 0 && <span className="block text-xs text-amber-800 dark:text-amber-300">จำนวนยาเปลี่ยนหลังเซ็น ต้องเซ็นใหม่</span>}
+                      </span>
+                      <span className="inline-flex items-center text-sm font-semibold text-[#1E90FF] shrink-0">เซ็น <ChevronRight size={16} /></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* ── ผู้ใช้งานออนไลน์ขณะนี้ ── */}
           <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-emerald-50 dark:bg-emerald-950/40">
@@ -442,6 +491,12 @@ export default function NotificationBell({ auth, onNavigate, dropdownAlign = 'ri
           )}
         </div>
       )}
+
+      {signTarget && createPortal(
+        <Suspense fallback={null}>
+          <ReqSignModal req={signTarget} auth={auth} initialStep={signTarget.steps.length === 1 ? signTarget.steps[0] : null}
+            onClose={() => { setSignTarget(null); loadPendingSigns(); }} />
+        </Suspense>, document.body)}
     </div>
   );
 }

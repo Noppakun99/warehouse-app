@@ -247,8 +247,9 @@ function SignedView({ sig, session, appUser, onSession, onVoided }) {
  * @param {object} req          ใบเบิก — ใช้ id/req_number/department · รายการที่จะเซ็นอ่านสดจาก server
  * @param {object} auth         ผู้ที่ล็อกอินแอป (เติมชื่อผู้ใช้ให้ก่อน ผู้เซ็นเป็นคนอื่นได้)
  * @param {number} [initialStep]  เปิดมาที่ช่องนี้เลย
+ * @param {string} [notice]       ข้อความบนช่องที่เปิดมา (เช่น เด้งเองหลังส่งใบ)
  */
-export default function ReqSignModal({ req, auth = {}, initialStep = null, onClose }) {
+export default function ReqSignModal({ req, auth = {}, initialStep = null, notice = '', onClose }) {
   const appUser = auth?.username || '';
   const [session, setSession] = useState(() => getSignSession(appUser));
   const [data, setData] = useState(null); // { req, rows }
@@ -285,6 +286,9 @@ export default function ReqSignModal({ req, auth = {}, initialStep = null, onClo
           <button type="button" onClick={onClose} aria-label="ปิด" className="w-11 h-11 -mr-2 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"><X size={18} /></button>
         </div>
         <div className="p-4 overflow-y-auto">
+          {notice && step === initialStep && (
+            <p className="mb-4 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300"><CheckCircle size={16} className="shrink-0" /> {notice}</p>
+          )}
           {error ? <Problem>{error}</Problem> : !data ? (
             <p className="py-10 flex items-center justify-center gap-2 text-sm text-slate-500"><Loader2 size={16} className="animate-spin" /> กำลังโหลด…</p>
           ) : !step ? (

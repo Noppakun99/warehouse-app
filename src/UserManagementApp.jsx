@@ -433,7 +433,7 @@ export default function UserManagementApp({ auth, onGoBack, canGoBack }) {
       {modal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
           onMouseDown={e => { if (e.target === e.currentTarget) closeModal(); }}>
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-md">
+          <div role="dialog" aria-modal="true" className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-md max-h-full overflow-y-auto overscroll-contain">
 
             {/* Create User */}
             {modal === 'create' && (
@@ -642,7 +642,7 @@ export default function UserManagementApp({ auth, onGoBack, canGoBack }) {
                   </div>
                   {error && <ErrorMsg>{error}</ErrorMsg>}
                 </div>
-                <div className="flex gap-2 px-5 pb-5">
+                <div className="sticky bottom-0 flex gap-2 px-5 py-4 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
                   <button type="button" onClick={closeModal}
                     className="flex-1 border border-slate-300 dark:border-slate-600 rounded-xl py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                     ยกเลิก
@@ -664,7 +664,7 @@ export default function UserManagementApp({ auth, onGoBack, canGoBack }) {
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">การดำเนินการนี้ไม่สามารถยกเลิกได้</p>
                   {error && <ErrorMsg className="mt-3">{error}</ErrorMsg>}
                 </div>
-                <div className="flex gap-2 px-5 pb-5">
+                <div className="sticky bottom-0 flex gap-2 px-5 py-4 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
                   <button type="button" onClick={closeModal}
                     className="flex-1 border border-slate-300 dark:border-slate-600 rounded-xl py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                     ยกเลิก
@@ -770,11 +770,11 @@ function RowMenu({ onPermissions, onPassword, onDelete, disableDelete }) {
 // Toast แจ้งผลสำเร็จ — มุมล่างขวา หายเองใน 2.5 วิ
 function ModalHeader({ title, icon, onClose, danger = false }) {
   return (
-    <div className={`flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 ${danger ? 'bg-red-50 dark:bg-red-950/40' : 'bg-slate-50 dark:bg-slate-800'} rounded-t-2xl`}>
+    <div className={`sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 ${danger ? 'bg-red-50 dark:bg-red-950' : 'bg-slate-50 dark:bg-slate-800'} rounded-t-2xl`}>
       <div className={`flex items-center gap-2 font-bold text-base ${danger ? 'text-red-700 dark:text-red-300' : 'text-slate-800 dark:text-slate-100'}`}>
         {icon} {title}
       </div>
-      <button type="button" onClick={onClose} className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
+      <button type="button" onClick={onClose} aria-label="ปิด" className="text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300">
         <X size={18}/>
       </button>
     </div>
@@ -783,7 +783,7 @@ function ModalHeader({ title, icon, onClose, danger = false }) {
 
 function ModalFooter({ saving, onCancel, submitLabel, danger = false }) {
   return (
-    <div className="flex gap-2 px-5 pb-5">
+    <div className="sticky bottom-0 flex gap-2 px-5 py-4 bg-white dark:bg-slate-900 border-t border-slate-100 dark:border-slate-800">
       <button type="button" onClick={onCancel}
         className="flex-1 border border-slate-300 dark:border-slate-600 rounded-xl py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
         ยกเลิก

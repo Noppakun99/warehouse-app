@@ -5,12 +5,13 @@
 //
 // action:
 //   status { req_id }                                   → { req, rows } รายการในใบ + ช่องที่เซ็นแล้ว (ชื่อ เวลา) ไม่มีภาพ ไม่ต้องใส่รหัส
+//   pending { user_id }                                 → { rows: [{ id, req_number, department, steps, stale }] } ใบที่บัญชีนี้ยังค้างเซ็น (กระดิ่ง) ไม่ต้องใส่รหัส ไม่มีภาพ
 //   login  { username, password }                       → { token, user, person } อายุ 15 นาที
 //   list   { token, req_id }                            → เหมือน status + ภาพลายเซ็น (ไว้พิมพ์) เฉพาะคลัง/คนในหน่วยของใบ
 //   sign   { token, req_id, step, image, items_hash, receiver?, signer? } → items_hash = รายการที่คนเซ็นเห็น · receiver { name, position } = ช่อง 4 ที่ผู้รับไม่มีบัญชี
 //                                                          signer { name, position } = บัญชีที่ยังไม่อยู่ในทะเบียนผู้เซ็น พิมพ์ชื่อเอง (คนในทะเบียนใช้ชื่อในทะเบียนเสมอ)
 //   void   { token, id, reason }                        → เจ้าของลายเซ็น/พยาน/admin เท่านั้น
-import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature, hasRegisteredHead } from "../_shared/reqSign.js";
+import { SIGN_STEPS, signSnapshot, snapshotHash, signBlockReason, isSignImage, canViewSignatures, canVoidSignature, hasRegisteredHead, stepsToRemind, SIGN_REMIND_SINCE } from "../_shared/reqSign.js";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -21,6 +22,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const H = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" };
 const TOKEN_MS = 15 * 60_000;
+const REMIND_DAYS = 30;
 
 type Row = Record<string, any>;
 class Refuse extends Error {}
@@ -67,12 +69,38 @@ async function session(token: unknown) {
   return { user, person: await loadPerson(user.id), authAt: new Date(t.at).toISOString() };
 }
 
+const ITEM_COLS = "requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)";
+const loadHeads = (): Promise<Row[]> => rest("signature_person?is_active=is.true&steps=cs.{2}&select=steps,departments,is_active");
+
+async function pendingFor(userId: unknown) {
+  const uid = String(userId || "");
+  if (!/^[0-9a-z-]{1,64}$/i.test(uid)) return [];
+  const since = new Date(Math.max(Date.parse(SIGN_REMIND_SINCE), Date.now() - REMIND_DAYS * 86400_000)).toISOString();
+  const [[user], person, heads, reqs] = await Promise.all([
+    rest(`app_users?id=eq.${uid}&select=id,role,department,is_active,suspend_until`),
+    loadPerson(uid),
+    loadHeads(),
+    rest(`requisitions?created_at=gte.${since}&status=neq.rejected&select=id,req_number,department,status,${ITEM_COLS},requisition_signature(step,items_hash)&requisition_signature.voided_at=is.null&order=id.desc&limit=300`),
+  ]);
+  if (!user || blocked(user)) return [];
+  const rows = await Promise.all((reqs as Row[]).map(async ({ requisition_items, requisition_signature, ...r }) => {
+    const req = { ...r, head_registered: hasRegisteredHead(heads, r.department) };
+    if (!stepsToRemind({ person, user, req }).length) return null;
+    const checked = await Promise.all((requisition_signature as Row[]).map(async (s) => ({
+      step: s.step, ok: s.items_hash === await snapshotHash(signSnapshot(requisition_items, s.step)),
+    })));
+    const steps = stepsToRemind({ person, user, req, signedSteps: checked.filter((c) => c.ok).map((c) => c.step) });
+    return steps.length ? { id: r.id, req_number: r.req_number, department: r.department, steps, stale: checked.filter((c) => !c.ok && steps.includes(c.step)).map((c) => c.step) } : null;
+  }));
+  return rows.filter(Boolean);
+}
+
 async function loadReq(id: unknown) {
   const n = Number(id);
   if (!Number.isSafeInteger(n) || n <= 0) throw new Refuse("ไม่พบใบเบิก");
   const [[req], heads] = await Promise.all([
-    rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,requisition_items(drug_code,drug_name,drug_unit,requested_qty,approved_qty,picked_qty)`),
-    rest("signature_person?is_active=is.true&steps=cs.{2}&select=steps,departments,is_active"),
+    rest(`requisitions?id=eq.${n}&select=id,req_number,department,status,${ITEM_COLS}`),
+    loadHeads(),
   ]);
   if (!req) throw new Refuse("ไม่พบใบเบิก");
   return { ...req, head_registered: hasRegisteredHead(heads, req.department) } as Row;
@@ -112,6 +140,8 @@ Deno.serve(async (request) => {
       const req = await loadReq(p.req_id);
       return json({ ok: true, req, rows: await signatures(req, false) });
     }
+
+    if (p.action === "pending") return json({ ok: true, rows: await pendingFor(p.user_id) });
 
     if (p.action === "login") {
       const name = String(p.username || "").trim();

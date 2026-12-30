@@ -1966,6 +1966,7 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
           date:       d.toLocaleDateString('th-TH', { day:'numeric', month:'long', year:'numeric' }),
           time:       d.toLocaleTimeString('th-TH', { hour:'2-digit', minute:'2-digit' }),
         });
+        setSignOpen(!proxy); // เด้งให้เซ็นช่อง ① ต่อเลย (user สั่ง 30/12/2569) · ปิดไปก่อนได้ กระดิ่งเตือนต่อ
         // ล้างตะกร้าทันทีที่ส่งสำเร็จ — รอกด "ตกลง" แล้วผู้เบิกโหลดหน้าใหม่/ปิดแอปก่อน = การ์ดตะกร้าค้างโชว์รายการที่ส่งไปแล้ว (เสี่ยงส่งซ้ำ · 22/12/2569)
         onSent();
       } else {
@@ -1998,7 +1999,8 @@ function CartView({ info, reqType, cart, setCart, onBack, onSubmitted, onSent, a
           </button>
         )}
       </div>
-      {signOpen && <ReqSignModal req={{ id: doneInfo.id, req_number: doneInfo.reqNumber, department: doneInfo.department }} auth={auth} initialStep={1} onClose={() => setSignOpen(false)} />}
+      {signOpen && <ReqSignModal req={{ id: doneInfo.id, req_number: doneInfo.reqNumber, department: doneInfo.department }} auth={auth} initialStep={1}
+        notice="ส่งใบเบิกแล้ว เซ็นชื่อผู้เขียนคำขอต่อได้เลย" onClose={() => setSignOpen(false)} />}
     </div>
   );
 
