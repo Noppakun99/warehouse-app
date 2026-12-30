@@ -5,14 +5,12 @@
 // ⚠️ ทุก test เป็น read-only — กรอกค่าในช่องแล้วดูผลรวม แต่ **ไม่กดบันทึก**
 //    (อย่าเขียนทับผลนับจริงของคลัง)
 import { test, expect } from '@playwright/test'
-import { login } from './helpers/auth.js'
+import { login, STAFF_CREDS } from './helpers/auth.js'
 
-const USER = 'Kao_9'
-const PASS = '96409999'
 const SPLIT_DRUG = 'Manidipine'   // lot 260873 แบ่งเก็บ 2 ที่ (E-1-x + ห้องประชุมเล็กชั้น4)
 
 async function openAnnual(page) {
-  await login(page, USER, PASS)
+  await login(page, ...STAFF_CREDS)
   const menuBtn = page.getByRole('button', { name: /เมนู|menu/i }).first()
   if (await menuBtn.isVisible().catch(() => false)) await menuBtn.click()
   await page.getByRole('button', { name: 'ตรวจนับคงคลัง' }).click()

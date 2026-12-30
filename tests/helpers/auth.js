@@ -1,5 +1,13 @@
 // Helper: login ด้วย username + password
-// requester: test/111111 (default)  |  staff/admin: Kao_9/96409999
+// requester: test/111111 (default)  |  staff/admin: STAFF_CREDS จาก .env.local
+// repo เป็นสาธารณะ — ห้ามเขียนรหัสผ่านบัญชีจริงลงไฟล์เทส
+try { process.loadEnvFile(new URL('../../.env.local', import.meta.url)); } catch { /* ไม่มีไฟล์ = ใช้ env ของ shell */ }
+
+const STAFF_USER = process.env.TEST_STAFF_USER || 'Kao_9';
+const STAFF_PASS = process.env.TEST_STAFF_PASS || '';
+if (!STAFF_PASS) console.warn('ไม่พบ TEST_STAFF_PASS ใน .env.local — เทสที่ใช้บัญชี staff/admin จะข้ามหรือไม่ผ่าน (ดู docs/testing.md)');
+export const STAFF_CREDS = [STAFF_USER, STAFF_PASS];
+
 export async function login(page, username = 'test', password = '111111') {
   await page.goto('/');
   await page.getByPlaceholder('กรอกชื่อผู้ใช้').fill(username);

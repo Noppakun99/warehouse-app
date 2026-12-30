@@ -2,10 +2,12 @@
 
 ## Test Accounts (DB จริง)
 
-| username | password | role | ใช้ใน |
-|----------|----------|------|-------|
-| `test`   | `444444` | requester | `authenticatedPage` fixture (default) |
-| `test2`  | `555555` | staff     | `staffPage` fixture (default) |
+| username | role | รหัสผ่านอยู่ที่ | ใช้ใน |
+|----------|------|-------|-------|
+| `test`   | requester | ค่าเริ่มต้นใน `tests/helpers/auth.js` | `authenticatedPage` fixture (default) |
+| `Kao_9`  | admin | `.env.local` → `TEST_STAFF_PASS` | `staffPage` fixture + `STAFF_CREDS` |
+
+**repo เป็นสาธารณะ — ห้ามเขียนรหัสผ่านบัญชีจริงลงไฟล์เทส/เอกสาร** · เทสที่ต้องล็อกอิน staff/admin ให้ import `STAFF_CREDS` แล้ว `login(page, ...STAFF_CREDS)` · เปลี่ยนรหัสในแอปแล้วแก้ `.env.local` ตาม (ครอบด้วย `"…"`) · ไม่มีค่า = ขึ้นคำเตือนตอนรัน และเทส staff จะข้าม/ตก
 
 ## รัน tests
 
@@ -13,12 +15,13 @@
 npx playwright test                          # all tests
 npx playwright test tests/05-staff-flow.spec.js  # staff flow เฉพาะ
 npx playwright test --reporter=list          # verbose output
+npx playwright test --workers=1              # เครื่อง/ฐานข้อมูลช้า: รันพร้อมกันหลายตัวแล้วตกเพราะหมดเวลา (30/12/2569)
 ```
 
 ## Override credentials ผ่าน env
 
 ```bash
-TEST_STAFF_USER=test2 TEST_STAFF_PASS=555555 npx playwright test
+TEST_STAFF_USER=<ชื่อผู้ใช้> TEST_STAFF_PASS='<รหัสผ่าน>' npx playwright test
 ```
 
 ## Test files

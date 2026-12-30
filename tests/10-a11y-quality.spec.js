@@ -8,7 +8,7 @@
  *   4. ไม่มี <img alt=""> ที่ไม่มี role=presentation (skip — ระบบนี้ใช้ SVG ทั้งหมด)
  *   5. ภาษาไทยใน UI label หลัก — ไม่มี string ภาษาอังกฤษเปลือยที่ไม่ใช่ technical term
  */
-import { test, expect, waitForAppShell } from './fixtures.js';
+import { test, expect, waitForAppShell, STAFF_CREDS } from './fixtures.js';
 
 test.describe('A11y & UX quality', () => {
   test('Login form: password input มี type=password และ autoComplete ถูกต้อง', async ({ page }) => {
@@ -30,8 +30,7 @@ test.describe('A11y & UX quality', () => {
   });
 
   test('Submit form ด้วย Enter (keyboard accessible)', async ({ page }) => {
-    const user = process.env.TEST_STAFF_USER || 'Kao_9';
-    const pass = process.env.TEST_STAFF_PASS || '96409999';
+    const [user, pass] = STAFF_CREDS;
     await page.goto('/');
     await page.getByPlaceholder('กรอกชื่อผู้ใช้').fill(user);
     await page.getByPlaceholder('รหัสผ่าน').fill(pass);

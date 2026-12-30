@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { login } from './helpers/auth.js'
+import { login, STAFF_CREDS } from './helpers/auth.js'
 
 // ใบแจ้งย้ายที่เก็บ (docs/features/location-move.md) — ⚠️ อ่านอย่างเดียว ห้ามกด "ย้าย" ในกล่องยืนยัน
 // (เขียน location_move ระบบจริง → skill ลง Excel จริงตอนเปิด session ถัดไป)
@@ -15,7 +15,7 @@ async function openMapSearch(page, user, pass, term) {
 }
 
 test('staff เห็นปุ่มย้ายที่เก็บ → ติ๊กเฉพาะ lot ที่กด + เลือกทั้งชั้นได้ + ปุ่มบันทึกตามชุดชั้น', async ({ page }) => {
-  await openMapSearch(page, 'Kao_9', '96409999', 'P04092')
+  await openMapSearch(page, ...STAFF_CREDS, 'P04092')
   const card = page.locator('div', { hasText: 'Hydralazine 20mg' }).filter({ has: page.getByRole('button', { name: 'ย้ายที่เก็บ' }) }).last()
   await card.getByRole('button', { name: 'ย้ายที่เก็บ' }).click()
 

@@ -2,7 +2,7 @@
 // ครอบคลุมงาน 2026-07-18: banner คืนบริษัทในโมดอลชมพู, คลิกดูประวัติรับยาได้ทั้ง 2 โมดอล,
 // scope รหัส+lot+exp, แก้ bug spillover/timezone ให้ deadline ตรงกันทุกจุด, ตัวกรองพับ/กาง
 import { test, expect } from '@playwright/test';
-import { login } from './helpers/auth.js';
+import { login, STAFF_CREDS } from './helpers/auth.js';
 
 // staff/admin: popup คืนบริษัทเด้งเอง "เฉพาะ lot แดงที่ยังไม่เคยเห็น วันละครั้ง" (Dashboard Phase 1)
 // → context ใหม่ของ Playwright เด้งครั้งแรก ครั้งต่อไปไม่เด้ง — helper ปิดถ้ามี (async, ต้องรอโผล่ก่อน)
@@ -41,7 +41,7 @@ async function openExpiryModal(page) {
 }
 
 test('popup ส้ม: คลิกรายการ → กางประวัติรับยา (จาก receive_logs)', async ({ page }) => {
-  await login(page, 'Kao_9', '96409999');
+  await login(page, ...STAFF_CREDS);
   await openSwapList(page);
   await page.waitForTimeout(2000);
 
@@ -58,7 +58,7 @@ test('popup ส้ม: คลิกรายการ → กางประว�
 });
 
 test('โมดอลชมพู: banner คืนบริษัท + คลิกรายการดูประวัติรับยา', async ({ page }) => {
-  await login(page, 'Kao_9', '96409999');
+  await login(page, ...STAFF_CREDS);
   await dismissSwapPopup(page);
   await openExpiryModal(page);
 
@@ -74,7 +74,7 @@ test('โมดอลชมพู: banner คืนบริษัท + คล�
 });
 
 test('ประวัติรับยา strict: lot+exp ตรง = การ์ดบิล + note เขียว, lot ไม่มีใน log = ไม่พบบิล', async ({ page }) => {
-  await login(page, 'Kao_9', '96409999');
+  await login(page, ...STAFF_CREDS);
   await dismissSwapPopup(page);
   await openExpiryModal(page);
   const modal = page.locator('div.bg-white', { has: page.getByText('แจ้งเตือนยาใกล้หมดอายุ') }).last();
@@ -104,7 +104,7 @@ test('ประวัติรับยา strict: lot+exp ตรง = การ
 });
 
 test('deadline ต้องคืน: popup ส้ม = banner ชมพู (clamp สิ้นเดือน, ไม่ spillover)', async ({ page }) => {
-  await login(page, 'Kao_9', '96409999');
+  await login(page, ...STAFF_CREDS);
   await openSwapList(page);
   await page.waitForTimeout(1500);
   const popupDeadlines = await page.getByText(/ต้องคืนภายใน/).allInnerTexts();
@@ -142,7 +142,7 @@ test('deadline ต้องคืน: popup ส้ม = banner ชมพู (cla
 });
 
 test('ตัวกรองพับ/กาง: ช่วงเวลา + โซน (default พับ)', async ({ page }) => {
-  await login(page, 'Kao_9', '96409999');
+  await login(page, ...STAFF_CREDS);
   await dismissSwapPopup(page);
   await openExpiryModal(page);
 

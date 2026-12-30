@@ -1,14 +1,12 @@
 import { test, expect } from '@playwright/test'
-import { login } from './helpers/auth.js'
+import { login, STAFF_CREDS } from './helpers/auth.js'
 
 // อ่านอย่างเดียว — ไม่มีปุ่มไหนในหน้านี้เขียน DB
 // หน้าออกแบบใหม่ 14/11/2569 (docs/features/stock-card.md): รายการ lot ซ้าย + ตาราง 6 คอลัมน์ · มือถือ 2 ชั้น
-const USER = 'Kao_9'
-const PASS = '96409999'
 const DRUG = 'Acetaminophen 500mg ,Para'   // 16 lot · มียอดไม่ตรง + ข้อมูลก่อนเริ่มใช้ระบบ (ไม่มีแถวกรอกผิดแล้ว — เทสกรอกผิดหายาจากปุ่มสแกน)
 
 async function openStockcard(page) {
-  await login(page, USER, PASS)
+  await login(page, ...STAFF_CREDS)
   const hamburger = page.getByRole('button', { name: 'เปิดเมนู' })
   if (await hamburger.isVisible().catch(() => false)) await hamburger.click()
   await page.getByRole('button', { name: /Stockcard/ }).first().click()

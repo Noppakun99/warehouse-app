@@ -11,7 +11,7 @@
  *   inventory · requisition · receive · dispense · return · analytics
  * (audit + users + ส่งบัญชี ทดสอบใน 05/08/permissions แล้ว)
  */
-import { test, expect, waitForAppShell } from './fixtures.js';
+import { test, expect, waitForAppShell, STAFF_CREDS } from './fixtures.js';
 
 // การ์ดเลือกระบบบน Dashboard ถูกถอดไปแล้ว (commit 2b16aef) → เข้าทุกหน้าผ่านเมนู sidebar (ชื่อตาม navConfig)
 // waitText = ชื่อบน title bar ของหน้านั้น (ไม่ใช้คำกว้างอย่าง "ประวัติ" — ไปโดนเมนู sidebar ผ่านแบบหลอก)
@@ -94,9 +94,7 @@ test.describe('UX Smoke — ทุก sub-app เปิดได้ไม่ cra
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     const { login } = await import('./helpers/auth.js');
-    const STAFF_USER = process.env.TEST_STAFF_USER || 'Kao_9';
-    const STAFF_PASS = process.env.TEST_STAFF_PASS || '96409999';
-    try { await login(page, STAFF_USER, STAFF_PASS); }
+    try { await login(page, ...STAFF_CREDS); }
     catch { await ctx.close(); test.skip(); return; }
 
     const logoutBtn = page.getByRole('button', { name: /ออกจากระบบ|logout/i }).first();
@@ -187,9 +185,7 @@ test.describe('UX Consistency — กฎจาก CLAUDE.md', () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     const { login } = await import('./helpers/auth.js');
-    const STAFF_USER = process.env.TEST_STAFF_USER || 'Kao_9';
-    const STAFF_PASS = process.env.TEST_STAFF_PASS || '96409999';
-    try { await login(page, STAFF_USER, STAFF_PASS); }
+    try { await login(page, ...STAFF_CREDS); }
     catch { await ctx.close(); test.skip(); return; }
 
     // เข้าหน้า receive (มี query หนัก) — ทันทีที่เข้า ควรเห็น header ไม่ใช่หน้าขาว

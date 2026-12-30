@@ -8,7 +8,7 @@
  *    ไม่งั้นเทส "ไม่กรอง" ผ่านหลอกจากจังหวะนั้น (เคยเกิด 11/10/2569)
  */
 import { test, expect } from '@playwright/test';
-import { login, dismissStartupPopup } from './helpers/auth.js';
+import { login, dismissStartupPopup, STAFF_CREDS } from './helpers/auth.js';
 
 test.use({ viewport: { width: 375, height: 812 } });
 
@@ -319,7 +319,7 @@ test.describe('ติดตั้งเป็นแอป (PWA) + บัตร�
       writes.push(`${m} ${new URL(route.request().url()).pathname}`);
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[{"id":1}]' });
     });
-    await login(page, process.env.TEST_STAFF_USER || 'Kao_9', process.env.TEST_STAFF_PASS || '96409999');
+    await login(page, ...STAFF_CREDS);
     await dismissStartupPopup(page, 15_000);
     await page.getByRole('button', { name: 'เปิดเมนู' }).click();
     await page.getByRole('button', { name: 'ประวัติเบิกจ่าย', exact: true }).click();
@@ -353,7 +353,7 @@ test.describe('ติดตั้งเป็นแอป (PWA) + บัตร�
   });
 
   test('ย้อนจากการ์ดคลัง lot ที่เปิดจากบัตรยา → กลับหน้าเดิม บัตรไม่เด้งค้าง', async ({ page }) => {
-    await login(page, process.env.TEST_STAFF_USER || 'Kao_9', process.env.TEST_STAFF_PASS || '96409999');
+    await login(page, ...STAFF_CREDS);
     await dismissStartupPopup(page, 15_000);   // popup คืนบริษัทของ staff โผล่ช้ากว่าที่ login() รอ (4 วิ) แล้วบังปุ่ม
     const nav = bottomNav(page);
     await nav.getByRole('button', { name: 'ตรวจนับ' }).click();

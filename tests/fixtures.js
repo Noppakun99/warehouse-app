@@ -10,22 +10,19 @@
  */
 
 import { test as base, expect } from '@playwright/test';
-import { login, waitForAppShell } from './helpers/auth.js';
+import { login, waitForAppShell, STAFF_CREDS } from './helpers/auth.js';
 
 // re-export ให้ test file เรียกใช้ได้จาก fixtures โดยไม่ต้อง import helpers/auth เพิ่ม
-export { waitForAppShell };
+export { waitForAppShell, STAFF_CREDS };
 
 // ─── Credentials (override ด้วย env var ถ้ามี) ────────────────────────────
 // ยืนยันกับ DB แล้ว (app_users + เทียบ sha256):
 //   test  = requester (111111 ใช้ได้)
-//   Kao_9 = admin     (96409999 ใช้ได้)
+//   Kao_9 = admin     (รหัสผ่านอยู่ .env.local → STAFF_CREDS ใน helpers/auth.js)
 //   test2 = staff แต่ **รหัสผ่านที่บันทึกไว้เดิม (555555) ใช้ไม่ได้แล้ว** → login ไม่ผ่าน
 // staffPage จึงใช้ Kao_9 (admin) — สิทธิ์ครอบคลุมของ staff ทั้งหมด
 // ⚠️ test ที่ยืนยันว่า "staff ไม่เห็นเมนูเฉพาะ admin" ใช้ fixture นี้ไม่ได้
 //    (admin เห็นทุกเมนูโดยถูกต้อง) — ต้องมี account role=staff ที่ login ได้ก่อน
-const STAFF_USER = process.env.TEST_STAFF_USER || 'Kao_9';
-const STAFF_PASS = process.env.TEST_STAFF_PASS || '96409999';
-export const STAFF_CREDS = [STAFF_USER, STAFF_PASS];
 
 export const test = base.extend({
   // ─── Shared authenticated browser context (worker scope) ─────────────────
@@ -51,7 +48,7 @@ export const test = base.extend({
       const context = await browser.newContext();
       const page    = await context.newPage();
       try {
-        await login(page, STAFF_USER, STAFF_PASS);
+        await login(page, ...STAFF_CREDS);
         await use(page);
       } catch {
         await use(null); // test ที่รับ null ต้อง test.skip() เอง
