@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สรุปการใช้งาน Audit Log</title>
+<meta name="claude:search" content="Mockup แท็บสรุปการใช้งานในหน้า Audit Log ของแอปคลังยา เลือกช่วง วันนี้ 7 วัน 30 วัน หรือทั้งปีงบ (เลือกปีงบได้) แล้วตัวเลขทั้งหน้าเปลี่ยนตาม เห็นว่ามีคนใช้กี่คน ทำงานอะไรไปบ้าง ใบเบิกเดินถึงขั้นไหน และแยกงานที่ระบบทำเอง สลับดูแบบมือถือหรือคอมได้ ข้อมูลสมมติทั้งหมด">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f1f5f9,#1e293b);--card:light-dark(#fff,#0f172a);--line:light-dark(#e2e8f0,#334155);--soft:light-dark(#f8fafc,#1e293b);
+--ink:light-dark(#0f172a,#f1f5f9);--mute:light-dark(#475569,#a8b5c7);
+--em:light-dark(#ecfdf5,#06291f);--emL:light-dark(#d1fae5,#065f46);--emT:light-dark(#047857,#6ee7b7);
+--bar:light-dark(#0284c7,#38bdf8);--barDim:light-dark(#bae6fd,#1e4f6e);--track:light-dark(#e2e8f0,#283548);
+--am:light-dark(#fffbeb,#2c1f07);--amL:light-dark(#fde68a,#78500f);--amT:light-dark(#92400e,#fcd34d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans Thai","Leelawadee UI",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--bar);outline-offset:2px}
+.top,.why{max-width:1120px;margin:auto;padding:20px 16px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.top h1{font-size:24px;line-height:1.25;margin:0}.top p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.seg{display:inline-flex;background:var(--track);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;border-radius:10px;min-height:44px;padding:0 16px;font-size:15px;font-weight:600;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px #0003}
+.fy{display:inline-flex;align-items:center;gap:8px;font-size:15px;font-weight:600}.fy[hidden]{display:none}
+.fy select{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 10px}
+.stage{padding:0 16px}
+.app{container-type:inline-size;margin:auto;max-width:1088px;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--soft)}
+.app.phone{max-width:390px}
+.bar{background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px}
+.bar b{display:block;font-size:17px;line-height:1.3}.bar span{font-size:13px;color:var(--mute)}
+.tabs{display:flex;gap:8px;padding:16px 16px 0}
+.tabs span{border:1px solid var(--line);background:var(--card);border-radius:10px;padding:6px 14px;font-size:14px;font-weight:600;color:var(--mute)}
+.tabs .on{background:light-dark(#334155,#475569);border-color:transparent;color:#fff}
+.body{padding:16px;display:grid;gap:20px}
+.period{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.period p{margin:0;font-size:14px;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stat{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px 14px}
+.stat.em{background:var(--em);border-color:var(--emL)}
+.stat h3{margin:0;font-size:13px;font-weight:600;color:var(--mute)}
+.stat strong{font-size:28px;font-weight:800;line-height:1.25;font-variant-numeric:tabular-nums}
+.stat small{font-size:13px;font-weight:600;color:var(--mute);margin-left:5px}
+.stat p{margin:2px 0 0;font-size:13px;color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{margin:0;font-size:16px;line-height:1.35}.card>p{margin:2px 0 14px;font-size:13px;color:var(--mute)}
+.two{display:grid;gap:20px}
+.step{display:grid;grid-template-columns:112px minmax(0,1fr) 52px;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.step i,.days i{display:block;background:var(--bar)}
+.step .t{height:14px;border-radius:7px;background:var(--track);overflow:hidden}.step i{height:100%;border-radius:7px}
+.step b{text-align:right;font-variant-numeric:tabular-nums}.step b small{font-weight:500;color:var(--mute)}
+.days{display:flex;align-items:flex-end;gap:3px;height:132px}
+.days button{flex:1;height:100%;border:0;background:none;padding:0;display:flex;flex-direction:column;justify-content:flex-end;font-size:13px;font-weight:600;text-align:center}
+.days i{border-radius:4px 4px 0 0;min-height:2px}.days .off i{background:var(--barDim)}
+.days [aria-pressed=true] i{background:light-dark(#0f172a,#f1f5f9)}
+.axis{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);border-top:1px solid var(--line);padding-top:4px}
+.pick{margin:10px 0 0;font-size:14px}
+.who{border-top:1px solid var(--line)}
+.who>button{width:100%;border:0;background:none;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto 18px;gap:2px 12px;padding:12px 0;align-items:center}
+.who em{font-style:normal;font-size:13px;color:var(--mute);display:block}
+.who .n{text-align:right;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.who svg{color:var(--mute)}.who [aria-expanded=true] svg{transform:rotate(180deg)}
+.who ul{margin:0 0 14px;padding:10px 14px;list-style:none;background:var(--soft);border-radius:12px;font-size:14px}
+.who li{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.who li b{font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12.5px;font-weight:600;border-radius:99px;padding:1px 9px;background:var(--track);color:var(--mute);margin-left:6px;white-space:nowrap}
+.why h2{font-size:20px;margin:16px 0 4px}.why>p{margin:0 0 12px;color:var(--mute);max-width:68ch}
+.chg{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.chg div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:15px}
+.chg s{display:block;color:var(--mute);font-size:14px}.chg b{display:block;margin:2px 0 4px}.chg p{margin:0;font-size:14px;color:var(--mute)}
+@container (max-width:400px){#period button{padding:0 12px}}
+@container (min-width:640px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.step{grid-template-columns:130px minmax(0,1fr) 56px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>แท็บสรุปการใช้งาน แบบใหม่</h1><p>ตัวอย่างหน้าจอ ชื่อคนและตัวเลขเป็นข้อมูลสมมติ</p></div>
+  <div class="seg" id="size" role="group" aria-label="ขนาดจอ"><button data-v="phone">มือถือ</button><button data-v="wide">คอม</button></div>
+</header>
+
+<div class="stage"><main class="app" id="app">
+  <div class="bar"><b>Audit Log</b><span>ประวัติการดำเนินการในระบบ</span></div>
+  <div class="tabs"><span>รายการ</span><span class="on">สรุปการใช้งาน</span></div>
+  <div class="body">
+    <div class="period">
+      <div class="seg" id="period" role="group" aria-label="ช่วงเวลา"><button data-v="d1">วันนี้</button><button data-v="d7">7 วัน</button><button data-v="d30">30 วัน</button><button data-v="y">ทั้งปี</button></div>
+      <label class="fy" id="fyBox" hidden>ปีงบ <select id="fy"><option value="70">2570 (ต.ค. 69 – ก.ย. 70)</option><option value="69">2569 (ต.ค. 68 – ก.ย. 69)</option></select></label>
+      <p id="range"></p>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="two">
+      <section class="card"><h2>ใบเบิกเดินถึงขั้นไหน</h2><p>จำนวนใบที่ผ่านแต่ละขั้นในช่วงที่เลือก</p><div id="steps"></div></section>
+      <section class="card"><h2 id="dayT"></h2><p id="dayH"></p><div class="days" id="days"></div><div class="axis" id="axis"></div><p class="pick" id="pick" aria-live="polite"></p></section>
+    </div>
+    <section class="card"><h2>ใครทำอะไรไปบ้าง</h2><p>เรียงจากคนที่ทำงานมากที่สุด แตะชื่อเพื่อดูแยกงาน</p><div id="people"></div></section>
+    <section class="card"><h2>ระบบทำให้เอง</h2><p>นำเข้าข้อมูลและบอทไลน์ ไม่นับรวมกับงานของคน</p><div id="auto"></div></section>
+  </div>
+</main></div>
+
+<section class="why">
+  <h2>ตัวเลขเดิมผิดตรงไหน แก้เป็นอะไร</h2>
+  <p>ทุกตัวเลขในหน้าใหม่ใช้ช่วงเวลาเดียวกับปุ่มที่เลือก และตัดวันตามเวลาไทย</p>
+  <div class="chg" id="chg"></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const L={submit:'ส่งใบเบิก',pick:'จัดยา',verify:'ตรวจสอบ',give:'จ่ายยา',recv:'รับยาที่หน่วยงาน',sign:'เซ็นใบเบิก',pdf:'ส่งใบเบิกเป็น PDF',xls:'ส่งออก Excel',move:'แจ้งย้ายที่เก็บ',edit:'แก้ไขใบเบิก'};
+const STEPS=['submit','pick','verify','give','recv'];
+const P=[
+ {n:'วีระ',r:'ผู้ดูแลระบบ',last:'วันนี้ 11:20 น.',d1:{verify:2,give:2,xls:1},d7:{verify:9,give:9,xls:3,edit:2},d30:{verify:37,give:37,xls:9,edit:6,move:1},y70:{verify:67,give:67,xls:21,edit:11,move:2},y69:{verify:12,give:11,xls:8,edit:5}},
+ {n:'ปิติ',r:'เจ้าหน้าที่คลัง',last:'วันนี้ 10:05 น.',d1:{pick:2,move:1},d7:{pick:9,move:1,edit:1},d30:{pick:38,move:3,edit:4},y70:{pick:69,move:6,edit:7},y69:{pick:14,edit:2}},
+ {n:'ชูใจ',r:'ผู้เบิก · ห้องยา G',last:'วันนี้ 09:42 น.',d1:{submit:2,sign:2},d7:{submit:6,recv:5,sign:4,pdf:3},d30:{submit:24,recv:21,sign:4,pdf:14},y70:{submit:44,recv:39,sign:4,pdf:22},y69:{submit:10,recv:6}},
+ {n:'มานี',r:'ผู้เบิก · ห้องยา 1',last:'วันนี้ 08:51 น.',d1:{submit:1,recv:1},d7:{submit:3,recv:3,pdf:2},d30:{submit:13,recv:12,pdf:9},y70:{submit:22,recv:20,pdf:13},y69:{submit:7,recv:3}},
+ {n:'สมคิด',r:'เจ้าหน้าที่คลัง',last:'วันนี้ 08:33 น.',d1:{},d7:{xls:1},d30:{xls:4},y70:{xls:9},y69:{xls:3}},
+ {n:'ดวงแก้ว',r:'ผู้เบิก · หอผู้ป่วยใน',last:'28/12/2569 13:15 น.',d7:{submit:1},d30:{submit:3,recv:2},y70:{submit:6,recv:4}},
+ {n:'เพชร',r:'ผู้เบิก · ห้องฉุกเฉิน',last:'17/12/2569 09:10 น.',d30:{},y70:{}}];
+const AUTO={d1:[['นำเข้าข้อมูลจาก Excel',18],['บอทไลน์แจ้งเตือน',4]],d7:[['นำเข้าข้อมูลจาก Excel',121],['บอทไลน์แจ้งเตือน',19]],d30:[['นำเข้าข้อมูลจาก Excel',486],['บอทไลน์แจ้งเตือน',81]],y70:[['นำเข้าข้อมูลจาก Excel',1180],['บอทไลน์แจ้งเตือน',214]],y69:[['นำเข้าข้อมูลจาก Excel',92]]};
+const DAYS=[4,5,4,5,1,0,4,3,4,5,3,1,0,5,3,4,4,3,0,1,3,5,5,4,2,1,0,4,6,5];
+const MON=['ต.ค.','พ.ย.','ธ.ค.','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.'],x=null;
+const YEAR={y70:{m:[6,7,7,x,x,x,x,x,x,x,x,x],no:'ยังไม่ถึงเดือนนี้',range:'1/10/2569 ถึง 30/12/2569 (ยังไม่จบปีงบ)'},y69:{m:[x,x,x,x,x,x,2,3,4,3,3,5],no:'ไม่มีข้อมูล แอปเริ่มบันทึก เม.ย. 2569',range:'มีข้อมูล เม.ย. ถึง ก.ย. 2569 เท่านั้น · นับเฉพาะคนที่ทำงานในแอป ไม่มีบันทึกการเปิดดู'}};
+const T=new Date(2026,11,30),day=i=>{const d=new Date(T);d.setDate(d.getDate()-29+i);return d};
+const f=d=>`${d.getDate()}/${d.getMonth()+1}/${d.getFullYear()+543}`,wd=d=>['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'][d.getDay()];
+const N={d1:1,d7:7,d30:30};
+const sum=o=>Object.values(o).reduce((a,b)=>a+b,0),nf=n=>n.toLocaleString();
+let per='d7',fy='70',mon=null,open='ชูใจ',sel=null;
+const stat=(h,v,u,s,c='')=>`<div class="stat ${c}"><h3>${h}</h3><strong>${v}</strong><small>${u}</small><p>${s}</p></div>`;
+function draw(){
+  document.querySelectorAll('#period button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(per[0]==='y'?'y':per)));
+  const Y=YEAR[per];$('fyBox').hidden=!Y;
+  const ppl=P.filter(p=>p[per]).sort((a,b)=>sum(b[per])-sum(a[per]));
+  const tot=k=>ppl.reduce((a,p)=>a+(p[per][k]||0),0),work=ppl.reduce((a,p)=>a+sum(p[per]),0);
+  const req=ppl.filter(p=>p.r.startsWith('ผู้เบิก')).length,auto=AUTO[per].reduce((a,x)=>a+x[1],0);
+  const idle=ppl.filter(p=>!sum(p[per])).length;
+  $('range').textContent=Y?Y.range:per==='d1'?`${wd(T)}ที่ ${f(T)} ตั้งแต่เที่ยงคืน`:`${f(day(30-N[per]))} ถึง ${f(T)}`;
+  $('stats').innerHTML=stat('คนที่ใช้แอป',ppl.length,'คน',`ผู้เบิก ${req} · คลัง ${ppl.length-req}`,'em')
+   +stat('งานที่คนทำ',nf(work),'งาน',idle?`${idle} คนเปิดดูอย่างเดียว`:'ทุกคนมีงานที่บันทึก')
+   +stat('ใบเบิกส่งเข้ามา',tot('submit'),'ใบ',`จ่ายแล้ว ${tot('give')} · รับแล้ว ${tot('recv')}`)
+   +stat('ระบบทำให้เอง',nf(auto),'ครั้ง','ไม่นับเป็นงานของคน');
+  const mx=Math.max(1,...STEPS.map(tot));
+  $('steps').innerHTML=STEPS.map(k=>`<div class="step"><span>${L[k]}</span><span class="t"><i style="width:${tot(k)/mx*100}%"></i></span><b>${tot(k)} <small>ใบ</small></b></div>`).join('');
+  if(Y){
+   const m=Math.max(...Y.m),be=i=>2500+ +per.slice(1)-(i<3?1:0);
+   if(mon===null)mon=Y.m.findLastIndex(c=>c!==null);
+   $('dayT').textContent=`คนที่ใช้แอปแต่ละเดือน (ปีงบ 25${per.slice(1)})`;$('dayH').textContent='แตะแท่งเพื่อดูเดือน คนเดิมนับครั้งเดียวต่อเดือน';
+   $('days').innerHTML=Y.m.map((c,i)=>`<button data-m="${i}" aria-pressed="${i===mon}" aria-label="${MON[i]} ${be(i)} ${c===null?Y.no:c+' คน'}">${c??''}<i style="height:${c===null?0:c/m*80}%;${c===null?'background:var(--track)':''}"></i></button>`).join('');
+   $('axis').innerHTML=`<span>${MON[0]} ${be(0)}</span><span>${MON[11]} ${be(11)}</span>`;
+   $('pick').innerHTML=`<b>${MON[mon]} ${be(mon)}</b> ${Y.m[mon]===null?Y.no:`ใช้แอป ${Y.m[mon]} คน`}`;
+  }else{
+  const n=Math.max(7,N[per]),st=30-n,m=Math.max(...DAYS.slice(st));
+  $('dayT').textContent=`คนที่เข้าใช้แต่ละวัน (${n} วัน)`;
+  if(sel===null||sel<st)sel=29;
+  $('days').innerHTML=DAYS.slice(st).map((c,j)=>{const i=st+j,d=day(i),o=d.getDay()%6===0;return `<button class="${o?'off':''}" data-i="${i}" aria-pressed="${i===sel}" aria-label="${f(d)} ${c} คน">${n===7?c:''}<i style="height:${c/m*(n===7?80:100)}%"></i></button>`}).join('');
+  $('axis').innerHTML=`<span>${f(day(st))}</span><span>วันนี้</span>`;
+  const d=day(sel);$('pick').innerHTML=`<b>วัน${wd(d)} ${f(d)}</b> เข้าใช้ ${DAYS[sel]} คน`;
+  $('dayH').textContent='แตะแท่งเพื่อดูวัน สีจางคือวันเสาร์-อาทิตย์';
+  }
+  $('people').innerHTML=ppl.map(p=>{const e=Object.entries(p[per]).sort((a,b)=>b[1]-a[1]),s=sum(p[per]),o=open===p.n&&s;
+   return `<div class="who"><button data-n="${p.n}" aria-expanded="${!!o}"><span><b>${p.n}</b><span class="tag">${p.r}</span><em>ใช้ล่าสุด ${p.last}</em></span><span class="n">${s?s+' งาน':'เปิดดู'}</span>${s?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>':'<span></span>'}</button>${o?`<ul>${e.map(([k,v])=>`<li><span>${L[k]}</span><b>${v}</b></li>`).join('')}</ul>`:''}</div>`}).join('');
+  $('auto').innerHTML=AUTO[per].map(([a,b])=>`<div class="step" style="grid-template-columns:minmax(0,1fr) 90px"><span>${a}</span><b>${b} <small>ครั้ง</small></b></div>`).join('');
+}
+$('chg').innerHTML=[
+ ['ผู้ใช้วันนี้ (DAU)','คนที่ใช้แอป เมื่อเลือก "วันนี้"','เดิมนับ 24 ชั่วโมงย้อนหลัง คนที่เข้าเมื่อวานบ่ายจึงถูกนับเป็นวันนี้ ใหม่นับจากเที่ยงคืน'],
+ ['Stickiness 67%','ตัดออก','เป็นศัพท์วัดความนิยมของแอป ไม่ได้บอกว่าคลังต้องทำอะไร'],
+ ['จำนวนครั้ง (login)','จำนวนงานที่ทำจริง','เดิมนับการเข้าสู่ระบบ คนที่เปิดแอปบ่อยดูเหมือนทำงานมาก'],
+ ['บัญชีทดสอบปนอยู่ในยอด','ไม่นับบัญชีทดสอบ','เทสอัตโนมัติเข้าระบบเองหลายร้อยครั้ง ทำให้ยอดผู้ใช้เกินจริง'],
+ ['กราฟแกน 11-30 ถึง 12-29','วันที่แบบไทย ตัดวันตอนเที่ยงคืน','เดิมตัดวันตอน 7 โมงเช้า คนที่เข้าก่อน 7 โมงไปโผล่ในวันก่อนหน้า'],
+ ['ไม่มีจำนวนงานเลย','มีจำนวนงาน แยกคนกับระบบ','สคริปต์นำเข้าและบอทไลน์บันทึกถี่กว่าคนมาก จึงแยกกล่อง "ระบบทำให้เอง" ไม่ให้กลบงานของคน']
+].map(([a,b,c])=>`<div><s>${a}</s><b>${b}</b><p>${c}</p></div>`).join('');
+$('period').onclick=e=>{const b=e.target.closest('button');if(b){per=b.dataset.v==='y'?'y'+fy:b.dataset.v;sel=mon=null;draw()}};
+$('days').onclick=e=>{const b=e.target.closest('button');if(b){b.dataset.m?mon=+b.dataset.m:sel=+b.dataset.i;draw()}};
+$('fy').onchange=e=>{fy=e.target.value;per='y'+fy;mon=null;draw()};
+$('people').onclick=e=>{const b=e.target.closest('button');if(b){open=open===b.dataset.n?null:b.dataset.n;draw()}};
+const size=v=>{$('app').classList.toggle('phone',v==='phone');document.querySelectorAll('#size button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))};
+$('size').onclick=e=>{const b=e.target.closest('button');if(b)size(b.dataset.v)};
+size(innerWidth<700?'phone':'wide');draw();
+}
+</script>
+</body>
+</html>

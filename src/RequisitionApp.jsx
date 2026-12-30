@@ -1355,8 +1355,8 @@ function DrugSearch({ info, reqType, onChangeType, cart, setCart, onCart, onHist
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-800">
       {/* Toast notification */}
       {toast && (
-        <Toast key={toast.at} title={toast.name} tone={toast.warn ? 'warning' : 'success'} duration={toast.warn ? 7000 : 3000} onClose={() => setToast(null)}
-          message={`${toast.type ? `${toast.type} · ` : ''}${addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน ${toast.qty.toLocaleString()} ${toast.unit}${toast.warn ? `\n${toast.warn}` : ''}` /* qty-unit-ok ห่อ entryText ตอน setToast */} />
+        <Toast key={toast.at} placement="center" title={toast.name} tone={toast.warn ? 'warning' : 'success'} duration={toast.warn ? 7000 : 2500} onClose={() => setToast(null)}
+          message={`${toast.type ? `${toast.type} · ` : ''}${addTo ? 'เพิ่มแล้ว (ยังไม่บันทึก)' : 'เพิ่มเข้าตะกร้าแล้ว'} · จำนวน ${toast.qty.toLocaleString()} ${toast.unit}\n${addTo ? 'เลือกไว้' : 'ในตะกร้า'} ${cart.length} รายการ${toast.warn ? `\n${toast.warn}` : ''}` /* qty-unit-ok ห่อ entryText ตอน setToast */} />
       )}
 
       <PageHeader onBack={onBack} title={addTo ? `เพิ่มยาเข้าใบ ${addTo.reqNumber}` : (info.name || 'เบิกแทนหน่วยงาน')} subtitle={info.department}>
